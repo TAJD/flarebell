@@ -1,5 +1,6 @@
 import { type ErrorEvent, fingerprint, routeTemplate } from "@flarebell/shared";
 import type { Env } from "./env";
+import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 
 const SAMPLE_RATE = 0.01;
@@ -32,7 +33,7 @@ export async function recordEvents(env: Env, events: ErrorEvent[]): Promise<bool
 				await recordGroup(env, group);
 				for (const i of group.indexes) recorded[i] = true;
 			} catch (err) {
-				console.error("recording events failed", { service: group.service, err: String(err) });
+				await reportSelf(env, "consumer", err);
 			}
 		})
 	);

@@ -25,3 +25,6 @@ new_sqlite_classes = ["Incident"]
 
 [vars]
 ENVIRONMENT = "test"
+PUBLIC_URL = "https://flarebell.test"
+EMAIL_FROM = ""
+OPERATOR_EMAIL = "operator@flarebell.test"

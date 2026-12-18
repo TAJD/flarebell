@@ -1,0 +1,192 @@
+import type { Env } from "../env";
+import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
+import { createNotifier, describeError } from "./email";
+import { type CappedAlert, renderAlert, renderSummary } from "./render";
+import { reportSelf } from "./self";
+
+const HOUR_SEC = 3600;
+const RETRY_BASE_SEC = 30;
+
+interface LogEntry {
+	orgId: string;
+	incidentId: string | null;
+	messageId: string;
+	transition: string;
+	recipient: string;
+	status: "sent" | "failed" | "capped";
+	error?: string;
+}
+
+const now = () => Math.floor(Date.now() / 1000);
+
+export async function consumeNotifications(
+	batch: MessageBatch<QueuedNotification>,
+	env: Env
+): Promise<void> {
+	for (const message of batch.messages) {
+		try {
+			if (message.body.transition === "summary") await sendSummary(env, message.body);
+			else await sendAlert(env, message.body);
+			message.ack();
+		} catch (err) {
+			await reportSelf(env, "notifier", err);
+			message.retry({ delaySeconds: RETRY_BASE_SEC * 2 ** (message.attempts - 1) });
+		}
+	}
+}
+
+async function sendAlert(env: Env, message: NotificationMessage): Promise<void> {
+	const { orgId, serviceId, serviceName, id: incidentId } = message.incident;
+	const recipients = await verifiedMembers(env.DB, orgId, serviceId);
+	if (recipients.length === 0) {
+		await reportSelf(env, "notifier", new Error(`${serviceName} has no verified team members`));
+		return;
+	}
+	const notifier = createNotifier(env);
+	const content = renderAlert(message, env.PUBLIC_URL);
+	const handled = await alreadyHandled(env.DB, orgId, message.id);
+	const failures: string[] = [];
+	for (const to of recipients.filter((r) => !handled.has(r))) {
+		const entry = {
+			orgId,
+			incidentId,
+			messageId: message.id,
+			transition: message.transition,
+			recipient: to,
+		};
+		if (await capReached(env, orgId, to, message.hourlyCap)) {
+			await log(env.DB, { ...entry, status: "capped" }).run();
+			continue;
+		}
+		try {
+			await notifier.send({ to, ...content });
+		} catch (err) {
+			const error = describeError(err);
+			failures.push(error);
+			await log(env.DB, { ...entry, status: "failed", error }).run();
+			continue;
+		}
+		await log(env.DB, { ...entry, status: "sent" }).run();
+	}
+	if (failures.length > 0) {
+		throw new Error(`${failures.length} of ${recipients.length} emails failed: ${failures[0]}`);
+	}
+}
+
+async function verifiedMembers(
+	db: D1Database,
+	orgId: string,
+	serviceId: string
+): Promise<string[]> {
+	const { results } = await db
+		.prepare(
+			`SELECT m.email FROM team_members m
+			JOIN services s ON s.team_id = m.team_id AND s.org_id = m.org_id
+			WHERE s.org_id = ? AND s.id = ? AND m.verified_at IS NOT NULL
+			ORDER BY m.email`
+		)
+		.bind(orgId, serviceId)
+		.all<{ email: string }>();
+	return results.map((r) => r.email);
+}
+
+async function alreadyHandled(
+	db: D1Database,
+	orgId: string,
+	messageId: string
+): Promise<Set<string>> {
+	const { results } = await db
+		.prepare(
+			`SELECT recipient FROM notifications
+			WHERE org_id = ? AND message_id = ? AND status IN ('sent', 'capped')`
+		)
+		.bind(orgId, messageId)
+		.all<{ recipient: string }>();
+	return new Set(results.map((r) => r.recipient));
+}
+
+async function capReached(
+	env: Env,
+	orgId: string,
+	recipient: string,
+	cap: number
+): Promise<boolean> {
+	const at = now();
+	const waiting = await env.DB.prepare(
+		`SELECT 1 FROM notifications
+		WHERE org_id = ? AND recipient = ? AND sent_at > ? AND status = 'capped' AND summary_id IS NULL
+		LIMIT 1`
+	)
+		.bind(orgId, recipient, at - HOUR_SEC)
+		.first();
+	if (waiting) return true;
+
+	const blocking = await env.DB.prepare(
+		`SELECT sent_at FROM notifications
+		WHERE org_id = ? AND recipient = ? AND sent_at > ? AND status = 'sent'
+		ORDER BY sent_at DESC LIMIT 1 OFFSET ?`
+	)
+		.bind(orgId, recipient, at - HOUR_SEC, cap - 1)
+		.first<{ sent_at: number }>();
+	if (!blocking) return false;
+
+	await env.NOTIFICATIONS.send(
+		{ id: crypto.randomUUID(), transition: "summary", orgId, recipient },
+		{ delaySeconds: blocking.sent_at + HOUR_SEC - at }
+	);
+	return true;
+}
+
+async function sendSummary(env: Env, { id, orgId, recipient }: SummaryMessage): Promise<void> {
+	const { results } = await env.DB.prepare(
+		`SELECT s.name AS service, i.title, n.transition, COUNT(*) AS alerts FROM notifications n
+		JOIN incidents i ON i.id = n.incident_id AND i.org_id = n.org_id
+		JOIN services s ON s.id = i.service_id AND s.org_id = n.org_id
+		JOIN team_members m ON m.team_id = s.team_id AND m.org_id = n.org_id
+			AND m.email = n.recipient AND m.verified_at IS NOT NULL
+		WHERE n.org_id = ? AND n.recipient = ? AND n.status = 'capped' AND n.summary_id IS NULL
+		GROUP BY i.id, n.transition
+		ORDER BY MIN(n.sent_at)`
+	)
+		.bind(orgId, recipient)
+		.all<CappedAlert>();
+	if (results.length === 0) return;
+
+	await createNotifier(env).send({ to: recipient, ...renderSummary(results) });
+	await env.DB.batch([
+		env.DB.prepare(
+			`UPDATE notifications SET summary_id = ?
+			WHERE org_id = ? AND recipient = ? AND status = 'capped' AND summary_id IS NULL`
+		).bind(id, orgId, recipient),
+		log(env.DB, {
+			orgId,
+			incidentId: null,
+			messageId: id,
+			transition: "summary",
+			recipient,
+			status: "sent",
+		}),
+	]);
+}
+
+function log(db: D1Database, entry: LogEntry): D1PreparedStatement {
+	return db
+		.prepare(
+			`INSERT INTO notifications
+				(id, org_id, incident_id, message_id, recipient, transition, status, error, sent_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (org_id, message_id, recipient) DO UPDATE SET
+				status = excluded.status, error = excluded.error, sent_at = excluded.sent_at`
+		)
+		.bind(
+			crypto.randomUUID(),
+			entry.orgId,
+			entry.incidentId,
+			entry.messageId,
+			entry.recipient,
+			entry.transition,
+			entry.status,
+			entry.error ?? null,
+			now()
+		);
+}

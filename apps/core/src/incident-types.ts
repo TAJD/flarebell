@@ -61,3 +61,12 @@ export interface NotificationMessage {
 	};
 	hourlyCap: number;
 }
+
+export interface SummaryMessage {
+	id: string;
+	transition: "summary";
+	orgId: string;
+	recipient: string;
+}
+
+export type QueuedNotification = NotificationMessage | SummaryMessage;
