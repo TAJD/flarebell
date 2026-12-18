@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { consumeErrorEvents } from "./consumer";
 import type { Env } from "./env";
 
+export { ReportEntrypoint } from "./entrypoint";
 export { Incident } from "./incident";
 
 const app = new Hono<{ Bindings: Env }>();
