@@ -283,6 +283,239 @@ describe("rendering", () => {
 		]);
 	});
 
+	describe("stacks from other languages", () => {
+		const shown = (stack: string) => {
+			const lines = render({ error: { name: "Error", message: "m", stack } }).text.split("\n");
+			return lines.slice(5, lines.indexOf("", 5));
+		};
+		const pyFrames = (names: string[]) =>
+			names.flatMap((n, i) => [
+				`  File "/app/${n}.py", line ${i + 1}, in ${n}`,
+				`    ${n}()`,
+				"    ~~~^^",
+			]);
+
+		it("shows the last five frames of a Python traceback, in their order", () => {
+			const stack = [
+				"Traceback (most recent call last):",
+				...pyFrames(["main", "orders", "pay", "tax", "round", "total", "currency"]),
+				"KeyError: 'eur'",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				'  File "/app/pay.py", line 3, in pay',
+				'  File "/app/tax.py", line 4, in tax',
+				'  File "/app/round.py", line 5, in round',
+				'  File "/app/total.py", line 6, in total',
+				'  File "/app/currency.py", line 7, in currency',
+			]);
+		});
+
+		it("uses the frames of the last Python traceback when exceptions are chained", () => {
+			const stack = [
+				"Traceback (most recent call last):",
+				...pyFrames(["first", "second"]),
+				"KeyError: 'eur'",
+				"",
+				"During handling of the above exception, another exception occurred:",
+				"",
+				"Traceback (most recent call last):",
+				...pyFrames(["main", "handler"]),
+				"RuntimeError: failed",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				'  File "/app/main.py", line 1, in main',
+				'  File "/app/handler.py", line 2, in handler',
+			]);
+		});
+
+		it("shows the first five frames of a Ruby 3.4 backtrace", () => {
+			const stack = [
+				"/app/total.rb:42:in 'Total#currency': key not found (KeyError)",
+				"\tfrom /app/total.rb:30:in 'Total#amount'",
+				"\tfrom /app/orders.rb:18:in 'block in Orders#sum'",
+				"\tfrom /app/orders.rb:17:in 'Array#each'",
+				"\tfrom /app/orders.rb:17:in 'Orders#sum'",
+				"\tfrom /app/never.rb:1:in '<main>'",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				"  /app/total.rb:42:in 'Total#currency'",
+				"  /app/total.rb:30:in 'Total#amount'",
+				"  /app/orders.rb:18:in 'block in Orders#sum'",
+				"  /app/orders.rb:17:in 'Array#each'",
+				"  /app/orders.rb:17:in 'Orders#sum'",
+			]);
+		});
+
+		it("shows an older Ruby backtrace with backtick quotes", () => {
+			const stack = [
+				"/app/total.rb:42:in `currency'",
+				"/app/total.rb:30:in `amount'",
+				"/app/orders.rb:17:in `each'",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				"  /app/total.rb:42:in `currency'",
+				"  /app/total.rb:30:in `amount'",
+				"  /app/orders.rb:17:in `each'",
+			]);
+		});
+
+		it("joins each Go function with its file and line, and leaves out the panic machinery", () => {
+			const stack = [
+				"goroutine 1 [running]:",
+				"runtime/debug.Stack()",
+				"\t/usr/local/go/src/runtime/debug/stack.go:26 +0x5e",
+				"panic({0x1234, 0xc000012345})",
+				"\t/usr/local/go/src/runtime/panic.go:770 +0x132",
+				"main.total(...)",
+				"\t/app/total.go:42 +0x1d",
+				"main.pay(0xc000010000)",
+				"\t/app/pay.go:18 +0x45",
+				"main.orders()",
+				"\t/app/orders.go:9 +0x2a",
+				"main.tax()",
+				"\t/app/tax.go:7 +0x2a",
+				"main.round()",
+				"\t/app/round.go:5 +0x2a",
+				"main.never()",
+				"\t/app/never.go:3 +0x2a",
+				"main.main()",
+				"\t/app/main.go:3 +0x2a",
+				"exit status 2",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				"  main.total(...) /app/total.go:42",
+				"  main.pay(0xc000010000) /app/pay.go:18",
+				"  main.orders() /app/orders.go:9",
+				"  main.tax() /app/tax.go:7",
+				"  main.round() /app/round.go:5",
+			]);
+		});
+
+		it("shows the first five frames of a PHP trace and leaves out {main}", () => {
+			const stack = [
+				"#0 /app/Orders.php(18): Total->currency()",
+				"#1 /app/Orders.php(12): Total->amount(3)",
+				"#2 /app/Pay.php(9): Orders->sum()",
+				"#3 /app/Tax.php(7): Pay->run()",
+				"#4 /app/Round.php(5): Tax->apply()",
+				"#5 /app/never.php(3): Round->go()",
+				"#6 {main}",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				"  #0 /app/Orders.php(18): Total->currency()",
+				"  #1 /app/Orders.php(12): Total->amount(3)",
+				"  #2 /app/Pay.php(9): Orders->sum()",
+				"  #3 /app/Tax.php(7): Pay->run()",
+				"  #4 /app/Round.php(5): Tax->apply()",
+			]);
+		});
+
+		it("shows the first five frames of a Java trace that has a Caused by", () => {
+			const stack = [
+				"java.lang.IllegalStateException: boom",
+				"\tat app.Total.currency(Total.java:42)",
+				"\tat app.Total.amount(Total.java:30)",
+				"\tat app.Orders.sum(Orders.java:18)",
+				"\tat app.Pay.run(Pay.java:9)",
+				"\tat app.Tax.apply(Tax.java:7)",
+				"Caused by: java.lang.NullPointerException",
+				"\tat app.Never.shown(Never.java:3)",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				"  at app.Total.currency(Total.java:42)",
+				"  at app.Total.amount(Total.java:30)",
+				"  at app.Orders.sum(Orders.java:18)",
+				"  at app.Pay.run(Pay.java:9)",
+				"  at app.Tax.apply(Tax.java:7)",
+			]);
+		});
+
+		it("shows the first five frames of a C# trace", () => {
+			const stack = [
+				"System.InvalidOperationException: boom",
+				"   at App.Total.Currency() in /app/Total.cs:line 42",
+				"   at App.Total.Amount() in /app/Total.cs:line 30",
+				"   at App.Orders.Sum() in /app/Orders.cs:line 18",
+				"   at App.Pay.Run() in /app/Pay.cs:line 9",
+				"   at App.Tax.Apply() in /app/Tax.cs:line 7",
+				"   at App.Never.Shown() in /app/Never.cs:line 3",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				"  at App.Total.Currency() in /app/Total.cs:line 42",
+				"  at App.Total.Amount() in /app/Total.cs:line 30",
+				"  at App.Orders.Sum() in /app/Orders.cs:line 18",
+				"  at App.Pay.Run() in /app/Pay.cs:line 9",
+				"  at App.Tax.Apply() in /app/Tax.cs:line 7",
+			]);
+		});
+
+		it("shows a Rust frame as its function with file and line, skipping the standard library", () => {
+			const stack = [
+				"   0: rust_begin_unwind",
+				"             at /rustc/abc123/library/std/src/panicking.rs:645:5",
+				"   1: core::panicking::panic_fmt",
+				"             at /rustc/abc123/library/core/src/panicking.rs:72:14",
+				"   2: app::total",
+				"             at ./src/total.rs:42:5",
+				"   3: app::orders::sum",
+				"             at ./src/orders.rs:18:9",
+				"   4: app::pay",
+				"             at ./src/pay.rs:9:5",
+				"   5: app::tax",
+				"             at ./src/tax.rs:7:5",
+				"   6: app::round",
+				"             at ./src/round.rs:5:5",
+				"   7: app::never",
+				"             at ./src/never.rs:3:5",
+			].join("\n");
+			expect(shown(stack)).toEqual([
+				"Error: m",
+				"  2: app::total at ./src/total.rs:42:5",
+				"  3: app::orders::sum at ./src/orders.rs:18:9",
+				"  4: app::pay at ./src/pay.rs:9:5",
+				"  5: app::tax at ./src/tax.rs:7:5",
+				"  6: app::round at ./src/round.rs:5:5",
+			]);
+		});
+
+		it.each([
+			["numbered code lines", "  1: const x = 1;\n  2: const y = x;"],
+			[
+				"a Python traceback",
+				'Traceback (most recent call last):\n  File "/app/a.py", line 1, in a',
+			],
+			["a numbered list", "#1 first problem\n#2 second problem"],
+		])("keeps JavaScript and Elixir frames when the message quotes %s", (_, quoted) => {
+			const js = "    at total (src/total.ts:42:5)";
+			const elixir = "    (app 1.0.0) lib/app/total.ex:42: App.Total.currency/1";
+			expect(shown(`Error: ${quoted}\n${js}`)).toEqual(["Error: m", `  ${js.trim()}`]);
+			if (!quoted.startsWith("Traceback")) {
+				expect(shown(`** (KeyError) ${quoted}\n${elixir}`)).toContain(`  ${elixir.trim()}`);
+			}
+		});
+
+		it("shows only the name and message of an unrecognised stack", () => {
+			expect(shown("something went wrong\nin some way")).toEqual(["Error: m"]);
+		});
+
+		it.each([
+			["Ruby", `${"1".repeat(4000)}:in `],
+			["Go", `\t${"a.go".repeat(1000)}`],
+			["Python", `File "${"\\".repeat(4000)}`],
+			["Rust", `${" ".repeat(4000)}1: `],
+		])("handles a hostile %s line", (_, line) => {
+			expect(shown(`${line}\n`.repeat(2))).toEqual(["Error: m"]);
+		});
+	});
+
 	it("leaves a multi-line JavaScript message out of the frames", () => {
 		const stack = "Error: first line\nlib/a.js:3: second line\n    at frame0 (src/a.ts:0:1)";
 		const { text } = render({ error: { name: "Error", message: "m", stack } });

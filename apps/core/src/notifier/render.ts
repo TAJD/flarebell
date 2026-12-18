@@ -74,14 +74,69 @@ ${body.join("\n")}
 	};
 }
 
+interface StackFormat {
+	detect: RegExp;
+	frames: (lines: string[]) => string[];
+	newestLast?: boolean;
+}
+
+const matching = (re: RegExp) => (lines: string[]) => lines.filter((line) => re.test(line));
+
+const RUST_FRAME = /^\s*\d+: \S/;
+const GO_LOCATION = /^\s+(\S+\.go:\d+)/;
+const RUBY_FRAME = /^\s*(?:from )?(\S+:\d+:in [`'][^']*')/;
+const PYTHON_FRAME = /^\s*File "[^"]*", line \d+/;
+
+const STACK_FORMATS: StackFormat[] = [
+	{
+		detect: /^\s*at \S+\.rs:\d+/,
+		frames: (lines) =>
+			lines.flatMap((line, i) => {
+				if (!RUST_FRAME.test(line)) return [];
+				const at = /^\s*at (\S.*)/.exec(lines[i + 1] ?? "")?.[1];
+				if (at?.startsWith("/rustc/")) return [];
+				return [at ? `${line.trim()} at ${at}` : line];
+			}),
+	},
+	{ detect: /^\s*at /, frames: matching(/^\s*at /) },
+	{
+		detect: PYTHON_FRAME,
+		newestLast: true,
+		frames: (lines) => {
+			const start = lines.map((line) => line.startsWith("Traceback (")).lastIndexOf(true);
+			return lines.slice(start + 1).filter((line) => PYTHON_FRAME.test(line));
+		},
+	},
+	{
+		detect: RUBY_FRAME,
+		frames: (lines) => lines.flatMap((line) => RUBY_FRAME.exec(line)?.[1] ?? []),
+	},
+	{
+		detect: GO_LOCATION,
+		frames: (lines) =>
+			lines.flatMap((line, i) => {
+				const location = GO_LOCATION.exec(line)?.[1];
+				const fn = lines[i - 1];
+				const skipped = /^(goroutine |panic\(|runtime\/debug\.Stack)/.test(fn ?? "");
+				return location && fn && /^\S/.test(fn) && !skipped ? [`${fn} ${location}`] : [];
+			}),
+	},
+	{
+		detect: /^#\d+ \S+\(\d+\): /,
+		frames: matching(/^\s*#\d+ (?!\{main\})\S/),
+	},
+	{
+		detect: /^\s*(\([^)]*\) )?\S+:\d+: /,
+		frames: matching(/^\s*(\([^)]*\) )?\S+:\d+: /),
+	},
+];
+
 function formatError({ name, message, stack }: ErrorInfo): string {
 	const lines = (stack ?? "").split("\n");
-	const isJs = lines.some((line) => /^\s*at /.test(line));
-	const frames = lines
-		.filter((line) => (isJs ? /^\s*at /.test(line) : /^\s*(\([^)]*\) )?\S+:\d+: /.test(line)))
-		.slice(0, STACK_LINES)
-		.map((line) => `  ${line.trim()}`);
-	return [`${name}: ${message}`, ...frames].join("\n");
+	const format = STACK_FORMATS.find(({ detect }) => lines.some((line) => detect.test(line)));
+	const all = format?.frames(lines) ?? [];
+	const picked = format?.newestLast ? all.slice(-STACK_LINES) : all.slice(0, STACK_LINES);
+	return [`${name}: ${message}`, ...picked.map((line) => `  ${line.trim()}`)].join("\n");
 }
 
 export function renderAlert(message: NotificationMessage, publicUrl: string): Content {
