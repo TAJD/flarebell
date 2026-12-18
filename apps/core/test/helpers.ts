@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import type { ErrorEvent } from "@flarebell/shared";
 import type { NotificationMessage } from "../src/incident-types";
 
 interface Recorder<T> {
@@ -7,6 +8,7 @@ interface Recorder<T> {
 	reset(): Promise<void>;
 }
 
+export const errorEvents = env.ERROR_EVENTS as unknown as Recorder<ErrorEvent>;
 export const notifications = env.NOTIFICATIONS as unknown as Recorder<NotificationMessage>;
 
 export async function seedService(id = "svc", org = "default"): Promise<void> {
