@@ -37,7 +37,6 @@ interface Page {
 
 const FONT = "/fonts/gabarito-latin-wght-normal.woff2";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const ALERT_LIMIT = 50;
 
 const STATE_WORDS: Record<IncidentState, string> = {
 	observing: "Observing",
@@ -82,12 +81,12 @@ label { font-weight: 700; }
 .skip { position: absolute; left: 8px; top: -100px; z-index: 1; padding: 12px 16px; background: #43271c; color: #f4d320; font-weight: 700; }
 .skip:focus { top: 8px; }
 main:focus { outline: none; }
-main { padding-top: 24px; padding-bottom: 32px; }
+main.wrap { padding-top: 24px; padding-bottom: 32px; }
 .note { margin: 0 0 24px; }
 h2 { margin: 0 0 12px; font-size: 24px; line-height: 1.2; font-weight: 800; }
 h3 { margin: 24px 0 8px; font-size: 20px; line-height: 1.2; font-weight: 800; }
 .group { margin-bottom: 32px; }
-ul { list-style: none; margin: 0; padding: 0; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
 .list li { margin-bottom: 10px; }
 .row { display: block; min-height: 44px; padding: 16px; background: #f4d320; color: #43271c; text-decoration: none; }
 .row.over { background: #eee5d8; }
@@ -229,8 +228,8 @@ function group(
 	chosen: string | undefined
 ): Content {
 	const more =
-		total > ALERT_LIMIT
-			? html`<p>Showing the ${ALERT_LIMIT} most recently seen of ${total.toLocaleString("en-US")}.</p>`
+		total > rows.length
+			? html`<p>Showing the ${rows.length} most recently seen of ${total.toLocaleString("en-US")}.</p>`
 			: "";
 	return html`<section class="group" aria-label="${name} alerts">
 <h2>${name}</h2>
