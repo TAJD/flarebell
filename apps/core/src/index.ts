@@ -1,4 +1,6 @@
+import type { ErrorEvent } from "@flarebell/shared";
 import { Hono } from "hono";
+import { consumeErrorEvents } from "./consumer";
 import type { Env } from "./env";
 
 export { Incident } from "./incident";
@@ -9,7 +11,12 @@ app.get("/health", (c) => c.json({ ok: true }));
 
 export default {
 	fetch: app.fetch,
-	async queue(batch) {
-		throw new Error(`No consumer for queue ${batch.queue}`);
+	async queue(batch, env) {
+		switch (batch.queue) {
+			case "error-events":
+				return consumeErrorEvents(batch as MessageBatch<ErrorEvent>, env);
+			default:
+				throw new Error(`No consumer for queue ${batch.queue}`);
+		}
 	},
 } satisfies ExportedHandler<Env>;

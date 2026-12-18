@@ -35,6 +35,7 @@ queue = "error-events"
 max_batch_size = 100
 max_batch_timeout = 5
 max_retries = 3
+retry_delay = 30
 dead_letter_queue = "error-events-dlq"
 
 [[queues.consumers]]
