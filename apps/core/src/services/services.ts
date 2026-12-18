@@ -51,30 +51,33 @@ export async function getService(
 	return toService(row);
 }
 
+export const serviceStatements = (
+	ctx: ServiceCtx,
+	serviceId: string,
+	input: z.output<typeof CreateService>,
+	at: number
+) => [
+	ctx.env.DB.prepare(
+		`INSERT INTO services (id, org_id, team_id, name, worker_script, alert_environments_json,
+			created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	).bind(
+		serviceId,
+		ctx.orgId,
+		input.teamId,
+		input.name,
+		input.workerScript,
+		JSON.stringify(input.alertEnvironments),
+		at,
+		at
+	),
+	audit(ctx, "service.create", serviceId, input),
+];
+
 export async function createService(ctx: ServiceCtx, input: z.output<typeof CreateService>) {
 	await getTeam(ctx, input);
 	const serviceId = crypto.randomUUID();
-	const at = now();
-	await orConflict(
-		ctx.env.DB.batch([
-			ctx.env.DB.prepare(
-				`INSERT INTO services (id, org_id, team_id, name, worker_script, alert_environments_json,
-					created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-			).bind(
-				serviceId,
-				ctx.orgId,
-				input.teamId,
-				input.name,
-				input.workerScript,
-				JSON.stringify(input.alertEnvironments),
-				at,
-				at
-			),
-			audit(ctx, "service.create", serviceId, input),
-		]),
-		NAME_TAKEN
-	);
+	await orConflict(ctx.env.DB.batch(serviceStatements(ctx, serviceId, input, now())), NAME_TAKEN);
 	await clearServiceConfig(ctx.env, input.name, ctx.orgId);
 	return getService(ctx, { serviceId });
 }

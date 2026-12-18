@@ -75,34 +75,37 @@ export async function getRule(
 	return toRule(row);
 }
 
+export const ruleStatements = (
+	ctx: ServiceCtx,
+	ruleId: string,
+	input: z.output<typeof CreateRule>,
+	at: number
+) => [
+	ctx.env.DB.prepare(
+		`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, cooldown_min,
+			resolve_after_min, hourly_cap, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	).bind(
+		ruleId,
+		ctx.orgId,
+		input.serviceId,
+		input.routePattern,
+		JSON.stringify({ count: input.count, windowMin: input.windowMin }),
+		input.cooldownMin,
+		input.resolveAfterMin,
+		input.hourlyCap,
+		Number(input.enabled),
+		at,
+		at
+	),
+	audit(ctx, "rule.create", ruleId, input),
+];
+
 export async function createRule(ctx: ServiceCtx, input: z.output<typeof CreateRule>) {
-	const { serviceId, count, windowMin } = input;
+	const { serviceId } = input;
 	const service = await getService(ctx, { serviceId });
 	const ruleId = crypto.randomUUID();
-	const at = now();
-	await orConflict(
-		ctx.env.DB.batch([
-			ctx.env.DB.prepare(
-				`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, cooldown_min,
-					resolve_after_min, hourly_cap, enabled, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-			).bind(
-				ruleId,
-				ctx.orgId,
-				serviceId,
-				input.routePattern,
-				JSON.stringify({ count, windowMin }),
-				input.cooldownMin,
-				input.resolveAfterMin,
-				input.hourlyCap,
-				Number(input.enabled),
-				at,
-				at
-			),
-			audit(ctx, "rule.create", ruleId, input),
-		]),
-		TARGET_TAKEN
-	);
+	await orConflict(ctx.env.DB.batch(ruleStatements(ctx, ruleId, input, now())), TARGET_TAKEN);
 	await clearServiceConfig(ctx.env, service.name, ctx.orgId);
 	return getRule(ctx, { serviceId, ruleId });
 }
