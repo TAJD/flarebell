@@ -47,6 +47,24 @@ export interface RuleRow {
 	updated_at: number;
 }
 
+export interface IntegrationRow {
+	id: string;
+	org_id: string;
+	service_id: string;
+	environment: string;
+	enabled: 0 | 1;
+	created_at: number;
+	updated_at: number;
+}
+
+export interface IntegrationKeyRow {
+	id: string;
+	org_id: string;
+	integration_id: string;
+	public_key: string;
+	created_at: number;
+}
+
 export interface IncidentRow {
 	id: string;
 	org_id: string;
