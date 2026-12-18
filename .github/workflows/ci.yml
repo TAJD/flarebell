@@ -26,6 +26,8 @@ jobs:
         run: pnpm type-check
       - name: Shared package tests
         run: pnpm --filter @flarebell/shared test
+      - name: Middleware tests
+        run: pnpm --filter @flarebell/middleware test
       - name: Worker tests (with coverage)
         run: pnpm --filter @flarebell/core test:coverage
       - name: Build the Worker

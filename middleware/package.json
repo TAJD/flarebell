@@ -1,0 +1,18 @@
+{
+	"name": "@flarebell/middleware",
+	"version": "0.0.0-workspace",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"scripts": {
+		"test": "vitest run",
+		"type-check": "tsc"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20260813.1",
+		"@flarebell/shared": "workspace:*",
+		"hono": "^4.13.2",
+		"typescript": "^6.0.3",
+		"vitest": "^4.1.10"
+	}
+}

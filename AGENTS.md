@@ -6,7 +6,9 @@ Rules for AI agents (and humans) working on Flarebell.
 
 Error alerting on Cloudflare Workers. One Worker (`apps/core`) receives errors, groups them
 by fingerprint and emails the owning team once per incident. `packages/shared` holds the
-event format and the pure logic every capture path shares.
+event format and the pure logic every capture path shares. `middleware/hono.ts` is the file
+apps copy to report errors; it must stay self-contained, so it repeats the scrub and
+normalize rules from `packages/shared`. Change them together.
 
 - **Design:** the `flarebell-design` page in the Projektor wiki. Design docs and plans live
   there, not in this repo. Its Decisions section is settled.
@@ -37,6 +39,7 @@ Run what CI runs:
 ```bash
 pnpm lint && pnpm type-check
 pnpm --filter @flarebell/shared test
+pnpm --filter @flarebell/middleware test
 pnpm --filter @flarebell/core test:coverage
 pnpm --filter @flarebell/core build
 ```
