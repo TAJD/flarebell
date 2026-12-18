@@ -257,7 +257,7 @@ describe("rendering", () => {
 			"  at frame3 (src/a.ts:3:1)",
 			"  at frame4 (src/a.ts:4:1)",
 			"",
-			"Details: https://flarebell.test/admin/incidents/incident-projektor-api",
+			"Details: https://flarebell.test/admin/alerts/incident-projektor-api",
 			"",
 		]);
 	});
@@ -313,7 +313,7 @@ describe("rendering", () => {
 		["open", "New alert in projektor-api"],
 		["still_firing", "Still failing in projektor-api"],
 		["regressed", "Back again in projektor-api"],
-		["resolved", "Over in projektor-api"],
+		["resolved", "Resolved in projektor-api"],
 	])("puts the title and the %s wording in the header", (transition, sub) => {
 		const { html } = render({}, transition);
 		expect(html).toMatch(/<h1 [^>]*>TypeError in GET \/projects\/:id<\/h1>/);
@@ -341,7 +341,7 @@ describe("rendering", () => {
 	});
 
 	it("gives the alert a button and a visible link", () => {
-		const url = "https://flarebell.test/admin/incidents/incident-projektor-api";
+		const url = "https://flarebell.test/admin/alerts/incident-projektor-api";
 		const { html } = render();
 		expect(html).toContain(`<a href="${url}" style="display:block`);
 		expect(html).toContain(">See the alert</a>");

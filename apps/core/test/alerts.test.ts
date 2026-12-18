@@ -1,0 +1,396 @@
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { IncidentState } from "../src/db/schema";
+import worker from "../src/index";
+import { seedService } from "./helpers";
+
+const ISSUER = "https://team.cloudflareaccess.com";
+const T0 = 1_797_602_520;
+
+let token: string;
+let nextId = 0;
+
+async function get(
+	path: string,
+	headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": token }
+) {
+	const ctx = createExecutionContext();
+	const res = await worker.fetch(
+		new Request(`https://flarebell.test${path}`, { headers, redirect: "manual" }),
+		env,
+		ctx
+	);
+	await waitOnExecutionContext(ctx);
+	return { res, text: await res.text() };
+}
+
+interface Seed {
+	id?: string;
+	service?: string;
+	org?: string;
+	state?: IncidentState;
+	title?: string;
+	environment?: string;
+	count?: number;
+	first?: number;
+	last?: number;
+	version?: string | null;
+	sample?: unknown;
+}
+
+async function incident(seed: Seed = {}): Promise<string> {
+	const id = seed.id ?? `inc-${nextId++}`;
+	const key = seed.sample === undefined ? null : `samples/${id}`;
+	if (key) await env.SAMPLES.put(key, JSON.stringify(seed.sample));
+	await env.DB.prepare(
+		`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
+			first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+	)
+		.bind(
+			id,
+			seed.org ?? "default",
+			seed.service ?? "svc",
+			seed.environment ?? "production",
+			id,
+			seed.title ?? `Title of ${id}`,
+			seed.state ?? "open",
+			seed.count ?? 3,
+			seed.first ?? T0,
+			seed.last ?? T0,
+			seed.version ?? null,
+			key
+		)
+		.run();
+	return id;
+}
+
+async function email(
+	incidentId: string,
+	status: "sent" | "failed" | "capped",
+	extra: { transition?: string; recipient?: string; error?: string; at?: number } = {}
+) {
+	await env.DB.prepare(
+		`INSERT INTO notifications (id, org_id, incident_id, message_id, recipient, transition, status, error, sent_at)
+		VALUES (?, 'default', ?, ?, ?, ?, ?, ?, ?)`
+	)
+		.bind(
+			crypto.randomUUID(),
+			incidentId,
+			crypto.randomUUID(),
+			extra.recipient ?? "dev@x.test",
+			extra.transition ?? "open",
+			status,
+			extra.error ?? null,
+			extra.at ?? T0
+		)
+		.run();
+}
+
+beforeAll(async () => {
+	const keys = await generateKeyPair("RS256");
+	const jwk = { ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256" };
+	token = await new SignJWT({ email: "admin@x.test" })
+		.setProtectedHeader({ alg: "RS256", kid: "k1" })
+		.setIssuer(ISSUER)
+		.setAudience("flarebell-admin")
+		.setExpirationTime("1h")
+		.sign(keys.privateKey);
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+		String(input) === `${ISSUER}/cdn-cgi/access/certs`
+			? Response.json({ keys: [jwk] })
+			: new Response("down", { status: 500 })
+	);
+});
+
+beforeEach(async () => {
+	await env.DB.batch([
+		env.DB.prepare("DELETE FROM notifications"),
+		env.DB.prepare("DELETE FROM incidents"),
+		env.DB.prepare("DELETE FROM services"),
+		env.DB.prepare("DELETE FROM teams"),
+	]);
+	await seedService("svc");
+	await seedService("other-svc", "other");
+});
+
+const rows = (html: string) =>
+	[...html.matchAll(/<span class="t">(.*?)<\/span>/g)].map((m) => m[1]);
+
+describe("access", () => {
+	it("redirects /admin to the list", async () => {
+		const { res } = await get("/admin");
+		expect(res.status).toBe(302);
+		expect(res.headers.get("Location")).toBe("/admin/alerts");
+	});
+
+	it("refuses a signed-out request", async () => {
+		expect((await get("/admin/alerts", {})).res.status).toBe(401);
+		expect((await get("/admin/alerts/x", {})).res.status).toBe(401);
+		expect((await get("/admin", {})).res.status).toBe(401);
+	});
+});
+
+describe("list", () => {
+	it("groups open and resolved alerts, newest first, with counts and emails", async () => {
+		await incident({ title: "Old open", last: T0 });
+		const newest = await incident({ title: "Newest open", state: "regressed", last: T0 + 100 });
+		await incident({ title: "Acked", state: "acked", last: T0 + 50, count: 1 });
+		await incident({ title: "Done", state: "resolved", last: T0 + 10 });
+		await incident({ title: "Done newer", state: "resolved", last: T0 + 20 });
+		await email(newest, "sent");
+		await email(newest, "sent");
+		await email(newest, "failed");
+		await email(newest, "capped");
+		const { res, text } = await get("/admin/alerts");
+		expect(res.status).toBe(200);
+		expect(text).toMatch(/^<!doctype html>/i);
+		expect(text).toContain("<h1>3 alerts open</h1>");
+		expect(rows(text)).toEqual(["Newest open", "Acked", "Old open", "Done newer", "Done"]);
+		expect(text.indexOf("<h2>Open</h2>")).toBeLessThan(text.indexOf("<h2>Resolved</h2>"));
+		expect(text).toContain("Back again");
+		expect(text).toContain("Acknowledged");
+		expect(text).toContain("2 emails sent");
+		expect(text).toContain("0 emails sent");
+		expect(text).toContain('<time datetime="2026-12-18T14:02:00.000Z">18 Dec 2026, 14:02</time>');
+		expect(text).toContain("All times are in UTC.");
+		expect(text).toContain("1 error<");
+		expect(text).toContain("3 errors<");
+	});
+
+	it("shows the single-alert heading and names a non-production environment", async () => {
+		await incident({ title: "One", environment: "staging" });
+		const { text } = await get("/admin/alerts");
+		expect(text).toContain("<h1>1 alert open</h1>");
+		expect(text).toContain("svc (staging)");
+	});
+
+	it("leaves out observing and expired alerts", async () => {
+		await incident({ title: "Seen", state: "observing" });
+		await incident({ title: "Gone", state: "expired" });
+		const { text } = await get("/admin/alerts");
+		expect(rows(text)).toEqual([]);
+		expect(text).toContain("<h1>No alerts open</h1>");
+	});
+
+	it("counts every open alert but lists 50 and says so", async () => {
+		await env.DB.batch(
+			Array.from({ length: 52 }, (_, i) =>
+				env.DB.prepare(
+					`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
+						first_seen_at, last_seen_at, updated_at)
+					VALUES (?, 'default', 'svc', 'production', ?, ?, 'open', 1, 1, ?, 1)`
+				).bind(`bulk-${i}`, `bulk-${i}`, `Bulk ${i}`, 1000 + i)
+			)
+		);
+		const { text } = await get("/admin/alerts");
+		expect(text).toContain("<h1>52 alerts open</h1>");
+		expect(rows(text)).toHaveLength(50);
+		expect(rows(text)[0]).toBe("Bulk 51");
+		expect(text).toContain("Showing the 50 most recently seen of 52.");
+	});
+
+	it("filters by state and ignores invalid values", async () => {
+		await incident({ title: "Open one" });
+		await incident({ title: "Resolved one", state: "resolved" });
+		expect(rows((await get("/admin/alerts?state=open")).text)).toEqual(["Open one"]);
+		expect(rows((await get("/admin/alerts?state=resolved")).text)).toEqual(["Resolved one"]);
+		expect(rows((await get("/admin/alerts?state=all")).text)).toHaveLength(2);
+		expect(rows((await get("/admin/alerts?state=bogus")).text)).toHaveLength(2);
+		const resolved = (await get("/admin/alerts?state=resolved")).text;
+		expect(resolved).toContain("<h1>1 alert open</h1>");
+		expect(resolved).toContain('href="/admin/alerts?state=resolved" aria-current="page">Resolved<');
+	});
+
+	it("filters by service, counts within it, and ignores unknown services", async () => {
+		await seedService("svc2");
+		await incident({ title: "In svc" });
+		await incident({ title: "In svc2 a", service: "svc2", last: T0 + 1 });
+		await incident({ title: "In svc2 b", service: "svc2", last: T0 + 2 });
+		const filtered = (await get("/admin/alerts?service=svc2")).text;
+		expect(filtered).toContain("<h1>2 alerts open</h1>");
+		expect(rows(filtered)).toEqual(["In svc2 b", "In svc2 a"]);
+		expect(filtered).toContain('<option value="svc2" selected>');
+		for (const bad of ["nope", "other-svc", ""]) {
+			const { text } = await get(`/admin/alerts?service=${bad}`);
+			expect(rows(text)).toHaveLength(3);
+			expect(text).not.toContain(" selected>");
+		}
+	});
+
+	it("keeps the filters in every link", async () => {
+		const id = await incident({ title: "Keep" });
+		const { text } = await get("/admin/alerts?state=open&service=svc");
+		expect(text).toContain(`href="/admin/alerts/${id}?state=open&amp;service=svc"`);
+		expect(text).toContain('href="/admin/alerts?state=resolved&amp;service=svc"');
+		expect(text).toContain('<input type="hidden" name="state" value="open">');
+		const detail = (await get(`/admin/alerts/${id}?state=open&service=svc`)).text;
+		expect(detail).toContain(
+			'<a class="back" href="/admin/alerts?state=open&amp;service=svc">All alerts</a>'
+		);
+	});
+
+	it("never lists another org's alerts", async () => {
+		await incident({ title: "Mine" });
+		await incident({ title: "Theirs", org: "other", service: "other-svc" });
+		const { text } = await get("/admin/alerts");
+		expect(rows(text)).toEqual(["Mine"]);
+		expect(text).toContain("<h1>1 alert open</h1>");
+		expect(text).not.toContain("other-svc");
+	});
+
+	it("explains an empty dashboard and an empty filter", async () => {
+		const none = (await get("/admin/alerts")).text;
+		expect(none).toContain("Alerts appear here once a connected app starts failing.");
+		await incident({ state: "resolved" });
+		const filtered = (await get("/admin/alerts?state=open")).text;
+		expect(filtered).toContain("No alerts match these filters.");
+		expect(filtered).toContain('<a href="/admin/alerts">Clear the filters</a>');
+	});
+
+	it("sets a strict CSP and no-store, and has a skip link, a preloaded font and one h1", async () => {
+		await incident();
+		const { res, text } = await get("/admin/alerts");
+		const csp = res.headers.get("Content-Security-Policy") ?? "";
+		for (const part of [
+			"default-src 'none'",
+			"style-src 'unsafe-inline'",
+			"font-src 'self'",
+			"form-action 'self'",
+			"frame-ancestors 'none'",
+			"base-uri 'none'",
+		]) {
+			expect(csp).toContain(part);
+		}
+		expect(csp).not.toContain("script-src");
+		expect(res.headers.get("Cache-Control")).toBe("no-store");
+		expect(text).toContain('<a class="skip" href="#alerts">Skip to alerts</a>');
+		expect(text).toContain('<link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2"');
+		expect(text.match(/<h1>/g)).toHaveLength(1);
+		expect(text).not.toContain("<script");
+	});
+});
+
+describe("details", () => {
+	it("shows the first alert beside the list and marks the chosen one", async () => {
+		const first = await incident({ title: "Newest", last: T0 + 5, version: "ver-123" });
+		await incident({ title: "Older" });
+		const { text } = await get("/admin/alerts");
+		expect(text).toContain('data-view="list"');
+		expect(text).toContain('<h2 id="detail-title">Newest</h2>');
+		expect(text).toContain(`href="/admin/alerts/${first}" aria-current="true"`);
+		expect(text).toContain("ver-123");
+		expect((await get(`/admin/alerts/${first}`)).text).toContain('data-view="detail"');
+	});
+
+	it("shows a stored error and stack", async () => {
+		const id = await incident({
+			sample: {
+				method: "GET",
+				status: 500,
+				error: { name: "TypeError", message: "boom", stack: "TypeError: boom\n  at a (b.ts:1:1)" },
+			},
+		});
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("<strong>TypeError: boom</strong>");
+		expect(text).toContain("<pre>TypeError: boom\n  at a (b.ts:1:1)</pre>");
+	});
+
+	it("says when the sample has gone", async () => {
+		const id = await incident();
+		const gone = await incident();
+		await env.DB.prepare("UPDATE incidents SET sample_r2_key = 'samples/missing' WHERE id = ?")
+			.bind(gone)
+			.run();
+		for (const target of [id, gone]) {
+			expect((await get(`/admin/alerts/${target}`)).text).toContain(
+				"Samples are kept for 30 days and this one has gone."
+			);
+		}
+	});
+
+	it("shows the request for a lone 5xx", async () => {
+		const id = await incident({ sample: { method: "POST", route: "/orders/:id", status: 503 } });
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("<strong>POST /orders/:id</strong> and it returned status 503");
+		expect(text).not.toContain("<pre>");
+	});
+
+	it("still shows an alert that is not in the list", async () => {
+		const id = await incident({ title: "Hidden by filter", state: "resolved" });
+		const { res, text } = await get(`/admin/alerts/${id}?state=open`);
+		expect(res.status).toBe(200);
+		expect(rows(text)).toEqual([]);
+		expect(text).toContain('<h2 id="detail-title">Hidden by filter</h2>');
+	});
+
+	it("tells each email result in words, newest first", async () => {
+		const id = await incident();
+		await email(id, "sent", { transition: "open", recipient: "a@x.test", at: T0 });
+		await email(id, "failed", {
+			transition: "still_firing",
+			recipient: "b@x.test",
+			error: "mailbox full",
+			at: T0 + 60,
+		});
+		await email(id, "capped", { transition: "regressed", recipient: "c@x.test", at: T0 + 120 });
+		await email(id, "sent", { transition: "resolved", recipient: "d@x.test", at: T0 + 180 });
+		const { text } = await get(`/admin/alerts/${id}`);
+		const emails = text.slice(text.indexOf('<ol class="emails">'));
+		const order = ["d@x.test", "c@x.test", "b@x.test", "a@x.test"].map((e) => emails.indexOf(e));
+		expect(order).toEqual([...order].sort((x, y) => x - y));
+		expect(emails).toContain("<strong>New</strong>");
+		expect(emails).toContain("<strong>Still failing</strong>");
+		expect(emails).toContain("<strong>Back again</strong>");
+		expect(emails).toContain("<strong>Resolved</strong>");
+		expect(emails).toContain("<span>Sent</span>");
+		expect(emails).toContain("<span>Failed: mailbox full</span>");
+		expect(emails).toContain("<span>Held back by the hourly limit</span>");
+	});
+
+	it("says when no emails were sent", async () => {
+		const id = await incident();
+		expect((await get(`/admin/alerts/${id}`)).text).toContain(
+			"No emails have been sent about this alert."
+		);
+	});
+
+	it("answers an HTML 404 for unknown, other-org and never-emailed alerts", async () => {
+		const other = await incident({ org: "other", service: "other-svc" });
+		const observing = await incident({ state: "observing" });
+		const expired = await incident({ state: "expired" });
+		for (const id of ["nope", other, observing, expired]) {
+			const { res, text } = await get(`/admin/alerts/${id}?state=open`);
+			expect(res.status).toBe(404);
+			expect(res.headers.get("Content-Type")).toContain("text/html");
+			expect(text).toContain("<h1>Alert not found</h1>");
+			expect(text).toContain('<a href="/admin/alerts?state=open">Back to all alerts</a>');
+		}
+	});
+
+	it("leaves the JSON API alone", async () => {
+		const id = await incident({ state: "observing" });
+		const { res } = await get(`/admin/incidents/${id}`);
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Content-Type")).toContain("application/json");
+		expect((await get("/admin/incidents/nope")).res.status).toBe(404);
+	});
+});
+
+describe("escaping", () => {
+	it("escapes titles, messages, stacks, versions, recipients and email errors", async () => {
+		const evil = "<img src=x onerror=alert(1)>";
+		const id = await incident({
+			title: `T ${evil}`,
+			version: evil,
+			sample: { method: "GET", status: 500, error: { name: evil, message: evil, stack: evil } },
+		});
+		await email(id, "failed", { error: evil, recipient: evil });
+		for (const path of ["/admin/alerts", `/admin/alerts/${id}`]) {
+			const { text } = await get(path);
+			expect(text).not.toContain(evil);
+			expect(text).toContain("&lt;img src=x onerror=alert(1)&gt;");
+		}
+	});
+});
