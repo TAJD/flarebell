@@ -1,0 +1,54 @@
+name = "flarebell"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flarebell"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+
+[[r2_buckets]]
+binding = "SAMPLES"
+bucket_name = "flarebell-samples"
+
+[[durable_objects.bindings]]
+name = "INCIDENT"
+class_name = "Incident"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Incident"]
+
+[[queues.producers]]
+binding = "ERROR_EVENTS"
+queue = "error-events"
+
+[[queues.producers]]
+binding = "NOTIFICATIONS"
+queue = "notifications"
+
+[[queues.consumers]]
+queue = "error-events"
+max_batch_size = 100
+max_batch_timeout = 5
+max_retries = 3
+dead_letter_queue = "error-events-dlq"
+
+[[queues.consumers]]
+queue = "notifications"
+max_batch_size = 10
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "notifications-dlq"
+
+[[send_email]]
+name = "EMAIL"
+
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
+[vars]
+ENVIRONMENT = "development"
