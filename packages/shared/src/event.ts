@@ -22,6 +22,7 @@ export const ErrorEventSchema = z.object({
 	route: capped(500).optional(),
 	path: capped(1000).optional(),
 	method: z.string().min(1).max(20),
+	fingerprint: z.string().min(1).max(200).optional(),
 	status: z.number().int().min(100).max(599),
 	error: ErrorInfoSchema.optional(),
 	version: z

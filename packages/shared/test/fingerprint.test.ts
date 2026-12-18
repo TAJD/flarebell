@@ -62,6 +62,55 @@ describe("fingerprint of an exception", () => {
 	});
 });
 
+describe("fingerprint values are stable", () => {
+	it("pins the digest of an exception", async () => {
+		expect(await fingerprint(thrown)).toBe("ee63ea04c5fc37f29c61d878216e6f818c71baf7");
+	});
+
+	it("pins the digest of a 5xx with no exception", async () => {
+		expect(await fingerprint(returned)).toBe("92ae4fc87d15bc219e46af6df3e5d2a9180c5597");
+	});
+});
+
+describe("fingerprint supplied by the sender", () => {
+	const job = { service: "api", method: "JOB", status: 500, route: "MyApp.Worker" };
+
+	it("joins events with different messages and routes", async () => {
+		const a = await fingerprint({ ...job, fingerprint: "abc", error: thrown.error });
+		const b = await fingerprint({
+			...thrown,
+			fingerprint: "abc",
+			error: { ...thrown.error, message: "other" },
+		});
+		expect(a).toBe(b);
+	});
+
+	it("separates different fingerprints with identical messages", async () => {
+		const a = await fingerprint({ ...thrown, fingerprint: "abc" });
+		const b = await fingerprint({ ...thrown, fingerprint: "abd" });
+		expect(a).not.toBe(b);
+	});
+
+	it("keeps services apart", async () => {
+		expect(await fingerprint({ ...job, fingerprint: "abc" })).not.toBe(
+			await fingerprint({ ...job, service: "web", fingerprint: "abc" })
+		);
+	});
+
+	it("cannot collide with a value derived from the event", async () => {
+		const derived = await fingerprint(returned);
+		const parts = ["api", "GET", "/issues/:id", 503].map(String).join("");
+		expect(await fingerprint({ ...returned, fingerprint: parts })).not.toBe(derived);
+		expect(await fingerprint({ ...job, service: "x", fingerprint: "y" })).not.toBe(
+			await fingerprint({ service: "x", method: "y", status: 500, route: "MyApp.Worker" })
+		);
+	});
+
+	it("does not put the sender's value in the digest as plain text", async () => {
+		expect(await fingerprint({ ...job, fingerprint: "secret-value" })).toMatch(/^[0-9a-f]{40}$/);
+	});
+});
+
 describe("fingerprint of a 5xx with no exception", () => {
 	it.each([
 		["service", { service: "web" }],
