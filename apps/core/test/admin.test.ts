@@ -444,6 +444,241 @@ describe("services and rules", () => {
 	});
 });
 
+describe("integrations", () => {
+	const pem = (der: ArrayBuffer | JsonWebKey, label: string) =>
+		`-----BEGIN ${label}-----\n${btoa(String.fromCharCode(...new Uint8Array(der as ArrayBuffer)))
+			.match(/.{1,64}/g)
+			?.join("\n")}\n-----END ${label}-----\n`;
+
+	async function publicKey(): Promise<string> {
+		const pair = (await crypto.subtle.generateKey("Ed25519", true, [
+			"sign",
+			"verify",
+		])) as CryptoKeyPair;
+		return pem(await crypto.subtle.exportKey("spki", pair.publicKey), "PUBLIC KEY");
+	}
+
+	async function setup() {
+		const service = await createService();
+		const base = `/services/${service.id}/integrations`;
+		const { body: integration } = await api("POST", base, { environment: "production" });
+		return { service, base, integration, path: `${base}/${integration.id}` };
+	}
+
+	const auditActions = async (target: string) => (await auditFor(target)).map((a) => a.action);
+
+	it("creates, reads, disables, lists and deletes an integration", async () => {
+		const { service, base, integration, path } = await setup();
+		expect(integration).toMatchObject({
+			serviceId: service.id,
+			environment: "production",
+			enabled: true,
+			keys: [],
+		});
+		const { body: updated } = await api("PATCH", path, { enabled: false });
+		expect(updated).toMatchObject({ enabled: false });
+		expect((await api("GET", path)).body).toEqual(updated);
+		expect((await api("GET", base)).body).toEqual({ integrations: [updated] });
+		expect((await api("DELETE", path)).status).toBe(204);
+		expect((await api("GET", path)).status).toBe(404);
+		expect((await api("GET", base)).body).toEqual({ integrations: [] });
+		expect(await auditActions(integration.id)).toEqual([
+			"integration.create",
+			"integration.update",
+			"integration.delete",
+		]);
+	});
+
+	it("allows one integration per service and environment", async () => {
+		const { base } = await setup();
+		expect((await api("POST", base, { environment: "production" })).status).toBe(409);
+		expect((await api("POST", base, { environment: "staging" })).status).toBe(201);
+	});
+
+	it.each([
+		{},
+		{ environment: "" },
+		{ environment: "x".repeat(51) },
+		{ environment: "a", extra: 1 },
+	])("rejects the integration %j", async (input) => {
+		const { base } = await setup();
+		expect((await api("POST", base, input)).status).toBe(400);
+	});
+
+	it.each([{}, { enabled: "yes" }, { environment: "other" }])(
+		"rejects the update %j",
+		async (input) => {
+			expect((await api("PATCH", (await setup()).path, input)).status).toBe(400);
+		}
+	);
+
+	it("does not show an integration under another service or to an unknown one", async () => {
+		const { path } = await setup();
+		const other = await createService();
+		const wrong = path.replace(/services\/[^/]+/, `services/${other.id}`);
+		expect((await api("GET", wrong)).status).toBe(404);
+		expect((await api("PATCH", wrong, { enabled: false })).status).toBe(404);
+		expect((await api("DELETE", wrong)).status).toBe(404);
+		expect((await api("POST", `${wrong}/keys`, { publicKey: await publicKey() })).status).toBe(404);
+		expect((await api("GET", "/services/nope/integrations")).status).toBe(404);
+		expect((await api("POST", "/services/nope/integrations", { environment: "a" })).status).toBe(
+			404
+		);
+	});
+
+	it("adds, shows and removes a key", async () => {
+		const { path, integration } = await setup();
+		const key = await publicKey();
+		const { status, body } = await api("POST", `${path}/keys`, { publicKey: key });
+		expect(status).toBe(201);
+		expect(body).toMatchObject({ publicKey: key.trim() });
+		expect((await api("GET", path)).body.keys).toEqual([body]);
+		expect((await api("DELETE", `${path}/keys/${body.id}`)).status).toBe(204);
+		expect((await api("DELETE", `${path}/keys/${body.id}`)).status).toBe(404);
+		expect((await api("GET", path)).body.keys).toEqual([]);
+		expect(await auditActions(body.id)).toEqual([
+			"integration_key.create",
+			"integration_key.delete",
+		]);
+		expect(integration.keys).toEqual([]);
+	});
+
+	it("treats the same key written differently as one key", async () => {
+		const { path } = await setup();
+		const key = await publicKey();
+		expect((await api("POST", `${path}/keys`, { publicKey: key })).status).toBe(201);
+		const reflowed = key.replace(/\n/g, "\r\n").trim();
+		expect((await api("POST", `${path}/keys`, { publicKey: reflowed })).status).toBe(409);
+		expect((await api("GET", path)).body.keys).toHaveLength(1);
+	});
+
+	it("allows the same key on different integrations", async () => {
+		const { base, path } = await setup();
+		const { body: staging } = await api("POST", base, { environment: "staging" });
+		const key = await publicKey();
+		expect((await api("POST", `${path}/keys`, { publicKey: key })).status).toBe(201);
+		expect((await api("POST", `${base}/${staging.id}/keys`, { publicKey: key })).status).toBe(201);
+	});
+
+	it("allows two keys and refuses a third until one is removed", async () => {
+		const { path } = await setup();
+		const first = await api("POST", `${path}/keys`, { publicKey: await publicKey() });
+		expect((await api("POST", `${path}/keys`, { publicKey: await publicKey() })).status).toBe(201);
+		expect((await api("POST", `${path}/keys`, { publicKey: await publicKey() })).status).toBe(409);
+		await api("DELETE", `${path}/keys/${first.body.id}`);
+		expect((await api("POST", `${path}/keys`, { publicKey: await publicKey() })).status).toBe(201);
+	});
+
+	it("never lets parallel requests add a third key, or audit a key that wasn't added", async () => {
+		const { path, integration } = await setup();
+		const attempts = await Promise.all(
+			Array.from({ length: 5 }, async () =>
+				api("POST", `${path}/keys`, { publicKey: await publicKey() })
+			)
+		);
+		expect(attempts.map((a) => a.status).sort()).toEqual([201, 201, 409, 409, 409]);
+		expect((await api("GET", path)).body.keys).toHaveLength(2);
+		const { results } = await env.DB.prepare(
+			"SELECT 1 FROM audit_log WHERE action = 'integration_key.create' AND detail_json = ?"
+		)
+			.bind(JSON.stringify({ integrationId: integration.id }))
+			.all();
+		expect(results).toHaveLength(2);
+	});
+
+	it("refuses anything that isn't an Ed25519 public key, without repeating it", async () => {
+		const { path } = await setup();
+		const rsa = (await crypto.subtle.generateKey(
+			{
+				name: "RSASSA-PKCS1-v1_5",
+				modulusLength: 2048,
+				publicExponent: new Uint8Array([1, 0, 1]),
+				hash: "SHA-256",
+			},
+			true,
+			["sign"]
+		)) as CryptoKeyPair;
+		const ec = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+			"sign",
+		])) as CryptoKeyPair;
+		const ed = (await crypto.subtle.generateKey("Ed25519", true, ["sign"])) as CryptoKeyPair;
+		const valid = await publicKey();
+		const bodyOf = valid.split("\n")[1];
+		const inputs = [
+			pem(await crypto.subtle.exportKey("pkcs8", ed.privateKey), "PRIVATE KEY"),
+			pem(await crypto.subtle.exportKey("spki", rsa.publicKey), "PUBLIC KEY"),
+			pem(await crypto.subtle.exportKey("spki", ec.publicKey), "PUBLIC KEY"),
+			"SECRET-GARBAGE-VALUE",
+			"",
+			valid.replace(bodyOf, "!!!!"),
+			valid.replace(bodyOf, bodyOf.slice(0, 20)),
+			`${valid}${"A".repeat(5000)}`,
+		];
+		const logged = vi.spyOn(console, "log");
+		const errored = vi.spyOn(console, "error");
+		const warned = vi.spyOn(console, "warn");
+		for (const publicKey of inputs) {
+			const { status, body } = await api("POST", `${path}/keys`, { publicKey });
+			expect(status).toBe(400);
+			expect(body.issues).toHaveLength(1);
+			expect(body.issues[0].field).toBe("publicKey");
+			const text = JSON.stringify(body);
+			for (const secret of [publicKey.trim().split("\n")[1], publicKey.trim()]) {
+				if (secret) expect(text).not.toContain(secret);
+			}
+		}
+		expect((await api("POST", `${path}/keys`, { publicKey: 5 })).status).toBe(400);
+		expect((await api("GET", path)).body.keys).toEqual([]);
+		const output = JSON.stringify([logged, errored, warned].map((spy) => spy.mock.calls));
+		expect(output).not.toContain("SECRET-GARBAGE-VALUE");
+		expect(output).not.toContain("PRIVATE KEY");
+	});
+
+	it("keeps key material out of the audit log", async () => {
+		const { path } = await setup();
+		const key = await publicKey();
+		const { body } = await api("POST", `${path}/keys`, { publicKey: key });
+		const { results } = await env.DB.prepare("SELECT detail_json FROM audit_log WHERE target = ?")
+			.bind(body.id)
+			.all<{ detail_json: string }>();
+		expect(results).toHaveLength(1);
+		expect(results[0].detail_json).not.toContain(key.split("\n")[1]);
+	});
+
+	it("deletes an integration's keys with it", async () => {
+		const { path, integration } = await setup();
+		await api("POST", `${path}/keys`, { publicKey: await publicKey() });
+		await api("DELETE", path);
+		const keys = await env.DB.prepare("SELECT 1 FROM integration_keys WHERE integration_id = ?")
+			.bind(integration.id)
+			.all();
+		expect(keys.results).toEqual([]);
+	});
+
+	it("deletes a service's integrations and keys with it, and no one else's", async () => {
+		const { service, path } = await setup();
+		await api("POST", `${path}/keys`, { publicKey: await publicKey() });
+		const kept = await setup();
+		await api("POST", `${kept.path}/keys`, { publicKey: await publicKey() });
+		expect((await api("DELETE", `/services/${service.id}`)).status).toBe(204);
+
+		const count = async (table: string, column: string, id: string) =>
+			(
+				await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`)
+					.bind(id)
+					.first<{ n: number }>()
+			)?.n;
+		expect(await count("integrations", "service_id", service.id)).toBe(0);
+		expect(
+			await count("integration_keys", "integration_id", path.split("/").at(-1) as string)
+		).toBe(0);
+		expect(await count("integrations", "service_id", kept.service.id)).toBe(1);
+		expect(
+			await count("integration_keys", "integration_id", kept.path.split("/").at(-1) as string)
+		).toBe(1);
+	});
+});
+
 describe("incidents", () => {
 	it("shows the incident an alert links to, with its sample", async () => {
 		const service = await createService();
