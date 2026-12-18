@@ -117,7 +117,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		open: `New alert in ${service}`,
 		still_firing: `Still failing in ${service}`,
 		regressed: `Back again in ${service}`,
-		resolved: `Over in ${service}`,
+		resolved: `Resolved in ${service}`,
 	}[transition];
 
 	return toContent(
@@ -128,7 +128,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		{
 			label: "See the alert",
 			textLabel: "Details",
-			url: new URL(`/admin/incidents/${incident.id}`, publicUrl).href,
+			url: new URL(`/admin/alerts/${incident.id}`, publicUrl).href,
 		}
 	);
 }

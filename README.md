@@ -6,8 +6,7 @@ incident, instead of once per error.
 
 It runs in your own Cloudflare account and is built to fit the Workers Free plan.
 
-**Status:** the MVP is built and tested but has not been deployed live yet. The deploy guide
-below is written from the code and the Cloudflare docs and has not been run end to end.
+**Status:** early, but running in production.
 
 ## How it works
 
@@ -165,7 +164,8 @@ curl https://flarebell.example.com/health
 ```
 
 You should get `{"ok":true}`. Opening `https://flarebell.example.com/admin/teams` in a
-browser should send you to the Access login.
+browser should send you to the Access login. After you sign in, open
+`https://flarebell.example.com/admin/alerts` to see every alert.
 
 ### 7. Expire stored samples after 30 days
 

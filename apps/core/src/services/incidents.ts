@@ -1,6 +1,6 @@
 import type { ErrorEvent } from "@flarebell/shared";
 import { z } from "zod";
-import type { IncidentRow } from "../db/schema";
+import type { IncidentRow, IncidentState } from "../db/schema";
 import type { ServiceCtx } from "./context";
 import { NotFoundError } from "./errors";
 
@@ -26,5 +26,102 @@ export async function getIncident(
 		lastSeenAt: row.last_seen_at,
 		firstSeenVersion: row.first_seen_version,
 		sample: sample ? await sample.json<ErrorEvent>() : null,
+	};
+}
+
+const ALERT_LIMIT = 50;
+const EMAIL_LIMIT = 100;
+const OPEN_STATES = "('open', 'acked', 'regressed')";
+
+export interface AlertRow {
+	id: string;
+	title: string;
+	state: IncidentState;
+	environment: string;
+	service: string;
+	count: number;
+	first_seen_at: number;
+	last_seen_at: number;
+	emails: number;
+}
+
+export interface AlertEmail {
+	transition: string;
+	recipient: string;
+	status: "sent" | "failed" | "capped";
+	error: string | null;
+	sent_at: number;
+}
+
+export async function listServiceOptions({ env, orgId }: ServiceCtx) {
+	const { results } = await env.DB.prepare(
+		"SELECT id, name FROM services WHERE org_id = ? ORDER BY name"
+	)
+		.bind(orgId)
+		.all<{ id: string; name: string }>();
+	return results;
+}
+
+export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string | null) {
+	const rows = (states: string) =>
+		env.DB.prepare(
+			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
+				i.first_seen_at, i.last_seen_at,
+				(SELECT COUNT(*) FROM notifications n
+					WHERE n.org_id = i.org_id AND n.incident_id = i.id AND n.status = 'sent') AS emails
+			FROM incidents i
+			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
+			WHERE i.org_id = ?1 AND i.state IN ${states} AND (?2 IS NULL OR i.service_id = ?2)
+			ORDER BY i.last_seen_at DESC
+			LIMIT ${ALERT_LIMIT}`
+		).bind(orgId, serviceId);
+	const [open, over, totals] = await env.DB.batch([
+		rows(OPEN_STATES),
+		rows("('resolved')"),
+		env.DB.prepare(
+			`SELECT state = 'resolved' AS over, COUNT(*) AS total FROM incidents
+			WHERE org_id = ?1 AND state IN ('open', 'acked', 'regressed', 'resolved')
+				AND (?2 IS NULL OR service_id = ?2)
+			GROUP BY over`
+		).bind(orgId, serviceId),
+	]);
+	const total = (isOver: number) =>
+		(totals.results as { over: number; total: number }[]).find((t) => t.over === isOver)?.total ??
+		0;
+	return {
+		open: open.results as unknown as AlertRow[],
+		openTotal: total(0),
+		over: over.results as unknown as AlertRow[],
+		overTotal: total(1),
+	};
+}
+
+export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
+	const [found, emails] = await env.DB.batch([
+		env.DB.prepare(
+			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
+				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key
+			FROM incidents i
+			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
+			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
+		).bind(orgId, id),
+		env.DB.prepare(
+			`SELECT transition, recipient, status, error, sent_at FROM notifications
+			WHERE org_id = ?1 AND incident_id = ?2
+			ORDER BY sent_at DESC LIMIT ${EMAIL_LIMIT}`
+		).bind(orgId, id),
+	]);
+	const row = found.results[0] as
+		| (Omit<AlertRow, "emails"> & {
+				first_seen_version: string | null;
+				sample_r2_key: string | null;
+		  })
+		| undefined;
+	if (!row) throw new NotFoundError("Alert not found");
+	const object = row.sample_r2_key ? await env.SAMPLES.get(row.sample_r2_key) : null;
+	return {
+		...row,
+		sample: object ? await object.json<ErrorEvent>() : null,
+		emails: emails.results as unknown as AlertEmail[],
 	};
 }
