@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { fingerprint, topFrame } from "../src";
+
+const stack = (line: number) =>
+	`TypeError: boom\n    at getIssue (src/issues.ts:${line}:7)\n    at dispatch (hono.js:1:1)`;
+
+const thrown = {
+	service: "api",
+	method: "GET",
+	status: 500,
+	route: "/issues/:id",
+	error: { name: "TypeError", message: "issue 42 not found", stack: stack(10) },
+};
+const returned = { service: "api", method: "GET", status: 503, route: "/issues/:id" };
+
+describe("topFrame", () => {
+	it("takes the first frame without its line and column", () => {
+		expect(topFrame(stack(10))).toBe("getIssue (src/issues.ts)");
+	});
+
+	it("handles a frame with no function name", () => {
+		expect(topFrame("Error: x\n    at file:///src/index.js:10:5")).toBe("file:///src/index.js");
+	});
+
+	it.each([undefined, "", "Error: no frames"])("is empty for %j", (value) => {
+		expect(topFrame(value)).toBe("");
+	});
+});
+
+describe("fingerprint of an exception", () => {
+	it("is a sha1 in hex", async () => {
+		expect(await fingerprint(thrown)).toMatch(/^[0-9a-f]{40}$/);
+	});
+
+	it("ignores ids in the message and line numbers in the stack", async () => {
+		const other = {
+			...thrown,
+			error: { name: "TypeError", message: "issue 7 not found", stack: stack(99) },
+		};
+		expect(await fingerprint(other)).toBe(await fingerprint(thrown));
+	});
+
+	it("ignores the method and status", async () => {
+		expect(await fingerprint({ ...thrown, method: "POST", status: 502 })).toBe(
+			await fingerprint(thrown)
+		);
+	});
+
+	it.each([
+		["service", { service: "web" }],
+		["route", { route: "/projects/:id" }],
+		["name", { error: { ...thrown.error, name: "RangeError" } }],
+		["message", { error: { ...thrown.error, message: "something else" } }],
+		["top frame", { error: { ...thrown.error, stack: "E\n    at other (src/x.ts:1:1)" } }],
+	])("changes with the %s", async (_, change) => {
+		expect(await fingerprint({ ...thrown, ...change })).not.toBe(await fingerprint(thrown));
+	});
+
+	it("works with an empty stack", async () => {
+		const error = { name: "Error", message: "x", stack: "" };
+		expect(await fingerprint({ ...thrown, error })).toMatch(/^[0-9a-f]{40}$/);
+	});
+});
+
+describe("fingerprint of a 5xx with no exception", () => {
+	it.each([
+		["service", { service: "web" }],
+		["method", { method: "POST" }],
+		["route", { route: "/projects/:id" }],
+		["status", { status: 500 }],
+	])("changes with the %s", async (_, change) => {
+		expect(await fingerprint({ ...returned, ...change })).not.toBe(await fingerprint(returned));
+	});
+
+	it("groups different ids when no route was sent", async () => {
+		const at = (path: string) => fingerprint({ ...returned, route: undefined, path });
+		expect(await at("/issues/1")).toBe(await at("/issues/2"));
+	});
+});
