@@ -128,8 +128,8 @@ set.
    Client ID and Client Secret now; the secret is shown once.
 3. Go to **Access controls** > **Applications** > **Create new application** >
    **Self-hosted and private** > **Add public hostname**. Enter `flarebell.example.com`
-   with the path `/admin*`. Do not protect the whole host: `/verify/*`, the page where
-   team members confirm their address, must stay public.
+   with the path `admin`, which also covers everything under it. Do not protect the whole
+   host: `/verify/*`, the page where team members confirm their address, must stay public.
 4. Add two policies to the application:
    - Action **Allow**, Include the rule group `flarebell-admins`.
    - Action **Service Auth**, Include the service token (only if you made one).
@@ -257,11 +257,11 @@ exists, that app's deploy fails.
 2. With the default rule, one error does nothing. Flarebell alerts when the same error
    (same error type and message, on the same route) happens 5 times within 5 minutes. Call
    the route 5 times in a row.
-3. To test with a single error, add the `count: 1` rule from step 8 first. It takes effect
-   at once.
+3. To test with a single error, add the `count: 1` rule from step 8 first, then wait a
+   minute or two. Services and rules are cached, so changes are not instant.
 4. Within a minute you should get an email from `alerts@flarebell.example.com` at every
-   confirmed member of the team. If the service was unknown a moment ago, Flarebell may
-   cache that for up to a minute.
+   confirmed member of the team. If you registered the service just before the test, its
+   first errors may still be dropped; wait a minute or two and try again.
 5. After 30 minutes without that error, a "resolved" email follows.
 
 No email? Run `pnpm exec wrangler tail --config wrangler.production.toml` and call the
