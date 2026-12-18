@@ -16,12 +16,12 @@ const page = (title: string, content: Content) => html`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · Flarebell</title>
 <style>
-:root { color-scheme: light dark; --accent: #b93815; --on-accent: #fff; }
-@media (prefers-color-scheme: dark) { :root { --accent: #ff9166; --on-accent: #1f0d06; } }
-body { font: 1.0625rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 30rem; padding: 12vh 1.25rem 2rem; overflow-wrap: anywhere; }
-h1 { font-size: 1.5rem; line-height: 1.25; text-wrap: balance; }
-button { font: inherit; font-weight: 600; min-height: 3rem; padding: 0 1.5rem; border: 0; border-radius: .5rem; background: var(--accent); color: var(--on-accent); cursor: pointer; }
-button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+:root { color-scheme: light dark; --bg: #fff; --ink: #43271c; --head: #c4122f; --accent: #c4122f; --on-accent: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #2a1811; --ink: #f4e9dc; --head: #f4d320; --accent: #f4d320; --on-accent: #2a1811; } }
+body { background: var(--bg); color: var(--ink); font: 1.0625rem/1.5 Arial, sans-serif; margin: 0 auto; max-width: 30rem; padding: 12vh 1.25rem 2rem; overflow-wrap: anywhere; }
+h1 { color: var(--head); font-family: "Arial Black", Arial, sans-serif; font-weight: 900; font-size: 1.5rem; line-height: 1.25; text-wrap: balance; }
+button { font: inherit; font-weight: 700; min-height: 3rem; padding: 0 1.5rem; border: 0; border-radius: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 @media (max-width: 30rem) { button { width: 100%; } }
 </style>
 </head>

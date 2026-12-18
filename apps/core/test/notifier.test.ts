@@ -309,6 +309,57 @@ describe("rendering", () => {
 		expect(render({ environment: "staging" }).subject).toContain("projektor-api (staging): ");
 	});
 
+	it.each<[Transition, string]>([
+		["open", "New alert in projektor-api"],
+		["still_firing", "Still failing in projektor-api"],
+		["regressed", "Back again in projektor-api"],
+		["resolved", "Over in projektor-api"],
+	])("puts the title and the %s wording in the header", (transition, sub) => {
+		const { html } = render({}, transition);
+		expect(html).toMatch(/<h1 [^>]*>TypeError in GET \/projects\/:id<\/h1>/);
+		expect(html).toContain(`>${sub}</p>`);
+	});
+
+	it("uses a yellow header with a crimson heading while an alert is active", () => {
+		const { html } = render({}, "still_firing");
+		expect(html).toContain('bgcolor="#f4d320"');
+		expect(html).toMatch(/<h1 [^>]*color:#c4122f/);
+		expect(html).not.toContain("#eee5d8");
+	});
+
+	it("uses a beige header with a brown heading when resolved", () => {
+		const { html } = render({}, "resolved");
+		expect(html).toContain('bgcolor="#eee5d8"');
+		expect(html).toMatch(/<h1 [^>]*color:#43271c/);
+		expect(html).not.toContain("#f4d320");
+	});
+
+	it("shows the environment in the header wording", () => {
+		expect(render({ environment: "staging" }).html).toContain(
+			">New alert in projektor-api (staging)</p>"
+		);
+	});
+
+	it("gives the alert a button and a visible link", () => {
+		const url = "https://flarebell.test/admin/incidents/incident-projektor-api";
+		const { html } = render();
+		expect(html).toContain(`<a href="${url}" style="display:block`);
+		expect(html).toContain(">See the alert</a>");
+		expect(html).toContain(`style="color:#43271c">${url}</a>`);
+		expect(html).toContain('bgcolor="#c4122f"');
+	});
+
+	it("shows the stack in a monospace block, except when resolved", () => {
+		expect(render().html).toContain("<pre ");
+		expect(render({}, "resolved").html).not.toContain("<pre ");
+	});
+
+	it("escapes the title in the heading", () => {
+		const { html } = render({ title: "<script>alert(1)</script>" });
+		expect(html).not.toContain("<script>");
+		expect(html).toContain("&#60;script&#62;alert(1)&#60;/script&#62;</h1>");
+	});
+
 	it("escapes HTML and keeps the subject on one line", () => {
 		const { subject, html } = render({
 			title: "Evil\r\nBcc: x@x.test",
