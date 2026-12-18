@@ -1,0 +1,63 @@
+import type { ErrorInfo } from "@flarebell/shared";
+import type { IncidentState } from "./db/schema";
+
+export interface RuleConfig {
+	count: number;
+	windowMin: number;
+	cooldownMin: number;
+	resolveAfterMin: number;
+	hourlyCap: number;
+	enabled: boolean;
+}
+
+export interface IncidentIdentity {
+	orgId: string;
+	serviceId: string;
+	serviceName: string;
+	environment: string;
+	fingerprint: string;
+	title: string;
+}
+
+export interface Version {
+	id: string;
+	tag?: string;
+}
+
+export interface IncidentEvent {
+	count: number;
+	timestamp: number;
+	version?: Version;
+	error?: ErrorInfo;
+}
+
+export interface RecordInput {
+	incident: IncidentIdentity;
+	rule: RuleConfig;
+	muted: boolean;
+	events: IncidentEvent[];
+}
+
+export interface RecordResult {
+	incidentId: string;
+	state: IncidentState;
+	needsSample: boolean;
+}
+
+export type Transition = "open" | "still_firing" | "resolved" | "regressed";
+
+export interface NotificationMessage {
+	id: string;
+	transition: Transition;
+	at: number;
+	incident: IncidentIdentity & {
+		id: string;
+		count: number;
+		since: number;
+		firstSeenAt: number;
+		lastSeenAt: number;
+		firstSeenVersion?: Version;
+		error?: ErrorInfo;
+	};
+	hourlyCap: number;
+}
