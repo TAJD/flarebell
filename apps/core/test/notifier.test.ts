@@ -262,6 +262,34 @@ describe("rendering", () => {
 		]);
 	});
 
+	it("shows the first five frames of an Elixir stack", () => {
+		const stack = [
+			"    (my_app 0.1.0) lib/my_app/worker.ex:21: MyApp.Worker.perform/1",
+			"    lib/my_app/x.ex:3: MyApp.X.run/0",
+			"    (stdlib 5.2) gen_server.erl:1095: :gen_server.try_handle_call/4",
+			"    (stdlib 5.2) gen_server.erl:1124: :gen_server.handle_msg/6",
+			"    (stdlib 5.2) proc_lib.erl:241: :proc_lib.init_p_do_apply/3",
+			"    (my_app 0.1.0) lib/my_app/never.ex:9: MyApp.Never.shown/0",
+		].join("\n");
+		const { text } = render({ error: { name: "RuntimeError", message: "boom", stack } });
+		expect(text.split("\n").slice(5, 12)).toEqual([
+			"RuntimeError: boom",
+			"  (my_app 0.1.0) lib/my_app/worker.ex:21: MyApp.Worker.perform/1",
+			"  lib/my_app/x.ex:3: MyApp.X.run/0",
+			"  (stdlib 5.2) gen_server.erl:1095: :gen_server.try_handle_call/4",
+			"  (stdlib 5.2) gen_server.erl:1124: :gen_server.handle_msg/6",
+			"  (stdlib 5.2) proc_lib.erl:241: :proc_lib.init_p_do_apply/3",
+			"",
+		]);
+	});
+
+	it("leaves a multi-line JavaScript message out of the frames", () => {
+		const stack = "Error: first line\nlib/a.js:3: second line\n    at frame0 (src/a.ts:0:1)";
+		const { text } = render({ error: { name: "Error", message: "m", stack } });
+		expect(text).toContain("Error: m\n  at frame0 (src/a.ts:0:1)\n");
+		expect(text).not.toContain("second line");
+	});
+
 	it.each<[Transition, string, string]>([
 		["still_firing", "still firing, ×1,240: ", "Still firing: 1,240 errors since"],
 		["resolved", "resolved: ", "Resolved: 1,240 errors between"],

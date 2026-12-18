@@ -40,9 +40,10 @@ function toContent(
 }
 
 function formatError({ name, message, stack }: ErrorInfo): string {
-	const frames = (stack ?? "")
-		.split("\n")
-		.filter((line) => /^\s*at /.test(line))
+	const lines = (stack ?? "").split("\n");
+	const isJs = lines.some((line) => /^\s*at /.test(line));
+	const frames = lines
+		.filter((line) => (isJs ? /^\s*at /.test(line) : /^\s*(\([^)]*\) )?\S+:\d+: /.test(line)))
 		.slice(0, STACK_LINES)
 		.map((line) => `  ${line.trim()}`);
 	return [`${name}: ${message}`, ...frames].join("\n");
