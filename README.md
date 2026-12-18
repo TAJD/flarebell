@@ -16,7 +16,7 @@ your Worker ─ middleware ─▶ report() ─▶ Queue ─▶ Incident (Durable
 
 ## Development
 
-Needs Node 22.12+ and pnpm.
+Needs Node 22.19+ and pnpm.
 
 ```bash
 pnpm install
