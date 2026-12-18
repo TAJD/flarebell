@@ -316,8 +316,7 @@ ${
 ${code(`FLAREBELL_URL=${base}
 FLAREBELL_INTEGRATION_ID=${integration.id}
 FLAREBELL_KEY_ID=${newest ? newest.id : "(appears once you add the public key)"}
-FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)`)}
-${newest ? "" : html`<p>The key ID appears once the key is added.</p>`}</li>
+FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)`)}</li>
 <li><p>Sign in and send events by following <a href="${SEND_URL}">Send errors from an app outside Cloudflare</a>.</p></li>
 </ol>`;
 }
@@ -336,7 +335,8 @@ function renderSetup(
 				: ""
 		}
 ${people(app)}
-${app.integration ? outsideSteps(app, env, keyProblem) : workerSteps(app)}`
+${app.integration ? outsideSteps(app, env, keyProblem) : workerSteps(app)}`,
+		{ button: false }
 	);
 }
 

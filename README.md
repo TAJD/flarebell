@@ -266,6 +266,10 @@ The other rule fields are `windowMin`, `cooldownMin`, `resolveAfterMin`, `hourly
 `enabled` and `routePattern` (a path starting with `/`, optionally ending in `*`; `null`
 means every route). Each service can have one rule per `routePattern`.
 
+For an app outside Cloudflare, `POST` `{"environment": "production"}` to
+`$FB/services/$SERVICE_ID/integrations`, then `POST` `{"publicKey": "<PEM text>"}` to
+`$FB/services/$SERVICE_ID/integrations/<integration id>/keys`.
+
 ### 9. Report errors from a Worker
 
 The setup page from step 8 lists the steps with your app's name filled in; they are also in
@@ -282,7 +286,8 @@ app's deploy fails.
    (same error type and message, on the same route) happens 5 times within 5 minutes. Call
    the route 5 times in a row.
 3. To test with a single error, choose **On the first error** in step 8 (or add the
-   `count: 1` rule with the API), then wait a minute or two. Services and rules are cached, so changes are not instant.
+   `count: 1` rule with the API), then wait a minute or two. Services and rules are cached,
+   so changes are not instant.
 4. Within a minute you should get an email from `alerts@flarebell.example.com` at every
    confirmed member of the team. If you registered the service just before the test, its
    first errors may still be dropped; wait a minute or two and try again.

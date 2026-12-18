@@ -721,7 +721,6 @@ describe("setup for an app outside Cloudflare", () => {
 		expect(text).toContain("FLAREBELL_URL=https://flarebell.test\n");
 		expect(text).toContain(`FLAREBELL_INTEGRATION_ID=${integration}`);
 		expect(text).toContain("FLAREBELL_KEY_ID=(appears once you add the public key)");
-		expect(text).toContain("The key ID appears once the key is added.");
 		expect(text).toContain("FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)");
 		expect(text).toContain("never goes to Flarebell");
 		expect(text).toContain("#send-errors-from-an-app-outside-cloudflare");
@@ -747,7 +746,7 @@ describe("setup for an app outside Cloudflare", () => {
 		const { text } = await get(`/admin/apps/${id}`);
 		expect(text).toContain(`Key ID ${key.id}, added <time datetime=`);
 		expect(text).toContain(`FLAREBELL_KEY_ID=${key.id}`);
-		expect(text).not.toContain("The key ID appears once");
+		expect(text).not.toContain("appears once you add");
 		const audit = await rows<{ action: string }>(
 			"SELECT action FROM audit_log WHERE action = 'integration_key.create'"
 		);
@@ -758,7 +757,7 @@ describe("setup for an app outside Cloudflare", () => {
 		const { keys } = await outside();
 		const { res, text } = await post(keys, { publicKey: "nonsense" });
 		expect(res.status).toBe(422);
-		expect(text).toContain("Must be an Ed25519 public key in PEM (SPKI) format");
+		expect(text).toContain("Paste the whole Ed25519 public key, including its BEGIN and END lines");
 		expect(text).toContain('aria-describedby="publicKey-hint publicKey-error"');
 		expect(text).toContain('aria-invalid="true"');
 		expect(text).not.toContain("nonsense");

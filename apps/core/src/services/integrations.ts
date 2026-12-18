@@ -31,7 +31,7 @@ export const AddKey = IntegrationId.extend({
 const ENV_TAKEN = "This service already has an integration for that environment";
 const KEY_TAKEN = "This key is already registered on this integration";
 const TOO_MANY_KEYS = `An integration can have at most ${MAX_KEYS} keys`;
-const BAD_KEY = "Must be an Ed25519 public key in PEM (SPKI) format";
+const BAD_KEY = "Paste the whole Ed25519 public key, including its BEGIN and END lines";
 
 const toKey = (row: IntegrationKeyRow) => ({
 	id: row.id,

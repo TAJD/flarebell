@@ -55,7 +55,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
 dt { font-weight: 700; }
 dd { margin: 0; }
-pre { margin: 8px 0 0; padding: 12px; background: #fdf4bd; color: #43271c; font: 14px/1.4 Consolas, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+pre { margin: 8px 0 0; padding: 12px; background: #fdf4bd; color: #43271c; font: 14px/1.4 Consolas, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 form.stack { max-width: 40rem; }
 fieldset { min-width: 0; margin: 0 0 24px; padding: 0; border: 0; }
 .field { margin: 0 0 24px; }
@@ -63,9 +63,9 @@ legend { padding: 0; font-weight: 700; }
 .field > label, legend { display: block; margin-bottom: 4px; }
 .hint { margin: 0 0 8px; }
 .err { margin: 0 0 8px; color: var(--err); font-weight: 700; }
-input[type="text"], input[type="email"], select, textarea { display: block; width: 100%; max-width: 36rem; min-height: 44px; padding: 8px 12px; border: 2px solid #43271c; background: #fff; color: #43271c; font: inherit; font-size: 16px; }
-textarea { min-height: 160px; font-family: Consolas, Menlo, monospace; font-size: 14px; }
-[aria-invalid="true"] { border-color: var(--err); }
+.field input, .field select, .field textarea { display: block; width: 100%; max-width: 36rem; min-height: 44px; padding: 8px 12px; border: 2px solid #43271c; background: #fff; color: #43271c; font: inherit; font-size: 16px; }
+.field textarea { min-height: 160px; font-family: Consolas, Menlo, monospace; font-size: 14px; }
+.field [aria-invalid="true"] { border-color: var(--err); }
 .choice { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 400; }
 .choice input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #c4122f; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
@@ -75,9 +75,7 @@ textarea { min-height: 160px; font-family: Consolas, Menlo, monospace; font-size
 .summary li { margin-bottom: 4px; }
 .summary a { display: inline-flex; align-items: center; min-height: 44px; }
 .apps li { margin-bottom: 10px; }
-.steps { counter-reset: step; }
 .steps > li { margin-bottom: 24px; }
-.steps > li > h3 { margin-top: 0; }
 .link { display: inline-flex; align-items: center; min-height: 44px; }
 .notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; }
 @media (min-width: 900px) {
