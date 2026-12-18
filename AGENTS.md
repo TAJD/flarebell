@@ -1,0 +1,42 @@
+# AGENTS.md
+
+Rules for AI agents (and humans) working on Flarebell.
+
+## What it is
+
+Error alerting on Cloudflare Workers. One Worker (`apps/core`) receives errors, groups them
+by fingerprint and emails the owning team once per incident. `packages/shared` holds the
+event format and the pure logic every capture path shares.
+
+- **Design:** the `flarebell-design` page in the Projektor wiki. Design docs and plans live
+  there, not in this repo. Its Decisions section is settled.
+- **Work:** Projektor project `FB`. Call `get_workflow` and claim a ticket before editing.
+  One ticket per branch and PR.
+
+## Rules
+
+- **It must run on the Workers Free plan.** No Tail Workers or other paid-only features.
+- **Every behaviour gets a test.** A failing or slow test is a bug in the test or the code.
+  Don't raise a timeout, add a retry or rerun until it passes.
+- **Service layer:** each admin operation is declared once, with a shared Zod schema. Logic
+  and SQL live in `services/`; routes are thin adapters. Services throw typed
+  `ServiceError`s, and raw error strings never reach a client.
+- **Scope every query by `org_id`.** A missing scope is a cross-tenant leak.
+- **D1 allows 100 bound parameters per query.** The tests run on SQLite and won't catch it,
+  so split a variable-length `IN (...)` with `inChunks` (`services/sql.ts`).
+- **Don't rely on FK cascades.** Delete dependent rows explicitly, in the same batch.
+- **Migrations** are hand-written SQL in `apps/core/migrations/`. Add each one to
+  `apps/core/test/migrations.ts` too, or the test database won't have it.
+- **Conventions:** unix-second timestamps, `crypto.randomUUID()` ids, camelCase at the API
+  boundary, snake_case in the database, JSON columns stored as strings.
+
+## Before opening a PR
+
+Run what CI runs:
+
+```bash
+pnpm lint && pnpm type-check
+pnpm --filter @flarebell/shared test
+pnpm --filter @flarebell/core test:coverage
+pnpm --filter @flarebell/core build
+```

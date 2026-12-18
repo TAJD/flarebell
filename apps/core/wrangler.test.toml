@@ -1,0 +1,27 @@
+name = "flarebell-test"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flarebell-test"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "00000000-0000-0000-0000-000000000001"
+
+[[r2_buckets]]
+binding = "SAMPLES"
+bucket_name = "flarebell-samples-test"
+
+[[durable_objects.bindings]]
+name = "INCIDENT"
+class_name = "Incident"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Incident"]
+
+[vars]
+ENVIRONMENT = "test"
