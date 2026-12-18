@@ -79,6 +79,7 @@ export interface NotificationRow {
 	status: "sent" | "failed" | "capped";
 	error: string | null;
 	sent_at: number;
+	summary_id: string | null;
 }
 
 export interface AuditLogRow {

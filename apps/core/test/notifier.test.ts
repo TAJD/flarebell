@@ -1,0 +1,321 @@
+import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { NotificationRow } from "../src/db/schema";
+import type { Env } from "../src/env";
+import type { NotificationMessage, QueuedNotification, Transition } from "../src/incident-types";
+import worker from "../src/index";
+import { renderAlert } from "../src/notifier/render";
+import { reportSelf } from "../src/notifier/self";
+import { emails, seedMember, seedService } from "./helpers";
+
+const OPERATOR = "operator@flarebell.test";
+const START = Date.UTC(2026, 11, 18, 14, 2) / 1000;
+
+let nextService = 0;
+
+function message(
+	service: string,
+	overrides: Partial<NotificationMessage["incident"]> = {},
+	{ transition = "open", hourlyCap = 20 }: { transition?: Transition; hourlyCap?: number } = {}
+): NotificationMessage {
+	const frames = Array.from({ length: 8 }, (_, i) => `    at frame${i} (src/a.ts:${i}:1)`);
+	return {
+		id: crypto.randomUUID(),
+		transition,
+		at: START + 180,
+		hourlyCap,
+		incident: {
+			id: `incident-${service}`,
+			orgId: "default",
+			serviceId: service,
+			serviceName: service,
+			environment: "production",
+			fingerprint: "fp",
+			title: "TypeError in GET /projects/:id",
+			count: 312,
+			since: START,
+			firstSeenAt: START,
+			lastSeenAt: START + 170,
+			firstSeenVersion: { id: "a1b2c3", tag: "v0.14.0" },
+			error: {
+				name: "TypeError",
+				message: "Cannot read properties of undefined",
+				stack: ["TypeError: Cannot read properties of undefined", ...frames].join("\n"),
+			},
+			...overrides,
+		},
+	};
+}
+
+async function setup(...members: string[]): Promise<string> {
+	const service = `service-${nextService++}`;
+	await seedService(service);
+	for (const email of members) await seedMember(email, { service });
+	await env.DB.prepare(
+		`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state,
+			first_seen_at, last_seen_at, updated_at)
+		VALUES (?, 'default', ?, 'production', 'fp', 'TypeError in GET /projects/:id', 'open', 1, 1, 1)`
+	)
+		.bind(`incident-${service}`, service)
+		.run();
+	return service;
+}
+
+async function deliver(
+	bodies: QueuedNotification[],
+	{ testEnv = env, attempts = 1 }: { testEnv?: Env; attempts?: number } = {}
+) {
+	const batch = createMessageBatch(
+		"notifications",
+		bodies.map((body, i) => ({ id: `m${i}`, timestamp: new Date(), attempts, body }))
+	);
+	const retries = batch.messages.map((m) => vi.spyOn(m, "retry"));
+	const ctx = createExecutionContext();
+	await worker.queue(batch, testEnv);
+	const { explicitAcks, retryMessages } = await getQueueResult(batch, ctx);
+	const delays = retries.flatMap((retry) => retry.mock.calls.map(([o]) => o?.delaySeconds));
+	return { acked: explicitAcks, retried: retryMessages.map((m) => m.msgId), delays };
+}
+
+const sentTo = async (email: string) => (await emails.sent()).filter((e) => e.to === email);
+
+const logFor = async (recipient: string) =>
+	(
+		await env.DB.prepare("SELECT * FROM notifications WHERE recipient = ? ORDER BY rowid")
+			.bind(recipient)
+			.all<NotificationRow>()
+	).results;
+
+function emailFailingFor(recipient: string): Env {
+	const EMAIL = {
+		send: (email: { to: string }) =>
+			email.to === recipient
+				? Promise.reject(
+						Object.assign(new Error("recipient not allowed"), { code: "E_RECIPIENT_NOT_ALLOWED" })
+					)
+				: env.EMAIL.send(email as never),
+	} as unknown as SendEmail;
+	return { ...env, EMAIL };
+}
+
+beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	await emails.reset();
+});
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+describe("recipients", () => {
+	it("emails every verified member of the service's team, and nobody else", async () => {
+		await setup("other-team@x.test");
+		const service = await setup("a1@x.test", "b1@x.test");
+		await seedMember("unverified@x.test", { service, verified: false });
+		const { acked } = await deliver([message(service)]);
+
+		expect(acked).toEqual(["m0"]);
+		expect((await emails.sent()).map((e) => e.to)).toEqual(["a1@x.test", "b1@x.test"]);
+		expect((await emails.sent())[0].from).toEqual({
+			name: "Flarebell",
+			email: "alerts@flarebell.test",
+		});
+		expect(await logFor("a1@x.test")).toMatchObject([
+			{ status: "sent", transition: "open", incident_id: `incident-${service}`, error: null },
+		]);
+	});
+
+	it("uses the configured sender address", async () => {
+		const service = await setup("from@x.test");
+		await deliver([message(service)], { testEnv: { ...env, EMAIL_FROM: "ops@x.test" } });
+		expect((await emails.sent())[0].from.email).toBe("ops@x.test");
+	});
+
+	it("tells the operator when a team has nobody to alert", async () => {
+		const service = await setup();
+		const { acked } = await deliver([message(service, { serviceName: "lonely-api" })]);
+		expect(acked).toEqual(["m0"]);
+		const [email] = await sentTo(OPERATOR);
+		expect(email.text).toContain("lonely-api has no verified team members");
+	});
+});
+
+describe("failures", () => {
+	it("retries with backoff, and never emails the same person twice", async () => {
+		const service = await setup("bad@x.test", "good@x.test");
+		const body = message(service);
+		const first = await deliver([body], { testEnv: emailFailingFor("bad@x.test") });
+		expect(first.acked).toEqual([]);
+		expect(first).toMatchObject({ retried: ["m0"], delays: [30] });
+		expect(await logFor("bad@x.test")).toMatchObject([
+			{ status: "failed", error: "E_RECIPIENT_NOT_ALLOWED: recipient not allowed" },
+		]);
+
+		const second = await deliver([body], {
+			testEnv: emailFailingFor("bad@x.test"),
+			attempts: 4,
+		});
+		expect(second).toMatchObject({ retried: ["m0"], delays: [240] });
+
+		expect((await deliver([body], { attempts: 5 })).acked).toEqual(["m0"]);
+		expect(await sentTo("good@x.test")).toHaveLength(1);
+		expect(await sentTo("bad@x.test")).toHaveLength(1);
+		expect(await logFor("bad@x.test")).toMatchObject([{ status: "sent", error: null }]);
+	});
+
+	it("doesn't let one bad message hold up the rest of the batch", async () => {
+		const bad = await setup("blocked@x.test");
+		const good = await setup("fine@x.test");
+		const { acked, retried } = await deliver([message(bad), message(good)], {
+			testEnv: emailFailingFor("blocked@x.test"),
+		});
+		expect(retried).toEqual(["m0"]);
+		expect(acked).toEqual(["m1"]);
+	});
+});
+
+describe("hourly cap", () => {
+	const send = vi.fn();
+	const testEnv = { ...env, NOTIFICATIONS: { send } as unknown as Env["NOTIFICATIONS"] };
+
+	beforeEach(() => {
+		send.mockReset();
+	});
+
+	it("holds back what's over the cap and sends it as one summary", async () => {
+		const service = await setup("busy@x.test");
+		const alert = (transition: Transition = "open") =>
+			message(service, {}, { transition, hourlyCap: 2 });
+
+		await deliver([alert()], { testEnv });
+		vi.setSystemTime(Date.now() + 10 * 60_000);
+		await deliver([alert(), alert(), alert("resolved"), alert()], { testEnv });
+		expect(await sentTo("busy@x.test")).toHaveLength(2);
+		expect((await logFor("busy@x.test")).map((n) => n.status)).toEqual([
+			"sent",
+			"sent",
+			"capped",
+			"capped",
+			"capped",
+		]);
+		expect(send).toHaveBeenCalledTimes(1);
+		const [summary, options] = send.mock.calls[0];
+		expect(options).toEqual({ delaySeconds: 50 * 60 });
+
+		vi.setSystemTime(Date.now() + 50 * 60_000);
+		await deliver([summary], { testEnv });
+		await deliver([summary], { testEnv });
+		const received = await sentTo("busy@x.test");
+		expect(received).toHaveLength(3);
+		expect(received[2].subject).toBe("[flarebell] 3 more alerts over your hourly limit");
+		expect(received[2].text).toContain(
+			`- ${service}: TypeError in GET /projects/:id (open ×2)\n- ${service}: TypeError in GET /projects/:id (resolved)`
+		);
+
+		vi.setSystemTime(Date.now() + 60 * 60_000);
+		await deliver([alert()], { testEnv });
+		expect(await sentTo("busy@x.test")).toHaveLength(4);
+	});
+
+	it("caps each recipient separately", async () => {
+		const first = await setup("both@x.test");
+		const second = await setup("both@x.test", "one@x.test");
+		await deliver([message(first, {}, { hourlyCap: 1 })], { testEnv });
+		await deliver([message(second, {}, { hourlyCap: 1 })], { testEnv });
+		expect(await sentTo("both@x.test")).toHaveLength(1);
+		expect(await sentTo("one@x.test")).toHaveLength(1);
+	});
+
+	it("leaves someone who left the team out of the summary", async () => {
+		const service = await setup("leaver@x.test");
+		const alert = () => message(service, {}, { hourlyCap: 1 });
+		await deliver([alert(), alert()], { testEnv });
+		await env.DB.prepare("DELETE FROM team_members WHERE email = 'leaver@x.test'").run();
+		await deliver([send.mock.calls[0][0]], { testEnv });
+		expect(await sentTo("leaver@x.test")).toHaveLength(1);
+	});
+});
+
+describe("rendering", () => {
+	const render = (
+		overrides: Partial<NotificationMessage["incident"]> = {},
+		transition: Transition = "open"
+	) => renderAlert(message("projektor-api", overrides, { transition }), "https://flarebell.test");
+
+	it("writes an alert with counts, version, the top of the stack and a link", () => {
+		const { subject, text } = render();
+		expect(subject).toBe("[flarebell] projektor-api: TypeError in GET /projects/:id");
+		expect(text.split("\n")).toEqual([
+			"projektor-api: TypeError in GET /projects/:id",
+			"",
+			"312 errors since 2026-12-18 14:02 UTC.",
+			"First seen 2026-12-18 14:02 UTC on version v0.14.0 (a1b2c3).",
+			"",
+			"TypeError: Cannot read properties of undefined",
+			"  at frame0 (src/a.ts:0:1)",
+			"  at frame1 (src/a.ts:1:1)",
+			"  at frame2 (src/a.ts:2:1)",
+			"  at frame3 (src/a.ts:3:1)",
+			"  at frame4 (src/a.ts:4:1)",
+			"",
+			"Details: https://flarebell.test/admin/incidents/incident-projektor-api",
+			"",
+		]);
+	});
+
+	it.each<[Transition, string, string]>([
+		["still_firing", "still firing, ×1,240: ", "Still firing: 1,240 errors since"],
+		["resolved", "resolved: ", "Resolved: 1,240 errors between"],
+		["regressed", "regressed: ", "This was resolved and is failing again: 1,240 errors since"],
+	])("says so when an incident is %s", (transition, prefix, summary) => {
+		const { subject, text } = render({ count: 1240 }, transition);
+		expect(subject).toBe(`[flarebell] ${prefix}projektor-api: TypeError in GET /projects/:id`);
+		expect(text).toContain(summary);
+	});
+
+	it("copes with a lone 5xx that has no exception or version", () => {
+		const { text } = render({ count: 1, error: undefined, firstSeenVersion: undefined });
+		expect(text).toContain("1 error since 2026-12-18 14:02 UTC.\nFirst seen 2026-12-18 14:02 UTC.");
+	});
+
+	it("names the environment when it isn't production", () => {
+		expect(render({ environment: "staging" }).subject).toContain("projektor-api (staging): ");
+	});
+
+	it("escapes HTML and keeps the subject on one line", () => {
+		const { subject, html } = render({
+			title: "Evil\r\nBcc: x@x.test",
+			error: { name: "Error", message: '<img src=x onerror="alert(1)">' },
+		});
+		expect(subject).toBe("[flarebell] projektor-api: Evil Bcc: x@x.test");
+		expect(html).not.toContain("<img");
+		expect(html).toContain("&#60;img src=x onerror=&#34;alert(1)&#34;&#62;");
+	});
+});
+
+describe("Flarebell's own errors", () => {
+	it("emails the operator directly, once per error every 10 minutes", async () => {
+		await reportSelf(env, "consumer", new Error("D1 failed for row 17"));
+		await reportSelf(env, "consumer", new Error("D1 failed for row 18"));
+		const [email, ...more] = await sentTo(OPERATOR);
+		expect(email.subject).toBe("[flarebell] internal error in consumer: Error");
+		expect(email.text).toContain("D1 failed for row 17");
+		expect(more).toEqual([]);
+
+		vi.setSystemTime(Date.now() + 10 * 60_000);
+		await reportSelf(env, "consumer", new Error("D1 failed for row 19"));
+		expect(await sentTo(OPERATOR)).toHaveLength(2);
+	});
+
+	it("never throws, and tries again after a failed send", async () => {
+		await emails.fail(true);
+		await reportSelf(env, "incident", new Error("queue down"));
+		await emails.fail(false);
+		await reportSelf(env, "incident", new Error("queue down"));
+		expect(await sentTo(OPERATOR)).toHaveLength(1);
+	});
+
+	it("only logs when no operator is set", async () => {
+		await reportSelf({ ...env, OPERATOR_EMAIL: "" }, "notifier", "not even an Error");
+		expect(await emails.sent()).toEqual([]);
+	});
+});

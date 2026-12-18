@@ -11,6 +11,7 @@ import type {
 	Transition,
 	Version,
 } from "./incident-types";
+import { reportSelf } from "./notifier/self";
 
 const OBSERVING_EXPIRY_SEC = 30 * 60;
 const SYNC_INTERVAL_SEC = 5 * 60;
@@ -225,7 +226,7 @@ export class Incident extends DurableObject<Env> {
 				latest.retryAt = undefined;
 			});
 		} catch (err) {
-			console.error("incident flush failed", { id: this.ctx.id.toString(), err: String(err) });
+			await reportSelf(this.env, "incident", err);
 			this.settle((latest) => {
 				latest.retries += 1;
 				if (latest.retries > MAX_RETRIES) {

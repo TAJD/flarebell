@@ -43,6 +43,7 @@ queue = "notifications"
 max_batch_size = 10
 max_batch_timeout = 1
 max_retries = 5
+max_concurrency = 1
 dead_letter_queue = "notifications-dlq"
 
 [[send_email]]
@@ -53,3 +54,6 @@ binding = "CF_VERSION_METADATA"
 
 [vars]
 ENVIRONMENT = "development"
+PUBLIC_URL = "https://flarebell.example.com"
+EMAIL_FROM = ""
+OPERATOR_EMAIL = ""
