@@ -18,9 +18,17 @@ bucket_name = "flarebell-samples"
 name = "INCIDENT"
 class_name = "Incident"
 
+[[durable_objects.bindings]]
+name = "TOKEN_REPLAY"
+class_name = "TokenReplay"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Incident"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TokenReplay"]
 
 [[queues.producers]]
 binding = "ERROR_EVENTS"

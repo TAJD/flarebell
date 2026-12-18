@@ -7,12 +7,14 @@ import { consumeErrorEvents } from "./consumer";
 import type { Env } from "./env";
 import { serviceErrorResponse } from "./http/error-adapter";
 import type { QueuedNotification } from "./incident-types";
+import { ingest } from "./ingest/routes";
 import { consumeNotifications } from "./notifier";
 import { reportSelf } from "./notifier/self";
 import { ServiceError } from "./services/errors";
 
 export { ReportEntrypoint } from "./entrypoint";
 export { Incident } from "./incident";
+export { TokenReplay } from "./ingest/replay";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -27,6 +29,7 @@ app.notFound((c) => c.json({ error: "Not found" }, 404));
 app.get("/health", (c) => c.json({ ok: true }));
 app.route("/admin", admin);
 app.route("/verify", verify);
+app.route("/v1", ingest);
 
 export default {
 	fetch: app.fetch,
