@@ -10,6 +10,10 @@ function recorder(name) {
 			recorded[name].push(message);
 			return { messageId: `${name}-${recorded[name].length}` };
 		}
+		async sendBatch(messages) {
+			if (failing.has(name)) throw new Error(`${name} is unavailable`);
+			for (const { body } of messages) recorded[name].push(body);
+		}
 		async sent() {
 			return recorded[name];
 		}

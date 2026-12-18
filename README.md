@@ -269,6 +269,137 @@ route again. Check, in order, that the service name matches, a member is confirm
 recipient is a verified destination address, and the sending domain's DNS records show as
 active.
 
+### 11. Optional: let apps outside Cloudflare send errors
+
+Skip this if all your apps run on Cloudflare Workers; they use the middleware and need
+none of it. Apps elsewhere send errors over HTTPS with short-lived tokens, and Flarebell
+signs those tokens with a key only it holds. Make the key and store it as a secret in one
+step, so it is never written to disk or printed:
+
+```bash
+openssl genpkey -algorithm ed25519 | pnpm exec wrangler secret put TOKEN_SIGNING_KEY --config wrangler.production.toml
+```
+
+Run it after the first deploy (step 6). Until the secret is set, `/v1/auth/token` and
+`/v1/events` answer `503`. If you replace the key later, tokens issued before are refused,
+and apps simply ask for a new one.
+
+## Send errors from an app outside Cloudflare
+
+Needs step 11 of the Deploy guide. Each app (or each environment of an app) gets an
+*integration*: a registered sender tied to one service and environment. The app keeps a
+private key and proves who it is with it, and Flarebell hands back a token that lasts one
+hour. Events sent with that token are always recorded under the integration's service and
+environment, whatever they claim.
+
+Set the same `FB`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` and `SERVICE_ID`
+variables as in step 8. The service must exist first.
+
+1. Make the app's key pair. Run this outside any git repository:
+
+   ```bash
+   openssl genpkey -algorithm ed25519 -out client-private.pem
+   openssl pkey -in client-private.pem -pubout -out client-public.pem
+   ```
+
+   Put `client-private.pem` in the app's secret store, then delete the local copy. It never
+   goes to Flarebell, a repository, a ticket or a chat. `client-public.pem` is safe to share.
+
+2. Register the integration. The response has an `id`; set `INTEGRATION_ID` to it. A
+   service has one integration per environment:
+
+   ```bash
+   curl -X POST "$FB/services/$SERVICE_ID/integrations" \
+     -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+     -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+     -H "Content-Type: application/json" \
+     -d '{"environment": "production"}'
+   ```
+
+3. Register the public key. The response has an `id`; that is the key ID (`kid`) the app
+   puts in its assertions. An integration holds up to two keys, so you can rotate without
+   downtime: add the new key, deploy the app with it, then
+   `DELETE $FB/services/$SERVICE_ID/integrations/$INTEGRATION_ID/keys/<key id>`.
+
+   ```bash
+   curl -X POST "$FB/services/$SERVICE_ID/integrations/$INTEGRATION_ID/keys" \
+     -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+     -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+     -H "Content-Type: application/json" \
+     -d "$(jq -n --rawfile key client-public.pem '{publicKey: $key}')"
+   ```
+
+4. In the app, sign an assertion with the private key. It is a JWT, signed with `EdDSA`,
+   with the key ID in the header and these claims:
+
+   | Header or claim | Value |
+   | --- | --- |
+   | `alg` | `EdDSA` |
+   | `kid` | The key ID from step 3. |
+   | `iss` | The integration ID. |
+   | `aud` | `flarebell` |
+   | `iat` | The current time, in seconds. |
+   | `exp` | `iat` plus at most 600 (10 minutes). |
+   | `jti` | A new random string (up to 100 characters) for every assertion. Each can be used once. |
+
+5. Swap the assertion for a token:
+
+   ```bash
+   curl -X POST https://flarebell.example.com/v1/auth/token \
+     -H "Authorization: Bearer $ASSERTION"
+   ```
+
+   The reply is `201` with `{"token": "fbt_...", "expires_at": <unix seconds>, "service": ...,
+   "environment": ...}`. Keep the token in memory and ask for a new one a few minutes before
+   `expires_at`. Any failure to get a token is `401` with no detail (wrong key, expired or
+   reused assertion, disabled integration), or `503` if Flarebell isn't set up for tokens.
+
+6. Send events, up to 100 and 256 KB per request, as `application/json`:
+
+   ```bash
+   curl -X POST https://flarebell.example.com/v1/events \
+     -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"events": [{
+       "method": "JOB",
+       "route": "MyApp.Workers.SendDigest",
+       "status": 500,
+       "fingerprint": "send-digest-failed",
+       "error": {
+         "name": "RuntimeError",
+         "message": "mailer refused the message",
+         "stack": "    (my_app 0.1.0) lib/my_app/workers/send_digest.ex:21: MyApp.Workers.SendDigest.perform/1"
+       }
+     }]}'
+   ```
+
+   `method` and `status` are required. The rest is optional: `route` (a template such as
+   `/orders/:id`, or any name for work that isn't a request), `path`, `error` (`name`,
+   `message`, `stack`), `fingerprint`, `count`, `timestamp` (unix seconds), `version`
+   (`id`, `tag`, `timestamp`) and `headers`. Without a `fingerprint`, errors are grouped by
+   type, message, top stack frame and route. Flarebell removes email addresses and URL query
+   strings again on its side. `service` and `environment` are ignored.
+
+What each answer means, and what to do:
+
+| Status | Meaning | What the app should do |
+| --- | --- | --- |
+| `202` | The request was read. `{"accepted": n, "dropped": m}` counts the events recorded and the ones left out (invalid, or not recordable). | Don't resend. If `dropped` is more than 0, look at your events: invalid ones are dropped without an error. |
+| `400` | Not JSON, not `{"events": [...]}`, or more than 100 events. | Fix the request. Don't retry it as it is. |
+| `401` | The token is expired or wrong, the integration is disabled or deleted, or its key was removed. | Ask for a new token once and resend. If that fails too, stop and tell an admin. |
+| `413` | Over 256 KB. | Split the batch. |
+| `415` | Not `application/json`. | Fix the header. |
+| `429` | More than 1,000 events in a minute for this integration. Nothing was recorded. | Wait for the `Retry-After` header (60 seconds) and resend the same batch. |
+| `503` | Nothing could be recorded, or Flarebell isn't set up for tokens. | Resend the same batch later, waiting longer after each failure. |
+
+Disabling or deleting an integration, or removing its key, stops its tokens within about a
+minute. To disable one, `PATCH $FB/services/$SERVICE_ID/integrations/$INTEGRATION_ID` with
+`{"enabled": false}`.
+
+The rate limit is the `INGEST_LIMIT` entry in `wrangler.toml` (1,000 events per 60 seconds,
+counted per integration in each Cloudflare location). If your `wrangler.production.toml`
+was copied before it existed, add the `[[ratelimits]]` block from `wrangler.toml`.
+
 ## Development
 
 Needs Node 22.19+ and pnpm.

@@ -12,6 +12,7 @@ export interface Env {
 	ERROR_EVENTS: Queue<ErrorEvent>;
 	NOTIFICATIONS: Queue<QueuedNotification>;
 	EMAIL: SendEmail;
+	INGEST_LIMIT: RateLimit;
 	CF_VERSION_METADATA?: WorkerVersionMetadata;
 	ENVIRONMENT: string;
 	PUBLIC_URL: string;

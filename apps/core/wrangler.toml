@@ -54,6 +54,14 @@ max_retries = 5
 max_concurrency = 1
 dead_letter_queue = "notifications-dlq"
 
+[[ratelimits]]
+name = "INGEST_LIMIT"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 1000
+  period = 60
+
 [[send_email]]
 name = "EMAIL"
 

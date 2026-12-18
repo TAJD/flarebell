@@ -183,7 +183,7 @@ describe("token exchange", () => {
 });
 
 describe("refusals", () => {
-	const hmacKey = () => new TextEncoder().encode(Object.values(publicPems)[0]);
+	const hmacKey = (c: Client) => new TextEncoder().encode(publicPems[c.keyId]);
 
 	const cases: [string, (client: Client) => Promise<string | undefined>][] = [
 		["no header", async () => undefined],
@@ -197,7 +197,7 @@ describe("refusals", () => {
 		],
 		[
 			"HS256 with the public key text as the secret",
-			async (c) => `Bearer ${await assertion(c, { header: { alg: "HS256" }, key: hmacKey() })}`,
+			async (c) => `Bearer ${await assertion(c, { header: { alg: "HS256" }, key: hmacKey(c) })}`,
 		],
 		[
 			"RS256",
