@@ -1,0 +1,149 @@
+import { z } from "zod";
+import type { RuleRow } from "../db/schema";
+import { clearServiceConfig, DEFAULT_RULE } from "../rules-cache";
+import { audit, now, type ServiceCtx } from "./context";
+import { NotFoundError, orConflict } from "./errors";
+import { getService, ServiceId } from "./services";
+
+const WEEK_MIN = 7 * 24 * 60;
+
+const fields = {
+	routePattern: z
+		.string()
+		.max(500)
+		.regex(/^\/[^*]*\*?$/, "Must start with / and may end with *")
+		.nullable(),
+	count: z.int().min(1).max(1_000_000),
+	windowMin: z.int().min(1).max(1440),
+	cooldownMin: z.int().min(1).max(WEEK_MIN),
+	resolveAfterMin: z.int().min(1).max(WEEK_MIN),
+	hourlyCap: z.int().min(1).max(1000),
+	enabled: z.boolean(),
+};
+
+export const RuleId = ServiceId.extend({ ruleId: z.string() });
+export const CreateRule = ServiceId.extend({
+	routePattern: fields.routePattern.default(null),
+	count: fields.count.default(DEFAULT_RULE.count),
+	windowMin: fields.windowMin.default(DEFAULT_RULE.windowMin),
+	cooldownMin: fields.cooldownMin.default(DEFAULT_RULE.cooldownMin),
+	resolveAfterMin: fields.resolveAfterMin.default(DEFAULT_RULE.resolveAfterMin),
+	hourlyCap: fields.hourlyCap.default(DEFAULT_RULE.hourlyCap),
+	enabled: fields.enabled.default(DEFAULT_RULE.enabled),
+});
+export const UpdateRule = z.strictObject(fields).partial().extend(RuleId.shape);
+
+const TARGET_TAKEN = "This service already has a rule for that route pattern";
+
+const toRule = (row: RuleRow) => {
+	const { count, windowMin } = JSON.parse(row.params_json) as { count: number; windowMin: number };
+	return {
+		id: row.id,
+		serviceId: row.service_id,
+		routePattern: row.route_pattern,
+		count,
+		windowMin,
+		cooldownMin: row.cooldown_min,
+		resolveAfterMin: row.resolve_after_min,
+		hourlyCap: row.hourly_cap,
+		enabled: row.enabled === 1,
+		createdAt: row.created_at,
+		updatedAt: row.updated_at,
+	};
+};
+
+export async function listRules(ctx: ServiceCtx, { serviceId }: z.output<typeof ServiceId>) {
+	await getService(ctx, { serviceId });
+	const { results } = await ctx.env.DB.prepare(
+		"SELECT * FROM rules WHERE org_id = ? AND service_id = ? ORDER BY route_pattern"
+	)
+		.bind(ctx.orgId, serviceId)
+		.all<RuleRow>();
+	return { rules: results.map(toRule) };
+}
+
+export async function getRule(
+	{ env, orgId }: ServiceCtx,
+	{ serviceId, ruleId }: z.output<typeof RuleId>
+) {
+	const row = await env.DB.prepare(
+		"SELECT * FROM rules WHERE org_id = ? AND service_id = ? AND id = ?"
+	)
+		.bind(orgId, serviceId, ruleId)
+		.first<RuleRow>();
+	if (!row) throw new NotFoundError("Rule not found");
+	return toRule(row);
+}
+
+export async function createRule(ctx: ServiceCtx, input: z.output<typeof CreateRule>) {
+	const { serviceId, count, windowMin } = input;
+	const service = await getService(ctx, { serviceId });
+	const ruleId = crypto.randomUUID();
+	const at = now();
+	await orConflict(
+		ctx.env.DB.batch([
+			ctx.env.DB.prepare(
+				`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, cooldown_min,
+					resolve_after_min, hourly_cap, enabled, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			).bind(
+				ruleId,
+				ctx.orgId,
+				serviceId,
+				input.routePattern,
+				JSON.stringify({ count, windowMin }),
+				input.cooldownMin,
+				input.resolveAfterMin,
+				input.hourlyCap,
+				Number(input.enabled),
+				at,
+				at
+			),
+			audit(ctx, "rule.create", ruleId, input),
+		]),
+		TARGET_TAKEN
+	);
+	await clearServiceConfig(ctx.env, service.name, ctx.orgId);
+	return getRule(ctx, { serviceId, ruleId });
+}
+
+export async function updateRule(
+	ctx: ServiceCtx,
+	{ serviceId, ruleId, ...changes }: z.output<typeof UpdateRule>
+) {
+	const service = await getService(ctx, { serviceId });
+	const next = { ...(await getRule(ctx, { serviceId, ruleId })), ...changes };
+	await orConflict(
+		ctx.env.DB.batch([
+			ctx.env.DB.prepare(
+				`UPDATE rules SET route_pattern = ?, params_json = ?, cooldown_min = ?,
+					resolve_after_min = ?, hourly_cap = ?, enabled = ?, updated_at = ?
+				WHERE org_id = ? AND id = ?`
+			).bind(
+				next.routePattern,
+				JSON.stringify({ count: next.count, windowMin: next.windowMin }),
+				next.cooldownMin,
+				next.resolveAfterMin,
+				next.hourlyCap,
+				Number(next.enabled),
+				now(),
+				ctx.orgId,
+				ruleId
+			),
+			audit(ctx, "rule.update", ruleId, changes),
+		]),
+		TARGET_TAKEN
+	);
+	await clearServiceConfig(ctx.env, service.name, ctx.orgId);
+	return getRule(ctx, { serviceId, ruleId });
+}
+
+export async function deleteRule(ctx: ServiceCtx, ids: z.output<typeof RuleId>) {
+	const service = await getService(ctx, ids);
+	const { routePattern } = await getRule(ctx, ids);
+	await ctx.env.DB.batch([
+		ctx.env.DB.prepare("DELETE FROM rules WHERE org_id = ? AND id = ?").bind(ctx.orgId, ids.ruleId),
+		audit(ctx, "rule.delete", ids.ruleId, { serviceId: ids.serviceId, routePattern }),
+	]);
+	await clearServiceConfig(ctx.env, service.name, ctx.orgId);
+}

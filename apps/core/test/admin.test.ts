@@ -1,0 +1,485 @@
+import {
+	createExecutionContext,
+	env,
+	runInDurableObject,
+	waitOnExecutionContext,
+} from "cloudflare:test";
+import { ErrorEventSchema, fingerprint } from "@flarebell/shared";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordEvents } from "../src/consumer";
+import type { AuditLogRow } from "../src/db/schema";
+import type { Env } from "../src/env";
+import worker from "../src/index";
+import { emails, notifications } from "./helpers";
+
+const ISSUER = "https://team.cloudflareaccess.com";
+const ADMIN = "admin@x.test";
+
+let keys: CryptoKeyPair;
+let otherKeys: CryptoKeyPair;
+let token: string;
+let nextName = 0;
+
+const name = (prefix: string) => `${prefix}-${nextName++}`;
+
+function sign(
+	claims: Record<string, unknown> = { email: ADMIN },
+	{ issuer = ISSUER, audience = "flarebell-admin", expires = "1h", key = keys.privateKey } = {}
+) {
+	return new SignJWT(claims)
+		.setProtectedHeader({ alg: "RS256", kid: "k1" })
+		.setIssuer(issuer)
+		.setAudience(audience)
+		.setExpirationTime(expires)
+		.sign(key);
+}
+
+async function request(path: string, init: RequestInit = {}, testEnv: Env = env) {
+	const ctx = createExecutionContext();
+	const res = await worker.fetch(new Request(`https://flarebell.test${path}`, init), testEnv, ctx);
+	await waitOnExecutionContext(ctx);
+	return res;
+}
+
+async function api(method: string, path: string, body?: unknown, testEnv: Env = env) {
+	const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": token };
+	if (body !== undefined) headers["Content-Type"] = "application/json";
+	const res = await request(
+		`/admin${path}`,
+		{ method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
+		testEnv
+	);
+	const text = await res.text();
+	// biome-ignore lint/suspicious/noExplicitAny: response shapes are what the tests check
+	return { status: res.status, body: (text ? JSON.parse(text) : null) as any };
+}
+
+const createTeam = async () => (await api("POST", "/teams", { name: name("team") })).body;
+const createService = async (extra: object = {}) => {
+	const team = await createTeam();
+	const input = { name: name("service"), teamId: team.id, ...extra };
+	return (await api("POST", "/services", input)).body;
+};
+
+const auditFor = async (target: string) =>
+	(
+		await env.DB.prepare("SELECT * FROM audit_log WHERE target = ? ORDER BY rowid")
+			.bind(target)
+			.all<AuditLogRow>()
+	).results.map(({ actor, action }) => ({ actor, action }));
+
+async function confirmationPath(email: string): Promise<string> {
+	const received = (await emails.sent()).filter((e) => e.to === email);
+	const link = received.at(-1)?.text.match(/Confirm: (\S+)/)?.[1] as string;
+	return new URL(link).pathname;
+}
+
+const failWith = (code: string) =>
+	({
+		...env,
+		EMAIL: { send: () => Promise.reject(Object.assign(new Error("secret detail"), { code })) },
+	}) as unknown as Env;
+
+beforeAll(async () => {
+	keys = await generateKeyPair("RS256");
+	otherKeys = await generateKeyPair("RS256");
+	token = await sign();
+});
+beforeEach(async () => {
+	const jwk = { ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256" };
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+		String(input) === `${ISSUER}/cdn-cgi/access/certs`
+			? Response.json({ keys: [jwk] })
+			: new Response("down", { status: 500 })
+	);
+	await emails.reset();
+	await notifications.reset();
+});
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+describe("Cloudflare Access", () => {
+	const teams = (jwt?: string, testEnv?: Env) =>
+		request("/admin/teams", jwt ? { headers: { "Cf-Access-Jwt-Assertion": jwt } } : {}, testEnv);
+
+	it.each<[string, () => Promise<string> | undefined]>([
+		["no token", () => undefined],
+		["garbage", async () => "not.a.jwt"],
+		["another signer", () => sign(undefined, { key: otherKeys.privateKey })],
+		["another application", () => sign(undefined, { audience: "some-other-app" })],
+		["another issuer", () => sign(undefined, { issuer: "https://evil.cloudflareaccess.com" })],
+		["an expired token", () => sign(undefined, { expires: "-1m" })],
+		["a token that names nobody", () => sign({})],
+	])("rejects %s", async (_, makeToken) => {
+		const res = await teams(await makeToken());
+		expect(res.status).toBe(401);
+		expect(await res.json()).toEqual({ error: "Unauthorized" });
+	});
+
+	it("rejects an unsigned token", async () => {
+		const encode = (value: object) => btoa(JSON.stringify(value)).replace(/=/g, "");
+		const claims = { email: ADMIN, iss: ISSUER, aud: "flarebell-admin", exp: 9_999_999_999 };
+		expect((await teams(`${encode({ alg: "none" })}.${encode(claims)}.`)).status).toBe(401);
+	});
+
+	it("accepts a service token and records its name", async () => {
+		const jwt = await sign({ common_name: "ci.access" });
+		const res = await request("/admin/teams", {
+			method: "POST",
+			headers: { "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/json" },
+			body: JSON.stringify({ name: name("team") }),
+		});
+		const { id } = await res.json<{ id: string }>();
+		expect(await auditFor(id)).toEqual([
+			{ actor: "service-token:ci.access", action: "team.create" },
+		]);
+	});
+
+	it("stays closed until Access is configured", async () => {
+		expect((await teams(token, { ...env, ACCESS_AUD: "" })).status).toBe(503);
+		expect((await teams(token, { ...env, ACCESS_TEAM_DOMAIN: "" })).status).toBe(503);
+	});
+
+	it("answers 503, not 401, when the signing keys can't be fetched", async () => {
+		const domain = "unreachable.cloudflareaccess.com";
+		const jwt = await sign(undefined, { issuer: `https://${domain}` });
+		expect((await teams(jwt, { ...env, ACCESS_TEAM_DOMAIN: domain })).status).toBe(503);
+	});
+
+	it("covers every admin path, even unknown ones", async () => {
+		expect((await request("/admin/nope")).status).toBe(401);
+		expect((await api("GET", "/nope")).status).toBe(404);
+	});
+});
+
+describe("teams", () => {
+	it("creates, reads, renames, lists and deletes", async () => {
+		const team = await createTeam();
+		expect(team).toEqual({
+			id: expect.any(String),
+			name: expect.any(String),
+			createdAt: expect.any(Number),
+			updatedAt: expect.any(Number),
+		});
+		expect((await api("GET", `/teams/${team.id}`)).body).toEqual(team);
+		const renamed = name("renamed");
+		expect((await api("PATCH", `/teams/${team.id}`, { name: renamed })).body.name).toBe(renamed);
+		expect((await api("GET", "/teams")).body.teams.map((t: { name: string }) => t.name)).toContain(
+			renamed
+		);
+		await api("POST", `/teams/${team.id}/members`, { email: "gone@x.test" });
+		expect(await api("DELETE", `/teams/${team.id}`)).toEqual({ status: 204, body: null });
+		expect((await api("GET", `/teams/${team.id}`)).status).toBe(404);
+		expect(await auditFor(team.id)).toEqual(
+			["team.create", "team.update", "team.delete"].map((action) => ({ actor: ADMIN, action }))
+		);
+	});
+
+	it("refuses a duplicate name, and deleting a team that owns services", async () => {
+		const service = await createService();
+		const { body: team } = await api("GET", `/teams/${service.teamId}`);
+		expect(await api("POST", "/teams", { name: team.name })).toEqual({
+			status: 409,
+			body: { error: "A team with this name already exists" },
+		});
+		expect((await api("DELETE", `/teams/${team.id}`)).status).toBe(409);
+	});
+});
+
+describe("input", () => {
+	it("names the fields that are wrong", async () => {
+		const { status, body } = await api("POST", "/teams", { name: "", colour: "red" });
+		expect(status).toBe(400);
+		expect(body.error).toBe("Validation failed");
+		expect(body.issues.map((i: { field: string }) => i.field)).toContain("name");
+	});
+
+	it("only takes a JSON object sent as JSON, so another site's form can't post here", async () => {
+		const post = (contentType: string, body: string) =>
+			request("/admin/teams", {
+				method: "POST",
+				headers: { "Cf-Access-Jwt-Assertion": token, "Content-Type": contentType },
+				body,
+			});
+		expect((await post("text/plain", '{"name":"x"}')).status).toBe(400);
+		expect((await post("application/json", "{")).status).toBe(400);
+		expect((await post("application/json", "[]")).status).toBe(400);
+	});
+
+	it("doesn't let the body override an id from the path", async () => {
+		const [a, b] = [await createTeam(), await createTeam()];
+		await api("PATCH", `/teams/${a.id}`, { teamId: b.id, name: name("renamed") });
+		expect((await api("GET", `/teams/${b.id}`)).body).toEqual(b);
+	});
+});
+
+describe("members", () => {
+	it("only alerts a member after they press the button on the confirmation page", async () => {
+		const team = await createTeam();
+		const { status, body } = await api("POST", `/teams/${team.id}/members`, {
+			email: " New@X.test ",
+		});
+		expect(status).toBe(201);
+		expect(body).toMatchObject({
+			email: "new@x.test",
+			verifiedAt: null,
+			confirmation: { sent: true },
+		});
+		expect(JSON.stringify(body)).not.toContain("hash");
+
+		const member = `/teams/${team.id}/members/${body.id}`;
+		const path = await confirmationPath("new@x.test");
+		const page = await request(path);
+		expect(page.status).toBe(200);
+		expect(page.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+		expect(page.headers.get("Cache-Control")).toBe("no-store");
+		expect(await page.text()).toContain(`<strong>${team.name}</strong>`);
+		expect((await api("GET", member)).body.verifiedAt).toBeNull();
+
+		expect(await (await request(path, { method: "POST" })).text()).toContain("confirmed");
+		expect((await api("GET", member)).body.verifiedAt).toEqual(expect.any(Number));
+		expect(await (await request(path)).text()).toContain("confirmed");
+		await request(path, { method: "POST" });
+		expect(await auditFor(body.id)).toEqual([
+			{ actor: ADMIN, action: "member.add" },
+			{ actor: "new@x.test", action: "member.confirm" },
+		]);
+	});
+
+	it("turns away a link that is unknown, expired or replaced", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const team = await createTeam();
+		const { body } = await api("POST", `/teams/${team.id}/members`, { email: "slow@x.test" });
+		const member = `/teams/${team.id}/members/${body.id}`;
+		const first = await confirmationPath("slow@x.test");
+		expect((await request("/verify/unknown")).status).toBe(404);
+
+		expect((await api("PATCH", member, {})).body.confirmation).toEqual({ sent: true });
+		const second = await confirmationPath("slow@x.test");
+		expect((await request(first, { method: "POST" })).status).toBe(404);
+
+		vi.setSystemTime(Date.now() + 7 * 24 * 3600 * 1000);
+		const expired = await request(second, { method: "POST" });
+		expect(expired.status).toBe(404);
+		expect(await expired.text()).toContain("This link no longer works");
+	});
+
+	it("asks for confirmation again when the address changes, but not otherwise", async () => {
+		const team = await createTeam();
+		const { body } = await api("POST", `/teams/${team.id}/members`, { email: "old@x.test" });
+		const member = `/teams/${team.id}/members/${body.id}`;
+		await request(await confirmationPath("old@x.test"), { method: "POST" });
+
+		expect((await api("PATCH", member, { email: "old@x.test" })).body).not.toHaveProperty(
+			"confirmation"
+		);
+		expect((await api("PATCH", member, { email: "changed@x.test" })).body).toMatchObject({
+			email: "changed@x.test",
+			verifiedAt: null,
+			confirmation: { sent: true },
+		});
+	});
+
+	it("lists and removes members, and refuses duplicates", async () => {
+		const team = await createTeam();
+		const members = `/teams/${team.id}/members`;
+		const { body } = await api("POST", members, { email: "dup@x.test" });
+		expect((await api("POST", members, { email: "DUP@x.test" })).status).toBe(409);
+		expect((await api("GET", members)).body.members).toHaveLength(1);
+		expect((await api("DELETE", `${members}/${body.id}`)).status).toBe(204);
+		expect((await api("GET", members)).body.members).toEqual([]);
+		expect((await api("GET", `/teams/${(await createTeam()).id}/members/${body.id}`)).status).toBe(
+			404
+		);
+	});
+
+	it("explains a Free plan rejection, and never passes on raw error text", async () => {
+		const team = await createTeam();
+		const add = (email: string, code: string) =>
+			api("POST", `/teams/${team.id}/members`, { email }, failWith(code));
+		const restricted = await add("free@x.test", "E_RECIPIENT_PLAN_RESTRICTED");
+		expect(restricted.status).toBe(201);
+		expect(restricted.body.confirmation.error).toContain("destination address");
+		const other = await add("other@x.test", "E_INTERNAL");
+		expect(other.body.confirmation).toEqual({
+			sent: false,
+			error: "The confirmation email could not be sent.",
+		});
+	});
+
+	it("escapes the team name on the confirmation page", async () => {
+		const { body: team } = await api("POST", "/teams", { name: "<script>alert(1)</script>" });
+		await api("POST", `/teams/${team.id}/members`, { email: "xss@x.test" });
+		const page = await (await request(await confirmationPath("xss@x.test"))).text();
+		expect(page).not.toContain("<script>");
+		expect(page).toContain("&lt;script&gt;");
+	});
+});
+
+describe("services and rules", () => {
+	const event = (service: string, overrides: object = {}) =>
+		ErrorEventSchema.parse({ service, method: "GET", status: 500, route: "/x", ...overrides });
+
+	it("creates, reads, updates and lists a service", async () => {
+		const service = await createService();
+		expect(service).toMatchObject({ workerScript: null, alertEnvironments: ["production"] });
+		const path = `/services/${service.id}`;
+		const { body: updated } = await api("PATCH", path, {
+			workerScript: "my-worker",
+			alertEnvironments: ["production", "staging"],
+		});
+		expect(updated).toMatchObject({
+			name: service.name,
+			workerScript: "my-worker",
+			alertEnvironments: ["production", "staging"],
+		});
+		expect((await api("GET", path)).body).toEqual(updated);
+		expect((await api("GET", "/services")).body.services).toContainEqual(updated);
+		expect((await api("PATCH", path, { teamId: "nope" })).status).toBe(404);
+		expect(
+			(await api("POST", "/services", { name: service.name, teamId: service.teamId })).status
+		).toBe(409);
+	});
+
+	it("recognises a service as soon as it is created or renamed", async () => {
+		const [created, renamed] = [name("early"), name("early")];
+		expect(await recordEvents(env, [event(created), event(renamed)])).toEqual([true, true]);
+		const service = await createService({ name: created });
+		await recordEvents(env, [event(created)]);
+		await api("PATCH", `/services/${service.id}`, { name: renamed });
+		await recordEvents(env, [event(renamed, { route: "/y" })]);
+		const { results } = await env.DB.prepare("SELECT title FROM incidents WHERE service_id = ?")
+			.bind(service.id)
+			.all();
+		expect(results).toHaveLength(2);
+	});
+
+	it("applies a rule change to the next event", async () => {
+		const service = await createService();
+		await recordEvents(env, [event(service.name)]);
+		expect(await notifications.sent()).toEqual([]);
+
+		const rules = `/services/${service.id}/rules`;
+		const { status, body: rule } = await api("POST", rules, { count: 2 });
+		expect(status).toBe(201);
+		expect(rule).toMatchObject({ routePattern: null, count: 2, windowMin: 5, hourlyCap: 20 });
+		await recordEvents(env, [event(service.name)]);
+		expect(await notifications.sent()).toHaveLength(1);
+
+		await api("PATCH", `${rules}/${rule.id}`, { enabled: false });
+		await recordEvents(env, [event(service.name, { route: "/other", count: 50 })]);
+		expect(await notifications.sent()).toHaveLength(1);
+
+		expect((await api("DELETE", `${rules}/${rule.id}`)).status).toBe(204);
+		await recordEvents(env, [event(service.name, { route: "/other" })]);
+		expect(await notifications.sent()).toHaveLength(2);
+		expect((await auditFor(rule.id)).map((a) => a.action)).toEqual([
+			"rule.create",
+			"rule.update",
+			"rule.delete",
+		]);
+	});
+
+	it("keeps the fields a rule update leaves out", async () => {
+		const service = await createService();
+		const rules = `/services/${service.id}/rules`;
+		const input = {
+			routePattern: "/api/*",
+			count: 7,
+			windowMin: 9,
+			cooldownMin: 11,
+			resolveAfterMin: 13,
+			hourlyCap: 3,
+			enabled: false,
+		};
+		const { body: rule } = await api("POST", rules, input);
+		const { body: updated } = await api("PATCH", `${rules}/${rule.id}`, { windowMin: 10 });
+		expect(updated).toMatchObject({ ...input, windowMin: 10 });
+		expect((await api("GET", rules)).body.rules).toEqual([updated]);
+	});
+
+	it.each([
+		{ count: 0 },
+		{ windowMin: 1.5 },
+		{ routePattern: "api" },
+		{ routePattern: "/a/*/b" },
+		{ threshold: 5 },
+	])("rejects the rule %j", async (input) => {
+		const service = await createService();
+		expect((await api("POST", `/services/${service.id}/rules`, input)).status).toBe(400);
+	});
+
+	it("allows one rule per route pattern", async () => {
+		const rules = `/services/${(await createService()).id}/rules`;
+		await api("POST", rules, {});
+		expect((await api("POST", rules, {})).status).toBe(409);
+		expect((await api("POST", rules, { routePattern: "/x" })).status).toBe(201);
+	});
+
+	it("deletes a service with everything that belongs to it, and its objects let go", async () => {
+		const service = await createService();
+		const path = `/services/${service.id}`;
+		await api("POST", `${path}/rules`, { count: 1 });
+		const e = event(service.name);
+		await recordEvents(env, [e]);
+		const object = env.INCIDENT.getByName(
+			`default:${service.id}:production:${await fingerprint(e)}`
+		);
+		expect((await api("DELETE", path)).status).toBe(204);
+		expect((await api("GET", path)).status).toBe(404);
+		const left = await env.DB.prepare("SELECT 1 FROM incidents WHERE service_id = ?")
+			.bind(service.id)
+			.all();
+		expect(left.results).toEqual([]);
+
+		await object.ack();
+		const state = await runInDurableObject(object, async (_, { storage }) => ({
+			incident: storage.kv.get("incident"),
+			alarm: await storage.getAlarm(),
+		}));
+		expect(state).toEqual({ incident: undefined, alarm: null });
+	});
+});
+
+describe("incidents", () => {
+	it("shows the incident an alert links to, with its sample", async () => {
+		const service = await createService();
+		const e = ErrorEventSchema.parse({
+			service: service.name,
+			method: "GET",
+			status: 500,
+			route: "/x",
+			count: 5,
+		});
+		await recordEvents(env, [e]);
+		const [{ incident }] = await notifications.sent();
+		const { status, body } = await api("GET", `/incidents/${incident.id}`);
+		expect(status).toBe(200);
+		expect(body).toMatchObject({ serviceId: service.id, state: "open", count: 5, sample: e });
+		expect((await api("GET", "/incidents/nope")).status).toBe(404);
+	});
+});
+
+describe("unexpected errors", () => {
+	it("answers a plain 500 and tells the operator, without the confirmation token", async () => {
+		const DB = {
+			prepare: () => {
+				throw new Error("D1 exploded");
+			},
+		} as unknown as D1Database;
+		const broken = { ...env, DB };
+		expect(await api("GET", "/teams", undefined, broken)).toEqual({
+			status: 500,
+			body: { error: "Internal Server Error" },
+		});
+		expect((await request("/verify/s3cret-token", {}, broken)).status).toBe(500);
+		const reports = (await emails.sent()).map((e) => e.text);
+		expect(reports).toHaveLength(2);
+		expect(reports[0]).toContain("GET /admin/teams");
+		expect(reports[1]).toContain("GET /verify/:token");
+		expect(reports.join()).not.toContain("s3cret-token");
+	});
+});

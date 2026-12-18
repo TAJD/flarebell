@@ -17,6 +17,8 @@ export interface TeamMemberRow {
 	email: string;
 	verified_at: number | null;
 	created_at: number;
+	verify_token_hash: string | null;
+	verify_expires_at: number | null;
 }
 
 export interface ServiceRow {

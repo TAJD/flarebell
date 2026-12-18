@@ -1,10 +1,15 @@
 import type { ErrorEvent } from "@flarebell/shared";
 import { Hono } from "hono";
+import { routePath } from "hono/route";
+import { admin } from "./admin/routes";
+import { verify } from "./admin/verify";
 import { consumeErrorEvents } from "./consumer";
 import type { Env } from "./env";
+import { serviceErrorResponse } from "./http/error-adapter";
 import type { QueuedNotification } from "./incident-types";
 import { consumeNotifications } from "./notifier";
 import { reportSelf } from "./notifier/self";
+import { ServiceError } from "./services/errors";
 
 export { ReportEntrypoint } from "./entrypoint";
 export { Incident } from "./incident";
@@ -12,11 +17,16 @@ export { Incident } from "./incident";
 const app = new Hono<{ Bindings: Env }>();
 
 app.onError((err, c) => {
-	c.executionCtx.waitUntil(reportSelf(c.env, `${c.req.method} ${c.req.path}`, err));
+	if (err instanceof ServiceError) return serviceErrorResponse(c, err);
+	c.executionCtx.waitUntil(reportSelf(c.env, `${c.req.method} ${routePath(c, -1)}`, err));
 	return c.json({ error: "Internal Server Error" }, 500);
 });
 
+app.notFound((c) => c.json({ error: "Not found" }, 404));
+
 app.get("/health", (c) => c.json({ ok: true }));
+app.route("/admin", admin);
+app.route("/verify", verify);
 
 export default {
 	fetch: app.fetch,

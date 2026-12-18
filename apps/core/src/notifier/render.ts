@@ -22,12 +22,16 @@ const formatCount = (n: number, noun: string) =>
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function toContent(subject: string, paragraphs: string[], link?: string): Content {
+function toContent(
+	subject: string,
+	paragraphs: string[],
+	link?: { label: string; url: string }
+): Content {
 	const html = paragraphs.map(
 		(p) => `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(p)}</p>`
 	);
-	if (link) html.push(`<p><a href="${escapeHtml(link)}">Details</a></p>`);
-	const text = link ? [...paragraphs, `Details: ${link}`] : paragraphs;
+	if (link) html.push(`<p><a href="${escapeHtml(link.url)}">${link.label}</a></p>`);
+	const text = link ? [...paragraphs, `${link.label}: ${link.url}`] : paragraphs;
 	return {
 		subject: `[flarebell] ${subject}`.replace(/\s+/g, " ").slice(0, SUBJECT_MAX),
 		text: `${text.join("\n\n")}\n`,
@@ -78,7 +82,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 			`${summary}\n${firstSeen}`,
 			...(incident.error && transition !== "resolved" ? [formatError(incident.error)] : []),
 		],
-		new URL(`/admin/incidents/${incident.id}`, publicUrl).href
+		{ label: "Details", url: new URL(`/admin/incidents/${incident.id}`, publicUrl).href }
 	);
 }
 
@@ -92,6 +96,17 @@ export function renderSummary(capped: CappedAlert[]): Content {
 		`You reached your hourly email limit. This email replaces ${formatCount(total, "alert")}:`,
 		lines.join("\n"),
 	]);
+}
+
+export function renderConfirmation(team: string, url: string): Content {
+	return toContent(
+		`confirm alerts for ${team}`,
+		[
+			`You've been added to ${team} on Flarebell. Once you confirm, you'll get an email when one of the team's services starts failing.`,
+			"The link works for 7 days. If you weren't expecting this, ignore this email and you won't get any alerts.",
+		],
+		{ label: "Confirm", url }
+	);
 }
 
 export function renderSelfError(where: string, error: ErrorInfo): Content {
