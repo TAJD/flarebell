@@ -12,6 +12,14 @@ describe("ErrorEventSchema", () => {
 		expect(event.timestamp).toBeGreaterThanOrEqual(before);
 	});
 
+	it("accepts a sender fingerprint of 1 to 200 characters and rejects the rest", () => {
+		const parse = (fingerprint: string) => ErrorEventSchema.safeParse({ ...minimal, fingerprint });
+		expect(parse("a").success).toBe(true);
+		expect(parse("a".repeat(200)).success).toBe(true);
+		expect(parse("").success).toBe(false);
+		expect(parse("a".repeat(201)).success).toBe(false);
+	});
+
 	it("drops unknown fields at every level", () => {
 		const event = ErrorEventSchema.parse({
 			...minimal,

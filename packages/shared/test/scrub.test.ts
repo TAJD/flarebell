@@ -35,6 +35,10 @@ it("drops query strings, secret headers and email addresses", () => {
 	expect(JSON.stringify(scrub(event))).not.toMatch(/s3cret|ada@/);
 });
 
+it("keeps the sender fingerprint", () => {
+	expect(scrub({ ...event, fingerprint: "f" }).fingerprint).toBe("f");
+});
+
 it("leaves the original untouched and is safe to run twice", () => {
 	const before = structuredClone(event);
 	const once = scrub(event);

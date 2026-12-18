@@ -99,6 +99,47 @@ describe("grouping", () => {
 		expect(await incident(e)).toMatchObject({ title: `503 in POST ${e.route}` });
 	});
 
+	it("joins events that share a sender fingerprint, whatever their message or route", async () => {
+		const sender = `grp-${newRoute()}`;
+		const a = event(newRoute(), { fingerprint: sender });
+		const b = event(newRoute(), {
+			fingerprint: sender,
+			error: { name: "TypeError", message: "different", stack: "x" },
+		});
+		await consume([a, b]);
+		expect(await fingerprint(a)).toBe(await fingerprint(b));
+		expect(await incident(a)).toMatchObject({ count: 2 });
+	});
+
+	it("separates sender fingerprints with identical messages", async () => {
+		const route = newRoute();
+		const [a, b] = [event(route, { fingerprint: "one" }), event(route, { fingerprint: "two" })];
+		await consume([a, b]);
+		expect(await incident(a)).toMatchObject({ count: 1 });
+		expect(await incident(b)).toMatchObject({ count: 1 });
+	});
+
+	it("titles a job by its method and worker", async () => {
+		const e = event("MyApp.Worker", {
+			method: "JOB",
+			fingerprint: "job-1",
+			error: { name: "RuntimeError", message: "boom" },
+		});
+		await consume([e]);
+		expect(await incident(e)).toMatchObject({ title: "RuntimeError in JOB MyApp.Worker" });
+	});
+
+	it("keeps the sender's value out of object names and storage keys", async () => {
+		const secret = "sender-secret-value";
+		const e = event(newRoute(), { fingerprint: secret });
+		const { testEnv, calls } = countingIncidents();
+		await consume([e], testEnv);
+		expect(calls.join()).not.toContain(secret);
+		const keys = (await env.SAMPLES.list({ prefix: "default/svc/" })).objects.map((o) => o.key);
+		expect(keys.length).toBeGreaterThan(0);
+		expect(keys.join()).not.toContain(secret);
+	});
+
 	it("records a non-production environment without alerting", async () => {
 		const e = event(newRoute(), { environment: "staging", count: 50 });
 		await consume([e]);
