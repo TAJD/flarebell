@@ -65,7 +65,7 @@ function toContent(
 		text: `${text.join("\n\n")}\n`,
 		html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;font-family:Arial,sans-serif;color:${INK}"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px">
-<tr><td bgcolor="${band}" style="background:${band};padding:24px 16px"><h1 style="margin:0;font-family:'Arial Black',Arial,sans-serif;font-weight:900;font-size:24px;line-height:1.25;color:${headingColor};overflow-wrap:anywhere">${escapeHtml(header.heading)}</h1>${sub}</td></tr>
+<tr><td align="left" bgcolor="${band}" style="background:${band};padding:24px 16px;font-family:Arial,sans-serif"><h1 style="margin:0;font-family:'Arial Black',Arial,sans-serif;font-weight:900;font-size:24px;line-height:1.25;color:${headingColor};overflow-wrap:anywhere">${escapeHtml(header.heading)}</h1>${sub}</td></tr>
 <tr><td align="left" style="padding:24px 16px;font-family:Arial,sans-serif;color:${INK}">
 ${body.join("\n")}
 </td></tr>
