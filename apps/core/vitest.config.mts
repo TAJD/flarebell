@@ -39,6 +39,7 @@ export default defineConfig({
 					name: "workers",
 					include: ["test/**/*.test.ts"],
 					exclude: [...configDefaults.exclude, "test/**/*.node.test.ts"],
+					setupFiles: ["./test/setup.ts"],
 					testTimeout: 30_000,
 					hookTimeout: 30_000,
 				},
