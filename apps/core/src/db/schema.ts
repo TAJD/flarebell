@@ -1,0 +1,92 @@
+export const DEFAULT_ORG_ID = "default";
+
+export type IncidentState = "observing" | "open" | "acked" | "resolved" | "regressed" | "expired";
+
+export interface TeamRow {
+	id: string;
+	org_id: string;
+	name: string;
+	created_at: number;
+	updated_at: number;
+}
+
+export interface TeamMemberRow {
+	id: string;
+	org_id: string;
+	team_id: string;
+	email: string;
+	verified_at: number | null;
+	created_at: number;
+}
+
+export interface ServiceRow {
+	id: string;
+	org_id: string;
+	team_id: string;
+	name: string;
+	worker_script: string | null;
+	alert_environments_json: string;
+	created_at: number;
+	updated_at: number;
+}
+
+export interface RuleRow {
+	id: string;
+	org_id: string;
+	service_id: string;
+	route_pattern: string | null;
+	kind: "count";
+	params_json: string;
+	cooldown_min: number;
+	resolve_after_min: number;
+	hourly_cap: number;
+	enabled: 0 | 1;
+	created_at: number;
+	updated_at: number;
+}
+
+export interface IncidentRow {
+	id: string;
+	org_id: string;
+	service_id: string;
+	environment: string;
+	fingerprint: string;
+	title: string;
+	state: IncidentState;
+	count: number;
+	first_seen_at: number;
+	last_seen_at: number;
+	first_seen_version: string | null;
+	sample_r2_key: string | null;
+	updated_at: number;
+}
+
+export interface DeploymentRow {
+	org_id: string;
+	service_id: string;
+	version_id: string;
+	tag: string | null;
+	first_seen_at: number;
+}
+
+export interface NotificationRow {
+	id: string;
+	org_id: string;
+	incident_id: string | null;
+	message_id: string;
+	recipient: string;
+	transition: string;
+	status: "sent" | "failed" | "capped";
+	error: string | null;
+	sent_at: number;
+}
+
+export interface AuditLogRow {
+	id: string;
+	org_id: string;
+	actor: string;
+	action: string;
+	target: string;
+	detail_json: string;
+	at: number;
+}
