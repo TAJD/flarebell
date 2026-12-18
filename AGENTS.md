@@ -18,12 +18,12 @@ event format and the pure logic every capture path shares.
 - **It must run on the Workers Free plan.** No Tail Workers or other paid-only features.
 - **Every behaviour gets a test.** A failing or slow test is a bug in the test or the code.
   Don't raise a timeout, add a retry or rerun until it passes.
-- **Service layer:** each admin operation is declared once, with a shared Zod schema. Logic
-  and SQL live in `services/`; routes are thin adapters. Services throw typed
+- **Service layer:** each admin operation is declared once, with its Zod schema, in
+  `admin/operations.ts`. Logic and SQL live in `services/`; routes are thin adapters. Services throw typed
   `ServiceError`s, and raw error strings never reach a client.
 - **Scope every query by `org_id`.** A missing scope is a cross-tenant leak.
 - **D1 allows 100 bound parameters per query.** The tests run on SQLite and won't catch it,
-  so split a variable-length `IN (...)` with `inChunks` (`services/sql.ts`).
+  so split a variable-length `IN (...)` into chunks of 90.
 - **Don't rely on FK cascades.** Delete dependent rows explicitly, in the same batch.
 - **Migrations** are hand-written SQL in `apps/core/migrations/`. Add each one to
   `apps/core/test/migrations.ts` too, or the test database won't have it.

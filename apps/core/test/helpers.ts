@@ -32,7 +32,9 @@ export async function seedMember(
 	email: string,
 	{ service = "svc", org = "default", verified = true } = {}
 ): Promise<void> {
-	await env.DB.prepare("INSERT INTO team_members VALUES (?, ?, ?, ?, ?, 1)")
+	await env.DB.prepare(
+		"INSERT INTO team_members (id, org_id, team_id, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, 1)"
+	)
 		.bind(crypto.randomUUID(), org, `team-${service}`, email, verified ? 1 : null)
 		.run();
 }

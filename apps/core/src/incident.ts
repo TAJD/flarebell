@@ -216,7 +216,10 @@ export class Incident extends DurableObject<Env> {
 	private async syncAndSend(): Promise<void> {
 		try {
 			const s = this.load();
-			if (s && (s.dirty || this.syncIsDue(s))) await this.syncToD1(s);
+			if (s && (s.dirty || this.syncIsDue(s)) && !(await this.syncToD1(s))) {
+				await this.forget();
+				return;
+			}
 			for (const { seq, message } of this.pending()) {
 				await this.env.NOTIFICATIONS.send(JSON.parse(message));
 				this.ctx.storage.sql.exec("DELETE FROM outbox WHERE seq = ?", seq);
@@ -240,6 +243,13 @@ export class Incident extends DurableObject<Env> {
 		await this.scheduleAlarm();
 	}
 
+	private async forget(): Promise<void> {
+		this.ctx.storage.kv.delete("incident");
+		this.ctx.storage.sql.exec("DELETE FROM buckets");
+		this.ctx.storage.sql.exec("DELETE FROM outbox");
+		await this.ctx.storage.deleteAlarm();
+	}
+
 	private settle(change: (latest: Stored) => void): void {
 		const latest = this.load();
 		if (!latest) return;
@@ -257,12 +267,13 @@ export class Incident extends DurableObject<Env> {
 		return isActive(s.state) && s.total > s.syncedTotal && now() >= s.syncedAt + SYNC_INTERVAL_SEC;
 	}
 
-	private async syncToD1(s: Stored): Promise<void> {
+	private async syncToD1(s: Stored): Promise<boolean> {
 		const at = now();
 		const row = await this.env.DB.prepare(
 			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
 				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
+			WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?2 AND id = ?3)
 			ON CONFLICT (org_id, service_id, environment, fingerprint) DO UPDATE SET
 				title = excluded.title, state = excluded.state, count = excluded.count,
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
@@ -285,12 +296,14 @@ export class Incident extends DurableObject<Env> {
 				at
 			)
 			.first<{ id: string }>();
+		if (!row) return false;
 		this.settle((latest) => {
-			latest.id = row?.id ?? latest.id;
+			latest.id = row.id;
 			latest.syncedAt = at;
 			latest.syncedTotal = s.total;
 			latest.dirty = latest.state !== s.state || latest.sampleKey !== s.sampleKey;
 		});
+		return true;
 	}
 
 	private async scheduleAlarm(): Promise<void> {

@@ -1,4 +1,5 @@
 import m0001 from "../migrations/0001_init.sql?raw";
 import m0002 from "../migrations/0002_notification_summaries.sql?raw";
+import m0003 from "../migrations/0003_member_confirmation.sql?raw";
 
-export const MIGRATIONS = [m0001, m0002];
+export const MIGRATIONS = [m0001, m0002, m0003];

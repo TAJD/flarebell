@@ -15,4 +15,6 @@ export interface Env {
 	PUBLIC_URL: string;
 	EMAIL_FROM?: string;
 	OPERATOR_EMAIL?: string;
+	ACCESS_TEAM_DOMAIN?: string;
+	ACCESS_AUD?: string;
 }
