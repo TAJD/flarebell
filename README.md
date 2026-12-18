@@ -214,6 +214,21 @@ curl -X POST "$FB/teams/$TEAM_ID/members" \
   -d '{"email": "oncall@example.com"}'
 ```
 
+**Confirmation email missing?** Check Junk first. Microsoft 365 may also hold it in
+quarantine, where it doesn't show in any Outlook folder:
+
+1. The recipient signs in at <https://security.microsoft.com/quarantine>, finds the message
+   from `alerts@flarebell.example.com` and selects **Release**, or **Request release** if an
+   admin has to approve it ([Microsoft's guide](https://learn.microsoft.com/en-us/defender-office-365/quarantine-end-user)).
+2. Before you rely on alerts, ask a Microsoft 365 admin to allow the sending domain
+   (`flarebell.example.com`) in the
+   [Tenant Allow/Block List](https://learn.microsoft.com/en-us/defender-office-365/tenant-allow-block-list-email-spoof-configure).
+   Otherwise alerts can be held in the same way. By default an allow entry expires 45 days
+   after it was last used, so check it again if Flarebell has been quiet for a while.
+
+"Delivered" in Cloudflare's email log only means the recipient's mail server accepted the
+message, not that it reached the inbox.
+
 Register the service. `name` must match the `service` option in the app's middleware.
 Events from an unregistered name are dropped. Only the `production` environment alerts
 unless you list others in `alertEnvironments`. Set `SERVICE_ID` to the returned `id`:
@@ -264,7 +279,7 @@ exists, that app's deploy fails.
    first errors may still be dropped; wait a minute or two and try again.
 5. After 30 minutes without that error, a "resolved" email follows.
 
-No email? Run `pnpm exec wrangler tail --config wrangler.production.toml` and call the
+No email? Check Junk and, on Microsoft 365, quarantine (step 8). Then run `pnpm exec wrangler tail --config wrangler.production.toml` and call the
 route again. Check, in order, that the service name matches, a member is confirmed, the
 recipient is a verified destination address, and the sending domain's DNS records show as
 active.
