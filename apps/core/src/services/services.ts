@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ServiceRow } from "../db/schema";
+import { clearIntegrationStates, integrationIdsOf } from "../ingest/state";
 import { clearServiceConfig } from "../rules-cache";
 import { audit, now, type ServiceCtx } from "./context";
 import { NotFoundError, orConflict } from "./errors";
@@ -105,13 +106,21 @@ export async function updateService(
 		NAME_TAKEN
 	);
 	await clearServiceConfig(ctx.env, current.name, ctx.orgId);
-	if (next.name !== current.name) await clearServiceConfig(ctx.env, next.name, ctx.orgId);
+	if (next.name !== current.name) {
+		await clearServiceConfig(ctx.env, next.name, ctx.orgId);
+		await clearIntegrationStates(
+			ctx.env,
+			ctx.orgId,
+			await integrationIdsOf(ctx.env.DB, ctx.orgId, serviceId)
+		);
+	}
 	return getService(ctx, { serviceId });
 }
 
 export async function deleteService(ctx: ServiceCtx, { serviceId }: z.output<typeof ServiceId>) {
 	const { name } = await getService(ctx, { serviceId });
 	const { DB } = ctx.env;
+	const integrationIds = await integrationIdsOf(DB, ctx.orgId, serviceId);
 	await DB.batch([
 		DB.prepare(
 			`DELETE FROM notifications WHERE org_id = ?1 AND incident_id IN
@@ -131,4 +140,5 @@ export async function deleteService(ctx: ServiceCtx, { serviceId }: z.output<typ
 		audit(ctx, "service.delete", serviceId, { name }),
 	]);
 	await clearServiceConfig(ctx.env, name, ctx.orgId);
+	await clearIntegrationStates(ctx.env, ctx.orgId, integrationIds);
 }

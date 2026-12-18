@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { IntegrationKeyRow, IntegrationRow } from "../db/schema";
+import { clearIntegrationStates } from "../ingest/state";
 import { audit, now, type ServiceCtx } from "./context";
 import { ConflictError, NotFoundError, orConflict, ValidationError } from "./errors";
 import { getService, ServiceId } from "./services";
@@ -130,6 +131,7 @@ export async function updateIntegration(
 		).bind(Number(enabled), now(), ctx.orgId, integrationId),
 		audit(ctx, "integration.update", integrationId, { enabled }),
 	]);
+	await clearIntegrationStates(ctx.env, ctx.orgId, [integrationId]);
 	return getIntegration(ctx, { serviceId, integrationId });
 }
 
@@ -146,6 +148,7 @@ export async function deleteIntegration(ctx: ServiceCtx, ids: z.output<typeof In
 		),
 		audit(ctx, "integration.delete", ids.integrationId, { serviceId: ids.serviceId, environment }),
 	]);
+	await clearIntegrationStates(ctx.env, ctx.orgId, [ids.integrationId]);
 }
 
 export async function addKey(
@@ -180,6 +183,7 @@ export async function addKey(
 		KEY_TAKEN
 	);
 	if (!inserted.meta.changes) throw new ConflictError(TOO_MANY_KEYS);
+	await clearIntegrationStates(ctx.env, ctx.orgId, [integrationId]);
 	return { id: keyId, publicKey: canonical, createdAt: at };
 }
 
@@ -201,4 +205,5 @@ export async function removeKey(
 		),
 		audit(ctx, "integration_key.delete", keyId, { integrationId }),
 	]);
+	await clearIntegrationStates(ctx.env, ctx.orgId, [integrationId]);
 }

@@ -15,6 +15,14 @@ id = "00000000-0000-0000-0000-000000000001"
 binding = "SAMPLES"
 bucket_name = "flarebell-samples-test"
 
+[[ratelimits]]
+name = "INGEST_LIMIT"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 1000
+  period = 60
+
 [[durable_objects.bindings]]
 name = "INCIDENT"
 class_name = "Incident"
