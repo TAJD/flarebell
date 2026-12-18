@@ -178,7 +178,33 @@ pnpm exec wrangler r2 bucket lifecycle add flarebell-samples expire-samples --ex
 
 `pnpm exec wrangler r2 bucket lifecycle list flarebell-samples` shows the rule.
 
-### 8. Create a team, a member and a service
+### 8. Connect an app
+
+Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in the app's name
+(it must match the name the app reports under), where it runs, the team, the environment
+and when to alert. A new team needs a name and a first email address. Flarebell emails that
+address a confirmation link, and they don't get alerts until they open it and press
+**Confirm my address**. The link works for 7 days. When you press **Connect app**, you get
+a setup page with the steps for your app, filled in.
+
+**Confirmation email missing?** Check Junk first. Microsoft 365 may also hold it in
+quarantine, where it doesn't show in any Outlook folder:
+
+1. The recipient signs in at <https://security.microsoft.com/quarantine>, finds the message
+   from `alerts@flarebell.example.com` and selects **Release**, or **Request release** if an
+   admin has to approve it ([Microsoft's guide](https://learn.microsoft.com/en-us/defender-office-365/quarantine-end-user)).
+2. Before you rely on alerts, ask a Microsoft 365 admin to allow the sending domain
+   (`flarebell.example.com`) in the
+   [Tenant Allow/Block List](https://learn.microsoft.com/en-us/defender-office-365/tenant-allow-block-list-email-spoof-configure).
+   Otherwise alerts can be held in the same way. By default an allow entry expires 45 days
+   after it was last used, so check it again if Flarebell has been quiet for a while.
+
+"Delivered" in Cloudflare's email log only means the recipient's mail server accepted the
+message, not that it reached the inbox. If the setup page says the email could not be
+sent, the app is still connected. Fix the cause (usually the address is not a verified
+destination, step 4), then send a new link with the admin API below.
+
+#### Or use the admin API
 
 The commands below call the admin API with the service token from step 5. Set these first.
 Alternatively, sign in through a browser and use any HTTP client that sends your Access
@@ -200,11 +226,8 @@ curl -X POST "$FB/teams" \
   -d '{"name": "Platform"}'
 ```
 
-Add a member. Flarebell emails them a confirmation link. They don't get alerts until they
-open it and press **Confirm my address** on the page; opening the link alone does nothing.
-The link works for 7 days. The response has a `confirmation` field: if it says
-`"sent": false`, read its `error` (usually the address is not a verified destination, step
-4). To send a new link, `PATCH` the member with an empty body `{}`.
+Add a member. The response has a `confirmation` field: if it says `"sent": false`, read its
+`error`. To send a new link, `PATCH` the member with an empty body `{}`.
 
 ```bash
 curl -X POST "$FB/teams/$TEAM_ID/members" \
@@ -213,21 +236,6 @@ curl -X POST "$FB/teams/$TEAM_ID/members" \
   -H "Content-Type: application/json" \
   -d '{"email": "oncall@example.com"}'
 ```
-
-**Confirmation email missing?** Check Junk first. Microsoft 365 may also hold it in
-quarantine, where it doesn't show in any Outlook folder:
-
-1. The recipient signs in at <https://security.microsoft.com/quarantine>, finds the message
-   from `alerts@flarebell.example.com` and selects **Release**, or **Request release** if an
-   admin has to approve it ([Microsoft's guide](https://learn.microsoft.com/en-us/defender-office-365/quarantine-end-user)).
-2. Before you rely on alerts, ask a Microsoft 365 admin to allow the sending domain
-   (`flarebell.example.com`) in the
-   [Tenant Allow/Block List](https://learn.microsoft.com/en-us/defender-office-365/tenant-allow-block-list-email-spoof-configure).
-   Otherwise alerts can be held in the same way. By default an allow entry expires 45 days
-   after it was last used, so check it again if Flarebell has been quiet for a while.
-
-"Delivered" in Cloudflare's email log only means the recipient's mail server accepted the
-message, not that it reached the inbox.
 
 Register the service. `name` must match the `service` option in the app's middleware.
 Events from an unregistered name are dropped. Only the `production` environment alerts
@@ -258,11 +266,16 @@ The other rule fields are `windowMin`, `cooldownMin`, `resolveAfterMin`, `hourly
 `enabled` and `routePattern` (a path starting with `/`, optionally ending in `*`; `null`
 means every route). Each service can have one rule per `routePattern`.
 
-### 9. Connect an app
+For an app outside Cloudflare, `POST` `{"environment": "production"}` to
+`$FB/services/$SERVICE_ID/integrations`, then `POST` `{"publicKey": "<PEM text>"}` to
+`$FB/services/$SERVICE_ID/integrations/<integration id>/keys`.
 
-Follow [`middleware/README.md`](./middleware/README.md). Deploy Flarebell first, as above.
-If you add the `FLAREBELL` service binding to an app before the `flarebell` Worker
-exists, that app's deploy fails.
+### 9. Report errors from a Worker
+
+The setup page from step 8 lists the steps with your app's name filled in; they are also in
+[`middleware/README.md`](./middleware/README.md). Deploy Flarebell first, as above. If you
+add the `FLAREBELL` service binding to an app before the `flarebell` Worker exists, that
+app's deploy fails.
 
 ### 10. Check that it works
 
@@ -272,8 +285,9 @@ exists, that app's deploy fails.
 2. With the default rule, one error does nothing. Flarebell alerts when the same error
    (same error type and message, on the same route) happens 5 times within 5 minutes. Call
    the route 5 times in a row.
-3. To test with a single error, add the `count: 1` rule from step 8 first, then wait a
-   minute or two. Services and rules are cached, so changes are not instant.
+3. To test with a single error, choose **On the first error** in step 8 (or add the
+   `count: 1` rule with the API), then wait a minute or two. Services and rules are cached,
+   so changes are not instant.
 4. Within a minute you should get an email from `alerts@flarebell.example.com` at every
    confirmed member of the team. If you registered the service just before the test, its
    first errors may still be dropped; wait a minute or two and try again.
@@ -307,57 +321,30 @@ private key and proves who it is with it, and Flarebell hands back a token that 
 hour. Events sent with that token are always recorded under the integration's service and
 environment, whatever they claim.
 
-Set the same `FB`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` and `SERVICE_ID`
-variables as in step 8. The service must exist first.
+1. Connect the app with the form (step 8) and choose **Anywhere else**. The setup page
+   shows how to make the app's key pair, adds the public key, and lists the settings to
+   give the app: the Flarebell URL, the integration ID, the key ID (`kid`) and the private
+   key. The private key never goes to Flarebell, a repository, a ticket or a chat. A
+   service has one integration per environment. An integration holds up to two keys, so you
+   can rotate without downtime: add the new key on the setup page, deploy the app with it,
+   then `DELETE $FB/services/$SERVICE_ID/integrations/$INTEGRATION_ID/keys/<key id>` with
+   the admin API (step 8). `SERVICE_ID` is in the setup page's address and
+   `INTEGRATION_ID` is in its settings.
 
-1. Make the app's key pair. Run this outside any git repository:
-
-   ```bash
-   openssl genpkey -algorithm ed25519 -out client-private.pem
-   openssl pkey -in client-private.pem -pubout -out client-public.pem
-   ```
-
-   Put `client-private.pem` in the app's secret store, then delete the local copy. It never
-   goes to Flarebell, a repository, a ticket or a chat. `client-public.pem` is safe to share.
-
-2. Register the integration. The response has an `id`; set `INTEGRATION_ID` to it. A
-   service has one integration per environment:
-
-   ```bash
-   curl -X POST "$FB/services/$SERVICE_ID/integrations" \
-     -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-     -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
-     -H "Content-Type: application/json" \
-     -d '{"environment": "production"}'
-   ```
-
-3. Register the public key. The response has an `id`; that is the key ID (`kid`) the app
-   puts in its assertions. An integration holds up to two keys, so you can rotate without
-   downtime: add the new key, deploy the app with it, then
-   `DELETE $FB/services/$SERVICE_ID/integrations/$INTEGRATION_ID/keys/<key id>`.
-
-   ```bash
-   curl -X POST "$FB/services/$SERVICE_ID/integrations/$INTEGRATION_ID/keys" \
-     -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-     -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
-     -H "Content-Type: application/json" \
-     -d "$(jq -n --rawfile key client-public.pem '{publicKey: $key}')"
-   ```
-
-4. In the app, sign an assertion with the private key. It is a JWT, signed with `EdDSA`,
+2. In the app, sign an assertion with the private key. It is a JWT, signed with `EdDSA`,
    with the key ID in the header and these claims:
 
    | Header or claim | Value |
    | --- | --- |
    | `alg` | `EdDSA` |
-   | `kid` | The key ID from step 3. |
+   | `kid` | The key ID from the setup page. |
    | `iss` | The integration ID. |
    | `aud` | `flarebell` |
    | `iat` | The current time, in seconds. |
    | `exp` | `iat` plus at most 600 (10 minutes). |
    | `jti` | A new random string (up to 100 characters) for every assertion. Each can be used once. |
 
-5. Swap the assertion for a token:
+3. Swap the assertion for a token:
 
    ```bash
    curl -X POST https://flarebell.example.com/v1/auth/token \
@@ -369,7 +356,7 @@ variables as in step 8. The service must exist first.
    `expires_at`. Any failure to get a token is `401` with no detail (wrong key, expired or
    reused assertion, disabled integration), or `503` if Flarebell isn't set up for tokens.
 
-6. Send events, up to 100 and 256 KB per request, as `application/json`:
+4. Send events, up to 100 and 256 KB per request, as `application/json`:
 
    ```bash
    curl -X POST https://flarebell.example.com/v1/events \

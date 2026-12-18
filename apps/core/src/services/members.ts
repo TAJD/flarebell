@@ -13,7 +13,7 @@ const PLAN_RESTRICTED =
 	"On the Workers Free plan, Cloudflare only delivers to addresses verified in your account. " +
 	"Add this one as a destination address in Email Routing, then send the link again.";
 
-const EmailAddress = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const EmailAddress = z.string().trim().toLowerCase().pipe(z.email().max(254));
 
 export const MemberId = TeamId.extend({ memberId: z.string() });
 export const AddMember = TeamId.extend({ email: EmailAddress });
@@ -35,25 +35,50 @@ async function sha256(value: string): Promise<string> {
 	return toHex(new Uint8Array(digest));
 }
 
-async function newToken() {
+export async function newToken() {
 	const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
 	return { token, hash: await sha256(token), expiresAt: now() + CONFIRM_WITHIN_SEC };
 }
 
-async function sendConfirmation(env: Env, to: string, team: string, token: string) {
+export async function deliverConfirmation(
+	env: Env,
+	to: string,
+	team: string,
+	token: string
+): Promise<"restricted" | "failed" | null> {
 	const link = new URL(`/verify/${token}`, env.PUBLIC_URL).href;
 	try {
 		await createNotifier(env).send({ to, ...renderConfirmation(team, link) });
-		return { sent: true };
+		return null;
 	} catch (err) {
 		console.error("sending a confirmation failed", { err: describeError(err) });
-		const restricted = (err as { code?: string }).code === "E_RECIPIENT_PLAN_RESTRICTED";
-		return {
-			sent: false,
-			error: restricted ? PLAN_RESTRICTED : "The confirmation email could not be sent.",
-		};
+		return (err as { code?: string }).code === "E_RECIPIENT_PLAN_RESTRICTED"
+			? "restricted"
+			: "failed";
 	}
 }
+
+async function sendConfirmation(env: Env, to: string, team: string, token: string) {
+	const failure = await deliverConfirmation(env, to, team, token);
+	if (!failure) return { sent: true };
+	return {
+		sent: false,
+		error: failure === "restricted" ? PLAN_RESTRICTED : "The confirmation email could not be sent.",
+	};
+}
+
+export const memberStatements = (
+	ctx: ServiceCtx,
+	{ memberId, teamId, email }: { memberId: string; teamId: string; email: string },
+	{ hash, expiresAt }: { hash: string; expiresAt: number }
+) => [
+	ctx.env.DB.prepare(
+		`INSERT INTO team_members
+			(id, org_id, team_id, email, created_at, verify_token_hash, verify_expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`
+	).bind(memberId, ctx.orgId, teamId, email, now(), hash, expiresAt),
+	audit(ctx, "member.add", memberId, { teamId, email }),
+];
 
 export async function listMembers(ctx: ServiceCtx, { teamId }: z.output<typeof TeamId>) {
 	await getTeam(ctx, { teamId });
@@ -83,14 +108,7 @@ export async function addMember(ctx: ServiceCtx, { teamId, email }: z.output<typ
 	const memberId = crypto.randomUUID();
 	const { token, hash, expiresAt } = await newToken();
 	await orConflict(
-		ctx.env.DB.batch([
-			ctx.env.DB.prepare(
-				`INSERT INTO team_members
-					(id, org_id, team_id, email, created_at, verify_token_hash, verify_expires_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?)`
-			).bind(memberId, ctx.orgId, teamId, email, now(), hash, expiresAt),
-			audit(ctx, "member.add", memberId, { teamId, email }),
-		]),
+		ctx.env.DB.batch(memberStatements(ctx, { memberId, teamId, email }, { hash, expiresAt })),
 		ALREADY_MEMBER
 	);
 	const confirmation = await sendConfirmation(ctx.env, email, team.name, token);

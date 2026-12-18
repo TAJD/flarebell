@@ -17,12 +17,21 @@ export const CreateIntegration = ServiceId.extend({
 	environment: z.string().trim().min(1).max(50),
 });
 export const UpdateIntegration = IntegrationId.extend({ enabled: z.boolean() });
-export const AddKey = IntegrationId.extend({ publicKey: z.string().max(1000) });
+export const PRIVATE_KEY_PASTED =
+	"That's the private key. Make a new pair, because this one has now been shared, then paste the public key.";
+export const KEY_TOO_LONG = "That is too long to be a public key. Paste only the public key.";
+
+export const AddKey = IntegrationId.extend({
+	publicKey: z
+		.string()
+		.refine((value) => !value.includes("PRIVATE KEY"), { error: PRIVATE_KEY_PASTED, abort: true })
+		.max(1000, KEY_TOO_LONG),
+});
 
 const ENV_TAKEN = "This service already has an integration for that environment";
 const KEY_TAKEN = "This key is already registered on this integration";
 const TOO_MANY_KEYS = `An integration can have at most ${MAX_KEYS} keys`;
-const BAD_KEY = "Must be an Ed25519 public key in PEM (SPKI) format";
+const BAD_KEY = "Paste the whole Ed25519 public key, including its BEGIN and END lines";
 
 const toKey = (row: IntegrationKeyRow) => ({
 	id: row.id,
@@ -99,22 +108,28 @@ export async function getIntegration(ctx: ServiceCtx, ids: z.output<typeof Integ
 	return toIntegration(row, await keysOf(ctx, ids.serviceId));
 }
 
+export const integrationStatements = (
+	ctx: ServiceCtx,
+	integrationId: string,
+	{ serviceId, environment }: z.output<typeof CreateIntegration>,
+	at: number
+) => [
+	ctx.env.DB.prepare(
+		`INSERT INTO integrations (id, org_id, service_id, environment, enabled, created_at,
+			updated_at)
+		VALUES (?, ?, ?, ?, 1, ?, ?)`
+	).bind(integrationId, ctx.orgId, serviceId, environment, at, at),
+	audit(ctx, "integration.create", integrationId, { serviceId, environment }),
+];
+
 export async function createIntegration(
 	ctx: ServiceCtx,
 	{ serviceId, environment }: z.output<typeof CreateIntegration>
 ) {
 	await getService(ctx, { serviceId });
 	const integrationId = crypto.randomUUID();
-	const at = now();
 	await orConflict(
-		ctx.env.DB.batch([
-			ctx.env.DB.prepare(
-				`INSERT INTO integrations (id, org_id, service_id, environment, enabled, created_at,
-					updated_at)
-				VALUES (?, ?, ?, ?, 1, ?, ?)`
-			).bind(integrationId, ctx.orgId, serviceId, environment, at, at),
-			audit(ctx, "integration.create", integrationId, { serviceId, environment }),
-		]),
+		ctx.env.DB.batch(integrationStatements(ctx, integrationId, { serviceId, environment }, now())),
 		ENV_TAKEN
 	);
 	return getIntegration(ctx, { serviceId, integrationId });

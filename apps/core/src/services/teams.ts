@@ -31,18 +31,16 @@ export async function getTeam({ env, orgId }: ServiceCtx, { teamId }: z.output<t
 	return toTeam(row);
 }
 
+export const teamStatements = (ctx: ServiceCtx, teamId: string, name: string, at: number) => [
+	ctx.env.DB.prepare(
+		"INSERT INTO teams (id, org_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+	).bind(teamId, ctx.orgId, name, at, at),
+	audit(ctx, "team.create", teamId, { name }),
+];
+
 export async function createTeam(ctx: ServiceCtx, { name }: z.output<typeof CreateTeam>) {
 	const teamId = crypto.randomUUID();
-	const at = now();
-	await orConflict(
-		ctx.env.DB.batch([
-			ctx.env.DB.prepare(
-				"INSERT INTO teams (id, org_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
-			).bind(teamId, ctx.orgId, name, at, at),
-			audit(ctx, "team.create", teamId, { name }),
-		]),
-		NAME_TAKEN
-	);
+	await orConflict(ctx.env.DB.batch(teamStatements(ctx, teamId, name, now())), NAME_TAKEN);
 	return getTeam(ctx, { teamId });
 }
 

@@ -3,6 +3,7 @@ import { DEFAULT_ORG_ID } from "../db/schema";
 import { ValidationError } from "../services/errors";
 import { type AdminEnv, requireAccess } from "./access";
 import { alertPages } from "./alerts";
+import { appPages } from "./apps";
 import { operations } from "./operations";
 
 const STATUS = { GET: 200, POST: 201, PATCH: 200 } as const;
@@ -13,6 +14,7 @@ admin.use(requireAccess);
 
 admin.get("/", (c) => c.redirect("/admin/alerts"));
 admin.route("/alerts", alertPages);
+admin.route("/apps", appPages);
 
 async function readBody(c: Context<AdminEnv>): Promise<object> {
 	const isJson = c.req.header("Content-Type")?.split(";")[0].trim() === "application/json";
