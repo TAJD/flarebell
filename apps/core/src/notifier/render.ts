@@ -89,7 +89,7 @@ const PYTHON_FRAME = /^\s*File "[^"]*", line \d+/;
 
 const STACK_FORMATS: StackFormat[] = [
 	{
-		detect: RUST_FRAME,
+		detect: /^\s*at \S+\.rs:\d+/,
 		frames: (lines) =>
 			lines.flatMap((line, i) => {
 				if (!RUST_FRAME.test(line)) return [];
@@ -98,6 +98,7 @@ const STACK_FORMATS: StackFormat[] = [
 				return [at ? `${line.trim()} at ${at}` : line];
 			}),
 	},
+	{ detect: /^\s*at /, frames: matching(/^\s*at /) },
 	{
 		detect: PYTHON_FRAME,
 		newestLast: true,
@@ -106,7 +107,6 @@ const STACK_FORMATS: StackFormat[] = [
 			return lines.slice(start + 1).filter((line) => PYTHON_FRAME.test(line));
 		},
 	},
-	{ detect: /^\s*at /, frames: matching(/^\s*at /) },
 	{
 		detect: RUBY_FRAME,
 		frames: (lines) => lines.flatMap((line) => RUBY_FRAME.exec(line)?.[1] ?? []),
@@ -122,7 +122,7 @@ const STACK_FORMATS: StackFormat[] = [
 			}),
 	},
 	{
-		detect: /^\s*#\d+ \S/,
+		detect: /^#\d+ \S+\(\d+\): /,
 		frames: matching(/^\s*#\d+ (?!\{main\})\S/),
 	},
 	{

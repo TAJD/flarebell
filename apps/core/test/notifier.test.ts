@@ -486,6 +486,22 @@ describe("rendering", () => {
 			]);
 		});
 
+		it.each([
+			["numbered code lines", "  1: const x = 1;\n  2: const y = x;"],
+			[
+				"a Python traceback",
+				'Traceback (most recent call last):\n  File "/app/a.py", line 1, in a',
+			],
+			["a numbered list", "#1 first problem\n#2 second problem"],
+		])("keeps JavaScript and Elixir frames when the message quotes %s", (_, quoted) => {
+			const js = "    at total (src/total.ts:42:5)";
+			const elixir = "    (app 1.0.0) lib/app/total.ex:42: App.Total.currency/1";
+			expect(shown(`Error: ${quoted}\n${js}`)).toEqual(["Error: m", `  ${js.trim()}`]);
+			if (!quoted.startsWith("Traceback")) {
+				expect(shown(`** (KeyError) ${quoted}\n${elixir}`)).toContain(`  ${elixir.trim()}`);
+			}
+		});
+
 		it("shows only the name and message of an unrecognised stack", () => {
 			expect(shown("something went wrong\nin some way")).toEqual(["Error: m"]);
 		});
