@@ -375,7 +375,7 @@ describe("sending a test alert", () => {
 		await post(`${path}/test`);
 		const { text } = await get(path);
 		expect(text).toContain("Latest test");
-		expect(text).toContain(`Sent <time datetime="${new Date(sentAt * 1000).toISOString()}">`);
+		expect(text).toContain(`Tested <time datetime="${new Date(sentAt * 1000).toISOString()}">`);
 		expect(text).toContain("<li>a@x.test: Sent</li>");
 		expect(text).not.toContain("Failed");
 		expect(text).toContain("Sent means the mail server accepted the email.");

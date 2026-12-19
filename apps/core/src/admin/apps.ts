@@ -41,7 +41,7 @@ ol.steps { list-style: decimal; padding-left: 1.5rem; }
 ol.steps > li { padding-left: 4px; }
 .members li { padding: 4px 0; }
 .members .act { margin: 4px 0 8px; }
-.status { margin-bottom: 24px; }
+main > h2 { margin-top: 32px; }
 .unregistered { margin-top: 32px; }
 .unreg li { padding: 8px 0; border-top: 1px solid currentColor; }
 .unreg .t { display: block; font-weight: 800; }
@@ -265,7 +265,7 @@ const alertWords = ({ count, windowMin }: App["alertAfter"]) =>
 
 function status(app: App): Content {
 	return html`<h2>Status</h2>
-<dl class="status">
+<dl>
 <dt>Last heard from</dt><dd>${app.lastHeardAt ? time(app.lastHeardAt) : "Waiting to hear from it"}</dd>
 </dl>
 ${
@@ -296,7 +296,7 @@ ${
 ${
 	lastTest
 		? html`<h3>Latest test</h3>
-<p>Sent ${time(lastTest.sentAt)}.</p>
+<p>Tested ${time(lastTest.sentAt)}.</p>
 <ul class="members">${lastTest.results.map(
 				(r) =>
 					html`<li>${r.recipient}: ${r.status === "sent" ? "Sent" : html`Failed${r.error ? html`: ${r.error}` : ""}`}</li>`

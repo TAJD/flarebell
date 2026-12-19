@@ -239,8 +239,9 @@ curl -X POST "$FB/teams/$TEAM_ID/members" \
 ```
 
 Register the service. `name` must match the `service` option in the app's middleware.
-Events from an unregistered name are dropped, and the name is listed under **Not connected yet** on the Apps list. Only the `production` environment alerts
-unless you list others in `alertEnvironments`. Set `SERVICE_ID` to the returned `id`:
+Events from an unregistered name are dropped, and the name is listed under **Not connected
+yet** on the Apps list. Only the `production` environment alerts unless you list others in
+`alertEnvironments`. Set `SERVICE_ID` to the returned `id`:
 
 ```bash
 curl -X POST "$FB/services" \
