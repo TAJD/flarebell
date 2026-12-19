@@ -12,8 +12,10 @@ import type { AdminEnv } from "./access";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
 
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
+const CLIENT_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/client.ts";
 const DOCS_URL = "https://tajd.github.io/flarebell";
-const SEND_URL = `${DOCS_URL}/connect/#send-errors-over-the-http-api`;
+const CLIENT_DOCS_URL = `${DOCS_URL}/connect/#use-the-typescript-client`;
+const SEND_URL = `${DOCS_URL}/connect/#use-another-language`;
 const SIGNING_URL = `${DOCS_URL}/deploy/#8-optional-let-apps-outside-cloudflare-send-errors`;
 const FIELDS = ["name", "runsOn", "team", "teamName", "email", "environment", "alertOn"] as const;
 
@@ -401,7 +403,7 @@ ${code(`FLAREBELL_URL=${base}
 FLAREBELL_INTEGRATION_ID=${integration.id}
 FLAREBELL_KEY_ID=${newest ? newest.id : "(appears once you add the public key)"}
 FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)`)}</li>
-<li><p>Sign in and send events by following <a href="${SEND_URL}">Send errors over the HTTP API</a>.</p></li>
+<li><p>Report errors from a TypeScript or JavaScript server by copying <a href="${CLIENT_URL}">${CLIENT_URL}</a> into your app and following <a href="${CLIENT_DOCS_URL}">Use the TypeScript client</a>. For any other language, follow <a href="${SEND_URL}">Use another language</a>.</p></li>
 </ol>`;
 }
 

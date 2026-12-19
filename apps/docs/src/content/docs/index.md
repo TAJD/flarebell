@@ -51,7 +51,7 @@ your Worker ─ middleware ─▶ report() ─▶ Queue ─▶ Incident (Durable
 ```
 
 1. Your app reports an error or a 5xx response. A Hono Worker uses the middleware. Other
-   apps use the HTTP API.
+   TypeScript and JavaScript apps use the client file. Any other app uses the HTTP API.
 2. Flarebell removes email addresses and URL query strings, then gives the error a
    fingerprint. Errors with the same fingerprint belong to one alert.
 3. When the errors reach a rule's limit, the alert opens and Flarebell emails the team's
@@ -67,12 +67,13 @@ show the error.
 
 ## Current limits
 
-- The only ready-made client is for Hono on Cloudflare Workers. Other languages use the
-  HTTP API. Browser errors aren't supported. See [Supported languages](/flarebell/languages/).
+- There are two ready-made clients: one for Hono on Cloudflare Workers and one for other
+  TypeScript and JavaScript servers. Other languages use the HTTP API. Browser errors aren't
+  supported. See [Supported languages](/flarebell/languages/).
 - Flarebell keeps 4 KB of a stack trace and doesn't map bundled or minified code back to
   source files.
 - Alerts go by email only.
-- The middleware can't report a Worker that is killed for exceeding its CPU or memory limit.
+- The ready-made clients can't report a Worker that is killed for exceeding its CPU or memory limit.
 - On the Workers Free plan, email only reaches addresses you have verified in your Cloudflare
   account.
 - Apps outside Cloudflare can send up to 1,000 events a minute, 100 events and 256 KB per
