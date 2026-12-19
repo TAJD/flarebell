@@ -724,8 +724,15 @@ describe("setup for an app outside Cloudflare", () => {
 		expect(text).toContain("FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)");
 		expect(text).toContain("never goes to Flarebell");
 		expect(text).toContain(
-			"https://tajd.github.io/flarebell/connect/#send-errors-over-the-http-api"
+			'<a href="https://github.com/TAJD/flarebell/blob/main/middleware/client.ts">https://github.com/TAJD/flarebell/blob/main/middleware/client.ts</a>'
 		);
+		expect(text).toContain(
+			'<a href="https://tajd.github.io/flarebell/connect/#use-the-typescript-client">'
+		);
+		expect(text).toContain(
+			'<a href="https://tajd.github.io/flarebell/connect/#use-another-language">'
+		);
+		expect(text).not.toContain("middleware/hono.ts");
 		expect(text).not.toContain("Apps outside Cloudflare can't report yet");
 		expect(text).not.toContain("super-secret-signing-key");
 		expect(text).not.toContain("wrangler.toml");

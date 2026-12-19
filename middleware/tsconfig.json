@@ -1,4 +1,4 @@
 {
 	"extends": "../tsconfig.base.json",
-	"include": ["hono.ts", "test"]
+	"include": ["hono.ts", "client.ts", "test"]
 }

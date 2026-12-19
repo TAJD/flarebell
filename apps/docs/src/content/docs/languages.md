@@ -3,8 +3,9 @@ title: Supported languages
 description: Which languages and runtimes can report errors to Flarebell, how each one reports, and which stack traces show in emails.
 ---
 
-There is one ready-made client: a file for Hono on Cloudflare Workers. Every other language
-sends errors over the HTTP API, and writes its own code to do it.
+There are two ready-made clients, each one file to copy: one for Hono on Cloudflare Workers,
+and one for any other TypeScript or JavaScript server. Every other language sends errors
+over the HTTP API, and writes its own code to do it.
 
 Browser errors aren't supported. The HTTP API needs a private key to sign in, and a web page
 can't keep one secret.
@@ -12,8 +13,9 @@ can't keep one secret.
 | Support | Languages and runtimes | How it reports | Stack in the email |
 | --- | --- | --- | --- |
 | **a. Ready-made file** | Hono on Cloudflare Workers | Copy `middleware/hono.ts` into the app. It reports every unhandled error and every response with status 500 or above, on its own. | Yes |
-| **b. HTTP API, stack shown** | JavaScript and TypeScript (Node, Deno, Bun, and Workers without Hono), and others that print frames as `at ...` lines, such as Java and .NET. Python. Ruby. Go. PHP. Rust. Elixir. | Your code catches the error and sends an event to `/v1/events` with a short-lived token. | Yes |
-| **c. HTTP API, no stack shown** | Anything else that can make HTTPS requests and sign a token with Ed25519. | The same as (b). | No. The email shows the error name and message. The alert page still shows the stack from a saved sample, which is kept for 30 days. |
+| **b. Ready-made file** | JavaScript and TypeScript servers: Node, Bun, Deno, serverless functions, and Workers without Hono | Copy `middleware/client.ts` into the app and call `report` where it catches an error. It signs in, groups repeats and sends the events. | Yes |
+| **c. HTTP API, stack shown** | Languages that print frames as `at ...` lines, such as Java and .NET. Python. Ruby. Go. PHP. Rust. Elixir. | Your code catches the error and sends an event to `/v1/events` with a short-lived token. | Yes |
+| **d. HTTP API, no stack shown** | Anything else that can make HTTPS requests and sign a token with Ed25519. | The same as (c). | No. The email shows the error name and message. The alert page still shows the stack from a saved sample, which is kept for 30 days. |
 
 How to set up each one is on [Connect an app](/flarebell/connect/).
 
@@ -35,8 +37,8 @@ of the stack text, so send the stack exactly as the language prints it.
 Python prints the newest frame last, so Flarebell shows the end of the traceback. Every
 other format is shown from the top.
 
-Flarebell keeps at most 4 KB of a stack. The middleware cuts it at 4 KB before it sends,
-and Flarebell cuts it again on arrival.
+Flarebell keeps at most 4 KB of a stack. Both ready-made files cut it at 4 KB before they
+send, and Flarebell cuts it again on arrival.
 
 - For most languages, the start of the stack is kept and the rest is dropped.
 - For Python, the end is kept. When a traceback is over 4 KB, Flarebell drops the oldest
