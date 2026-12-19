@@ -35,6 +35,20 @@ it("drops query strings, secret headers and email addresses", () => {
 	expect(JSON.stringify(scrub(event))).not.toMatch(/s3cret|ada@/);
 });
 
+it.each([
+	["a@b.co,c+d@e-f.co.uk", "[email],[email]"],
+	["a@b.c+d@e.com", "[email][email]"],
+	["x@y@b.com @b.com a@b a@.com", "x@[email] @b.com a@b a@.com"],
+	["one.two-three+four", "one.two-three+four"],
+])("finds the addresses in %j", (message, expected) => {
+	expect(scrub({ ...event, error: { name: "E", message } }).error?.message).toBe(expected);
+});
+
+it("gets through a megabyte with no spaces in it", () => {
+	const message = "a".repeat(1_000_000);
+	expect(scrub({ ...event, error: { name: "E", message } }).error?.message).toBe(message);
+});
+
 it("keeps the sender fingerprint", () => {
 	expect(scrub({ ...event, fingerprint: "f" }).fingerprint).toBe("f");
 });
