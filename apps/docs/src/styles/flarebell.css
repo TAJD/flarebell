@@ -1,0 +1,56 @@
+@font-face {
+	font-family: Gabarito;
+	src: url("/flarebell/fonts/gabarito-latin-wght-normal.woff2") format("woff2-variations");
+	font-weight: 400 900;
+	font-style: normal;
+	font-display: swap;
+}
+
+:root {
+	--sl-font: Gabarito, "Trebuchet MS", sans-serif;
+
+	--sl-color-accent-low: #4a3a12;
+	--sl-color-accent: #f4d320;
+	--sl-color-accent-high: #f4d320;
+
+	--sl-color-white: #f4e9dc;
+	--sl-color-gray-1: #f4e9dc;
+	--sl-color-gray-2: #e2d4c4;
+	--sl-color-gray-3: #c9b8a6;
+	--sl-color-gray-4: #8a7565;
+	--sl-color-gray-5: #4d352a;
+	--sl-color-gray-6: #3a251b;
+	--sl-color-gray-7: #34201a;
+	--sl-color-black: #2a1811;
+
+	--sl-color-bg-inline-code: #3a251b;
+}
+
+:root[data-theme="light"] {
+	--sl-color-accent-low: #fdf4bd;
+	--sl-color-accent: #c4122f;
+	--sl-color-accent-high: #c4122f;
+
+	--sl-color-white: #43271c;
+	--sl-color-gray-1: #43271c;
+	--sl-color-gray-2: #5a3a2c;
+	--sl-color-gray-3: #6b4a3b;
+	--sl-color-gray-4: #b09c8d;
+	--sl-color-gray-5: #d6c8b9;
+	--sl-color-gray-6: #eee5d8;
+	--sl-color-gray-7: #f7f1e8;
+	--sl-color-black: #ffffff;
+
+	--sl-color-bg-nav: #f4d320;
+	--sl-color-bg-inline-code: #eee5d8;
+}
+
+:root[data-theme="light"] .header {
+	--sl-color-text-accent: #43271c;
+}
+
+*,
+::before,
+::after {
+	border-radius: 0 !important;
+}

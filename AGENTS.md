@@ -42,4 +42,8 @@ pnpm --filter @flarebell/shared test
 pnpm --filter @flarebell/middleware test
 pnpm --filter @flarebell/core test:coverage
 pnpm --filter @flarebell/core build
+pnpm --filter @flarebell/docs build
 ```
+
+User-facing instructions live in `apps/docs`, each in one place. The README is only an
+introduction. Keep the docs true to the code when you change behaviour they describe.
