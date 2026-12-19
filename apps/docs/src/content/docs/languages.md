@@ -9,7 +9,7 @@ sends errors over the HTTP API, and writes its own code to do it.
 Browser errors aren't supported. The HTTP API needs a private key to sign in, and a web page
 can't keep one secret.
 
-| | Languages and runtimes | How it reports | Stack in the email |
+| Support | Languages and runtimes | How it reports | Stack in the email |
 | --- | --- | --- | --- |
 | **a. Ready-made file** | Hono on Cloudflare Workers | Copy `middleware/hono.ts` into the app. It reports every unhandled error and every response with status 500 or above, on its own. | Yes |
 | **b. HTTP API, stack shown** | JavaScript and TypeScript (Node, Deno, Bun, and Workers without Hono), and others that print frames as `at ...` lines, such as Java and .NET. Python. Ruby. Go. PHP. Rust. Elixir. | Your code catches the error and sends an event to `/v1/events` with a short-lived token. | Yes |

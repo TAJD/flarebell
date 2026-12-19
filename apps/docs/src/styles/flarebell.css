@@ -49,6 +49,11 @@
 	--sl-color-text-accent: #43271c;
 }
 
+:focus-visible {
+	outline: 3px solid var(--sl-color-white);
+	outline-offset: 2px;
+}
+
 *,
 ::before,
 ::after {
