@@ -33,3 +33,17 @@ jobs:
         run: pnpm --filter @flarebell/core test:coverage
       - name: Build the Worker
         run: pnpm --filter @flarebell/core build
+
+  docs:
+    name: Build the docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Build the docs (fails on a broken link)
+        run: pnpm --filter @flarebell/docs build

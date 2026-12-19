@@ -723,7 +723,9 @@ describe("setup for an app outside Cloudflare", () => {
 		expect(text).toContain("FLAREBELL_KEY_ID=(appears once you add the public key)");
 		expect(text).toContain("FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)");
 		expect(text).toContain("never goes to Flarebell");
-		expect(text).toContain("#send-errors-from-an-app-outside-cloudflare");
+		expect(text).toContain(
+			"https://tajd.github.io/flarebell/connect/#send-errors-over-the-http-api"
+		);
 		expect(text).not.toContain("Apps outside Cloudflare can't report yet");
 		expect(text).not.toContain("super-secret-signing-key");
 		expect(text).not.toContain("wrangler.toml");
@@ -733,7 +735,9 @@ describe("setup for an app outside Cloudflare", () => {
 		const { id } = await outside();
 		const { text } = await get(`/admin/apps/${id}`);
 		expect(text).toContain("Apps outside Cloudflare can't report yet");
-		expect(text).toContain("#11-optional-let-apps-outside-cloudflare-send-errors");
+		expect(text).toContain(
+			"https://tajd.github.io/flarebell/deploy/#8-optional-let-apps-outside-cloudflare-send-errors"
+		);
 	});
 
 	it("adds a public key, lists it and fills in its ID", async () => {

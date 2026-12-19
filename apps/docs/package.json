@@ -1,0 +1,21 @@
+{
+	"name": "@flarebell/docs",
+	"version": "0.0.0-workspace",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"scripts": {
+		"dev": "astro dev",
+		"build": "astro build && node scripts/gen-llms-txt.mjs",
+		"preview": "astro preview",
+		"type-check": "astro check"
+	},
+	"dependencies": {
+		"@astrojs/starlight": "^0.41.7",
+		"astro": "~7.3.8"
+	},
+	"devDependencies": {
+		"@astrojs/check": "^0.9.12",
+		"starlight-links-validator": "^0.25.3"
+	}
+}

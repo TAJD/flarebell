@@ -12,9 +12,9 @@ import type { AdminEnv } from "./access";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
 
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
-const README_URL = "https://github.com/TAJD/flarebell";
-const SEND_URL = `${README_URL}#send-errors-from-an-app-outside-cloudflare`;
-const SIGNING_URL = `${README_URL}#11-optional-let-apps-outside-cloudflare-send-errors`;
+const DOCS_URL = "https://tajd.github.io/flarebell";
+const SEND_URL = `${DOCS_URL}/connect/#send-errors-over-the-http-api`;
+const SIGNING_URL = `${DOCS_URL}/deploy/#8-optional-let-apps-outside-cloudflare-send-errors`;
 const FIELDS = ["name", "runsOn", "team", "teamName", "email", "environment", "alertOn"] as const;
 
 type Field = (typeof FIELDS)[number];
@@ -401,7 +401,7 @@ ${code(`FLAREBELL_URL=${base}
 FLAREBELL_INTEGRATION_ID=${integration.id}
 FLAREBELL_KEY_ID=${newest ? newest.id : "(appears once you add the public key)"}
 FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)`)}</li>
-<li><p>Sign in and send events by following <a href="${SEND_URL}">Send errors from an app outside Cloudflare</a>.</p></li>
+<li><p>Sign in and send events by following <a href="${SEND_URL}">Send errors over the HTTP API</a>.</p></li>
 </ol>`;
 }
 
