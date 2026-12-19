@@ -89,7 +89,7 @@ const METHOD_MAX = 20;
 const FINGERPRINT_MAX = 200;
 
 const URL_QUERY = /(\bhttps?:\/\/[^\s?#"'`]+)\?[^\s"'`)]*/gi;
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const MAYBE_EMAIL = /[\w.+-]+(@[\w-]+(?:\.[\w-]+)+)?/g;
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const QUOTED = /(?<!\w)(["'`])(?:(?!\1)[^\n])*\1(?!\w)/g;
@@ -98,7 +98,10 @@ const NUMBER = /\d+(?:\.\d+)?/g;
 const ID_SEGMENT =
 	/^(?:\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z]+-\d+|(?=.*\d)[\w-]{8,})$/i;
 
-const scrub = (text: string) => text.replace(URL_QUERY, "$1").replace(EMAIL, "[email]");
+const scrub = (text: string) =>
+	text
+		.replace(URL_QUERY, "$1")
+		.replace(MAYBE_EMAIL, (run, domain?: string) => (domain ? "[email]" : run));
 
 const normalize = (message: string) =>
 	message
