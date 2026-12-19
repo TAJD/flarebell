@@ -11,13 +11,13 @@ the admin API) is the same as when you build from source. Follow steps 1 to 6 of
 
 - Use this folder instead of `apps/core`. Copy `wrangler.toml` to `wrangler.production.toml`
   and fill it in as the guide says.
-- Run `npx wrangler` wherever the guide says `pnpm exec wrangler`, from this folder.
+- Run `npx wrangler@4` wherever the guide says `pnpm exec wrangler`, from this folder.
 
 Then apply the migrations and deploy, in this order:
 
 ```bash
-npx wrangler d1 migrations apply flarebell --remote --config wrangler.production.toml
-npx wrangler deploy --config wrangler.production.toml
+npx wrangler@4 d1 migrations apply flarebell --remote --config wrangler.production.toml
+npx wrangler@4 deploy --config wrangler.production.toml
 ```
 
 ## Upgrade or go back
