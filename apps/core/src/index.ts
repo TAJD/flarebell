@@ -1,6 +1,7 @@
 import type { ErrorEvent } from "@flarebell/shared";
 import { Hono } from "hono";
 import { routePath } from "hono/route";
+import { version } from "../../../package.json";
 import { admin } from "./admin/routes";
 import { verify } from "./admin/verify";
 import { consumeErrorEvents } from "./consumer";
@@ -26,7 +27,7 @@ app.onError((err, c) => {
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.get("/health", (c) => c.json({ ok: true, version }));
 app.route("/admin", admin);
 app.route("/verify", verify);
 app.route("/v1", ingest);

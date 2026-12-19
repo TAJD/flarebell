@@ -20,6 +20,10 @@ This puts Flarebell on your own Cloudflare account, at `https://flarebell.exampl
 (use your own hostname). Follow it top to bottom. Run every `pnpm exec wrangler` command
 from `apps/core`.
 
+You can also deploy a [release](https://github.com/TAJD/flarebell/releases) instead of
+cloning: each one is a ready-built download with its own short README. Use it in place of
+`apps/core` and `pnpm exec`, and follow the rest of this guide.
+
 ### 1. What you need
 
 - A domain (zone) on Cloudflare, using Cloudflare DNS. Flarebell gets its own hostname in
@@ -163,7 +167,7 @@ Check it:
 curl https://flarebell.example.com/health
 ```
 
-You should get `{"ok":true}`. Opening `https://flarebell.example.com/admin/teams` in a
+You should get `{"ok":true,"version":"x.y.z"}`. Opening `https://flarebell.example.com/admin/teams` in a
 browser should send you to the Access login. After you sign in, open
 `https://flarebell.example.com/admin/alerts` to see every alert. There you can acknowledge an
 alert to stop its reminder emails, or mark it as resolved.
@@ -413,6 +417,20 @@ pnpm lint
 pnpm type-check
 pnpm test
 ```
+
+## Releases
+
+The version lives in the root `package.json`. To cut a release, run the **Prepare release**
+workflow (patch, minor or major) and merge the pull request it opens. The rest is automatic:
+the merge tags `vX.Y.Z`, and the tag runs the checks, builds
+`flarebell-vX.Y.Z.tar.gz` with its `.sha256`, and publishes a GitHub Release. A version with
+a hyphen, such as `0.2.0-rc.1`, is published as a pre-release.
+
+Set this up once: add a GitHub App with Contents and Pull requests write access to the
+repository, then save its ID as the variable `APP_ID` and its private key as the secret
+`APP_PRIVATE_KEY`. Pull requests and tags made with the default token don't start other
+workflows, so the bot makes them. `scripts/build-release.sh <version>` builds the same
+download locally.
 
 ## Licence
 
