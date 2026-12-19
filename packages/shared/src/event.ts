@@ -8,12 +8,29 @@ export function truncateBytes(value: string, max: number): string {
 	return new TextDecoder().decode(bytes.subarray(0, max), { stream: true });
 }
 
+const PYTHON_FRAME = /^ *File "[^"]*", line \d+/;
+
+function throughLastPythonFrame(stack: string): string {
+	const lines = stack.split("\n");
+	if (lines.some((line) => /^\s*at /.test(line))) return "";
+	let end = lines.map((line) => PYTHON_FRAME.test(line)).lastIndexOf(true) + 1;
+	while (end > 0 && lines[end]?.startsWith("    ")) end++;
+	return lines.slice(0, end).join("\n");
+}
+
+function truncateStack(stack: string): string {
+	const bytes = new TextEncoder().encode(throughLastPythonFrame(stack));
+	if (bytes.length <= STACK_MAX_BYTES) return truncateBytes(stack, STACK_MAX_BYTES);
+	const from = bytes.indexOf(10, bytes.length - STACK_MAX_BYTES - 1) + 1;
+	return truncateBytes(new TextDecoder().decode(bytes.subarray(from)), STACK_MAX_BYTES);
+}
+
 const capped = (max: number) => z.string().transform((s) => truncateBytes(s, max));
 
 const ErrorInfoSchema = z.object({
 	name: capped(200),
 	message: capped(2048),
-	stack: capped(STACK_MAX_BYTES).optional(),
+	stack: z.string().transform(truncateStack).optional(),
 });
 
 export const ErrorEventSchema = z.object({

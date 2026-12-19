@@ -49,6 +49,55 @@ describe("ErrorEventSchema", () => {
 		expect(event.error?.stack).not.toContain("\uFFFD");
 	});
 
+	describe("a long Python traceback", () => {
+		const parseStack = (stack: string) =>
+			ErrorEventSchema.parse({ ...minimal, error: { name: "E", message: "m", stack } }).error
+				?.stack ?? "";
+		const frame = (i: number) => `  File "/app/é${i}.py", line ${i}, in f${i}\n    call(${i})\n`;
+		const frames = (n: number) => Array.from({ length: n }, (_, i) => frame(i)).join("");
+		const HEAD = "Traceback (most recent call last):\n";
+
+		it("keeps the frames nearest the failure, on whole lines", () => {
+			const kept = parseStack(`${HEAD}${frames(200)}ValueError: boom`);
+			expect(bytes(kept)).toBeLessThanOrEqual(STACK_MAX_BYTES);
+			expect(bytes(kept)).toBeGreaterThan(STACK_MAX_BYTES - 100);
+			expect(kept).toMatch(/^( {2}File "| {4}call\()/);
+			expect(`${kept}\n`.endsWith(frames(200).slice(-200))).toBe(true);
+			expect(kept).not.toContain("\uFFFD");
+		});
+
+		it("doesn't let a long message push the frames out", () => {
+			const long = `ValueError: ${"x\n".repeat(STACK_MAX_BYTES)}`;
+			expect(parseStack(`${HEAD}${frames(200)}${long}`)).toContain("in f199\n    call(199)");
+			expect(parseStack(`${HEAD}${frames(3)}${long}`)).toContain("in f2\n    call(2)");
+		});
+
+		it("leaves one that fits alone", () => {
+			const stack = `${HEAD}${frames(5)}ValueError: boom`;
+			expect(parseStack(stack)).toBe(stack);
+		});
+
+		it("stays within the limit when one line is longer than it", () => {
+			const kept = parseStack(`${HEAD}${frames(1)}    ${"é".repeat(STACK_MAX_BYTES)}`);
+			expect(kept.startsWith(HEAD)).toBe(true);
+			expect(bytes(kept)).toBeLessThanOrEqual(STACK_MAX_BYTES);
+			expect(kept).not.toContain("\uFFFD");
+		});
+
+		it.each(["\n", " ", '  File "a\n', '  File "a", line 1\n'])(
+			"copes with 256 KB of %j",
+			(piece) => {
+				const kept = parseStack(piece.repeat(262_144 / piece.length));
+				expect(bytes(kept)).toBeLessThanOrEqual(STACK_MAX_BYTES);
+			}
+		);
+
+		it("still keeps the start of a JavaScript stack that quotes one", () => {
+			const stack = `Error: ${frame(1)}${"    at f (a.js:1:1)\n".repeat(400)}`;
+			expect(parseStack(stack)).toBe(stack.slice(0, parseStack(stack).length));
+		});
+	});
+
 	it.each([
 		["no service", { ...minimal, service: "" }],
 		["a status that isn't HTTP", { ...minimal, status: 42 }],
