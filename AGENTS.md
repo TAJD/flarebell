@@ -28,7 +28,8 @@ normalize rules from `packages/shared`. Change them together.
   so split a variable-length `IN (...)` into chunks of 90.
 - **Don't rely on FK cascades.** Delete dependent rows explicitly, in the same batch.
 - **Migrations** are hand-written SQL in `apps/core/migrations/`. Add each one to
-  `apps/core/test/migrations.ts` too, or the test database won't have it.
+  `apps/core/test/migrations.ts` too, or the test database won't have it. A deploy runs
+  migrations before the new code, so each must also work with the version already running.
 - **Conventions:** unix-second timestamps, `crypto.randomUUID()` ids, camelCase at the API
   boundary, snake_case in the database, JSON columns stored as strings.
 

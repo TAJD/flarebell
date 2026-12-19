@@ -74,3 +74,36 @@ jobs:
             --verify-tag \
             --title "$TAG" \
             --generate-notes $PRERELEASE
+
+  notify:
+    name: Notify the deploy repo
+    needs: publish
+    if: vars.DEPLOY_DISPATCH_REPO != '' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Resolve deploy repo
+        id: deploy-repo
+        env:
+          DEPLOY_REPO: ${{ vars.DEPLOY_DISPATCH_REPO }}
+        run: |
+          echo "owner=${DEPLOY_REPO%%/*}" >> "$GITHUB_OUTPUT"
+          echo "name=${DEPLOY_REPO#*/}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ steps.deploy-repo.outputs.owner }}
+          repositories: ${{ steps.deploy-repo.outputs.name }}
+
+      - name: Send the release to the deploy repo
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DEPLOY_REPO: ${{ vars.DEPLOY_DISPATCH_REPO }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api "repos/$DEPLOY_REPO/dispatches" \
+            -f event_type=flarebell-release \
+            -F "client_payload[version]=$TAG"
