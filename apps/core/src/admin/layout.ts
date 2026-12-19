@@ -7,6 +7,17 @@ import { secureHeaders } from "hono/secure-headers";
 
 export type Content = ReturnType<typeof html>;
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const formatTime = (sec: number) => {
+	const d = new Date(sec * 1000);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+};
+
+export const time = (sec: number) =>
+	html`<time datetime="${new Date(sec * 1000).toISOString()}">${formatTime(sec)}</time>`;
+
 export const FONT = "/fonts/gabarito-latin-wght-normal.woff2";
 
 export const pageHeaders: MiddlewareHandler[] = [
@@ -103,6 +114,10 @@ legend { padding: 0; font-weight: 700; }
 .notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; }
 .notice > :first-child { margin-top: 0; }
 .notice > :last-child { margin-bottom: 0; }
+.act { margin: 0 0 16px; }
+.act .ctl { border-color: var(--ink); color: var(--ink); }
+.act p { margin: 8px 0 0; }
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 900px) {
 	.wrap { padding: 0 32px; }
 	header .wrap { padding-top: 24px; padding-bottom: 32px; }

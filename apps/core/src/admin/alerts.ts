@@ -14,7 +14,7 @@ import {
 	resolveAlert,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
-import { type Content, formGuards, pageHeaders, shell } from "./layout";
+import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
 
 type Detail = Awaited<ReturnType<typeof getAlert>>;
 type Listing = Awaited<ReturnType<typeof listAlerts>>;
@@ -41,8 +41,6 @@ interface Page {
 	view: "list" | "detail";
 	notice?: Notice;
 }
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const STATE_WORDS: Record<IncidentState, string> = {
 	observing: "Observing",
@@ -79,9 +77,6 @@ const css = raw(`
 .detail h2 { font-size: 28px; }
 .emails li { padding: 8px 0; border-top: 1px solid currentColor; }
 .emails span { display: block; }
-.act { margin: 0 0 16px; }
-.act .ctl { border-color: var(--ink); color: var(--ink); }
-.act p { margin: 8px 0 0; }
 .activity li { padding: 8px 0; border-top: 1px solid currentColor; }
 [data-view="list"] .detail, [data-view="detail"] .list { display: none; }
 [data-view="list"] .row[aria-current="true"] { box-shadow: none; }
@@ -95,15 +90,6 @@ const css = raw(`
 	.back { display: none; }
 }
 `);
-
-const formatTime = (sec: number) => {
-	const d = new Date(sec * 1000);
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
-};
-
-const time = (sec: number) =>
-	html`<time datetime="${new Date(sec * 1000).toISOString()}">${formatTime(sec)}</time>`;
 
 const plural = (n: number, noun: string) =>
 	`${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { recordEvents } from "../consumer";
 import { DEFAULT_ORG_ID } from "../db/schema";
 import type { Env } from "../env";
+import { markHeard } from "../services/activity";
 import { type Issue, validateEvent } from "../validate-event";
 import { signAccessToken, signingKey, verifyAccessToken } from "./access-token";
 import { checkAssertion } from "./assertion";
@@ -42,7 +43,8 @@ ingest.post("/auth/token", async (c) => {
 		log(checked.reason, checked.integrationId);
 		return c.json({ error: "Unauthorized" }, 401);
 	}
-	const { integrationId, keyId, jti, expiresAt, service, environment } = checked.assertion;
+	const { integrationId, keyId, jti, expiresAt, serviceId, service, environment } =
+		checked.assertion;
 
 	const fresh = await c.env.TOKEN_REPLAY.getByName(`${DEFAULT_ORG_ID}:${integrationId}`).claim(
 		jti,
@@ -58,6 +60,7 @@ ingest.post("/auth/token", async (c) => {
 		{ integrationId, keyId, org: DEFAULT_ORG_ID, service, environment },
 		Math.floor(Date.now() / 1000)
 	);
+	c.executionCtx.waitUntil(markHeard(c.env, DEFAULT_ORG_ID, serviceId));
 	return c.json({ token: signed.token, expires_at: signed.expiresAt, service, environment }, 201);
 });
 

@@ -464,6 +464,81 @@ describe("logging", () => {
 	});
 });
 
+describe("last heard from", () => {
+	const heardAt = async (client: Client) =>
+		(
+			await env.DB.prepare("SELECT last_heard_at AS at FROM services WHERE id = ?")
+				.bind(client.service)
+				.first<{ at: number | null }>()
+		)?.at;
+
+	it("notes the time when an integration is given a token, without holding up the response", async () => {
+		const client = await createClient();
+		const ctx = createExecutionContext();
+		const waitUntil = vi.spyOn(ctx, "waitUntil");
+		const res = await worker.fetch(
+			new Request(TOKEN_PATH, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${await assertion(client)}` },
+			}),
+			testEnv(),
+			ctx
+		);
+		expect(res.status).toBe(201);
+		expect(waitUntil).toHaveBeenCalledTimes(1);
+		await waitOnExecutionContext(ctx);
+		expect(await heardAt(client)).toBe(seconds());
+		const row = await env.DB.prepare("SELECT updated_at FROM services WHERE id = ?")
+			.bind(client.service)
+			.first();
+		expect(row).toEqual({ updated_at: 1 });
+	});
+
+	it("writes again only when the stored time is more than 5 minutes old", async () => {
+		const client = await createClient();
+		await exchange(await assertion(client));
+		const first = seconds();
+		advance(300);
+		await exchange(await assertion(client));
+		expect(await heardAt(client)).toBe(first);
+		advance(1);
+		await exchange(await assertion(client));
+		expect(await heardAt(client)).toBe(first + 301);
+	});
+
+	it("doesn't note a refused request", async () => {
+		const client = await createClient();
+		const res = await exchange(await assertion(client, { claims: { aud: "elsewhere" } }));
+		expect(res.status).toBe(401);
+		expect(await heardAt(client)).toBeNull();
+	});
+
+	it("logs and still gives the token when noting the time fails", async () => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const client = await createClient();
+		const DB = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === "prepare") {
+					return (sql: string) => {
+						if (/UPDATE services/.test(sql)) throw new Error("D1 is down");
+						return target.prepare(sql);
+					};
+				}
+				const value = Reflect.get(target, prop);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		const res = await exchange(await assertion(client), testEnv({ DB }));
+		expect(res.status).toBe(201);
+		expect(await res.json()).toMatchObject({ token: expect.stringMatching(/^fbt_/) });
+		expect(logged).toHaveBeenCalledWith(
+			"recording when an app was last heard from failed",
+			expect.anything()
+		);
+		expect(await heardAt(client)).toBeNull();
+	});
+});
+
 describe("verifyAccessToken", () => {
 	const issue = async () => {
 		const client = await createClient();

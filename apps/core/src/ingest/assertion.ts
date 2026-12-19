@@ -12,6 +12,7 @@ const BEARER = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/;
 
 interface KeyRow {
 	public_key: string;
+	service_id: string;
 	service_name: string;
 	environment: string;
 }
@@ -21,6 +22,7 @@ export interface Assertion {
 	keyId: string;
 	jti: string;
 	expiresAt: number;
+	serviceId: string;
 	service: string;
 	environment: string;
 }
@@ -56,7 +58,7 @@ export async function checkAssertion(
 	if (typeof kid !== "string" || typeof iss !== "string") return refuse("malformed");
 
 	const row = await env.DB.prepare(
-		`SELECT k.public_key, s.name AS service_name, i.environment
+		`SELECT k.public_key, s.id AS service_id, s.name AS service_name, i.environment
 		FROM integration_keys k
 			JOIN integrations i ON i.org_id = k.org_id AND i.id = k.integration_id
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
@@ -92,6 +94,7 @@ export async function checkAssertion(
 			keyId: kid,
 			jti,
 			expiresAt: exp,
+			serviceId: row.service_id,
 			service: row.service_name,
 			environment: row.environment,
 		},

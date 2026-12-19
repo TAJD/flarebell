@@ -203,7 +203,7 @@ quarantine, where it doesn't show in any Outlook folder:
 "Delivered" in Cloudflare's email log only means the recipient's mail server accepted the
 message, not that it reached the inbox. If the setup page says the email could not be
 sent, the app is still connected. Fix the cause (usually the address is not a verified
-destination, step 4), then send a new link with the admin API below.
+destination, step 4), then press **Send a new link** beside the address on the setup page.
 
 #### Or use the admin API
 
@@ -239,7 +239,7 @@ curl -X POST "$FB/teams/$TEAM_ID/members" \
 ```
 
 Register the service. `name` must match the `service` option in the app's middleware.
-Events from an unregistered name are dropped. Only the `production` environment alerts
+Events from an unregistered name are dropped, and the name is listed under **Not connected yet** on the Apps list. Only the `production` environment alerts
 unless you list others in `alertEnvironments`. Set `SERVICE_ID` to the returned `id`:
 
 ```bash
@@ -280,24 +280,22 @@ app's deploy fails.
 
 ### 10. Check that it works
 
-1. Make an app route that returns a 500, for example by throwing an error, and deploy the
-   app with the middleware. Its environment must be `production` (the default) or one
-   listed in the service's `alertEnvironments`.
-2. With the default rule, one error does nothing. Flarebell alerts when the same error
-   (same error type and message, on the same route) happens 5 times within 5 minutes. Call
-   the route 5 times in a row.
-3. To test with a single error, choose **On the first error** in step 8 (or add the
-   `count: 1` rule with the API), then wait a minute or two. Services and rules are cached,
-   so changes are not instant.
-4. Within a minute you should get an email from `alerts@flarebell.example.com` at every
-   confirmed member of the team. If you registered the service just before the test, its
-   first errors may still be dropped; wait a minute or two and try again.
+1. On the app's setup page, press **Send a test email**. Everyone confirmed on the team
+   gets one from `alerts@flarebell.example.com`, and the page lists each address as Sent or
+   Failed. This checks the email, not the app. No email? Check Junk and, on Microsoft 365,
+   quarantine (step 8).
+2. Make an app route return a 500 and deploy the app with the middleware. Its environment
+   must be `production` (the default) or one listed in the service's `alertEnvironments`.
+3. Within a minute or two the app's **Last heard from** time appears on the setup page and
+   the Apps list. An app outside Cloudflare shows it once it asks for a token.
+4. With the default rule, alerts need the same error 5 times in 5 minutes, so call the route
+   5 times, or choose **On the first error** in step 8. Services and rules are cached, so
+   changes take a minute or two.
 5. After 30 minutes without that error, a "resolved" email follows.
 
-No email? Check Junk and, on Microsoft 365, quarantine (step 8). Then run `pnpm exec wrangler tail --config wrangler.production.toml` and call the
-route again. Check, in order, that the service name matches, a member is confirmed, the
-recipient is a verified destination address, and the sending domain's DNS records show as
-active.
+An app that reports under a name nobody registered shows under **Not connected yet** on the
+Apps list, with **Add this app**. If **Last heard from** never appears, check that name
+first, then run `pnpm exec wrangler tail --config wrangler.production.toml`.
 
 ### 11. Optional: let apps outside Cloudflare send errors
 

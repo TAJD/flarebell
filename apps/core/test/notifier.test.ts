@@ -235,6 +235,25 @@ describe("hourly cap", () => {
 	});
 });
 
+describe("test emails and the hourly cap", () => {
+	it("doesn't count test emails towards the limit", async () => {
+		const service = await setup("tester@x.test");
+		const at = Math.floor(Date.now() / 1000);
+		for (let i = 0; i < 3; i++) {
+			await env.DB.prepare(
+				`INSERT INTO notifications (id, org_id, incident_id, message_id, recipient, transition, status, sent_at)
+				VALUES (?, 'default', NULL, ?, 'tester@x.test', 'test', 'sent', ?)`
+			)
+				.bind(crypto.randomUUID(), `test:${service}:${at - i}`, at - i)
+				.run();
+		}
+		for (let i = 0; i < 3; i++) await deliver([message(service, {}, { hourlyCap: 2 })]);
+		expect(await sentTo("tester@x.test")).toHaveLength(2);
+		const alerts = (await logFor("tester@x.test")).filter((n) => n.transition !== "test");
+		expect(alerts.map((n) => n.status)).toEqual(["sent", "sent", "capped"]);
+	});
+});
+
 describe("rendering", () => {
 	const render = (
 		overrides: Partial<NotificationMessage["incident"]> = {},

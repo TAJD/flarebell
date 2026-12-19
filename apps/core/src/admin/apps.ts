@@ -1,12 +1,15 @@
 import { type Context, Hono } from "hono";
 import { html, raw } from "hono/html";
 import { DEFAULT_ORG_ID } from "../db/schema";
+import { listUnregistered, type UnregisteredRow } from "../services/activity";
 import { type App, type AppRow, getApp, listApps, listTeamOptions } from "../services/apps";
 import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
 import { AddKey, addKey } from "../services/integrations";
+import { PLAN_RESTRICTED, updateMember } from "../services/members";
+import { NoConfirmedMembers, sendTestAlert, TestTooSoon } from "../services/test-alert";
 import type { AdminEnv } from "./access";
-import { type Content, formGuards, pageHeaders, shell } from "./layout";
+import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
 
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
 const README_URL = "https://github.com/TAJD/flarebell";
@@ -37,6 +40,12 @@ const css = raw(`
 ol.steps { list-style: decimal; padding-left: 1.5rem; }
 ol.steps > li { padding-left: 4px; }
 .members li { padding: 4px 0; }
+.members .act { margin: 4px 0 8px; }
+.status { margin-bottom: 24px; }
+.unregistered { margin-top: 32px; }
+.unreg li { padding: 8px 0; border-top: 1px solid currentColor; }
+.unreg .t { display: block; font-weight: 800; }
+.unreg .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 @supports selector(:has(*)) {
 	.team:has(select):not(:has(option[value="new"]:checked)) .newteam { display: none; }
 }
@@ -192,33 +201,112 @@ function appRow(app: AppRow): Content {
 <span>Team: ${app.team}</span>
 <span>Alerts from: ${app.environments.join(", ")}</span>
 <span>${app.outside ? "Outside Cloudflare" : "Cloudflare Worker"}</span>
+<span>${app.lastHeardAt ? html`Last heard from ${time(app.lastHeardAt)}` : "Waiting to hear from it"}</span>
 </span>
 </a></li>`;
 }
 
-export function renderList(apps: AppRow[]): Content {
+const plural = (n: number, noun: string) =>
+	`${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
+
+function unregisteredRow({ name, lastSeenAt, dropped }: UnregisteredRow): Content {
+	return html`<li><span class="t">${name}</span>
+<span class="meta"><span>Last seen ${time(lastSeenAt)}</span><span>${plural(dropped, "error")} dropped</span></span>
+<a class="link" href="/admin/apps/new?name=${encodeURIComponent(name)}">Add this app<span class="sr"> ${name}</span></a></li>`;
+}
+
+export function renderList(apps: AppRow[], unregistered: UnregisteredRow[] = []): Content {
 	return page(
 		"Apps",
-		apps.length
-			? html`<ul class="apps">${apps.map(appRow)}</ul>`
-			: html`<p>No apps are connected yet. An app is anything that reports its errors to Flarebell, and Flarebell emails a team when it keeps failing.</p>
+		html`${apps.length || unregistered.length ? html`<p class="note">All times are in UTC.</p>` : ""}
+${
+	apps.length
+		? html`<ul class="apps">${apps.map(appRow)}</ul>`
+		: html`<p>No apps are connected yet. An app is anything that reports its errors to Flarebell, and Flarebell emails a team when it keeps failing.</p>
 <p><a class="link" href="/admin/apps/new">Connect your first app</a></p>`
+}
+${
+	unregistered.length
+		? html`<section class="unregistered" aria-labelledby="unregistered">
+<h2 id="unregistered">Not connected yet</h2>
+<p>These names sent errors that Flarebell dropped, because no app has that name.</p>
+<ul class="unreg">${unregistered.map(unregisteredRow)}</ul>
+</section>`
+		: ""
+}`
 	);
 }
 
 const NOT_SENT = {
 	restricted:
-		"On the Workers Free plan, Cloudflare only delivers to addresses verified in your account. Add the address as a destination in Email Routing, then ask for a new link through the admin API.",
-	failed: "Check your email settings, then ask for a new link through the admin API.",
+		"On the Workers Free plan, Cloudflare only delivers to addresses verified in your account. Add the address as a destination in Email Routing, then press Send a new link.",
+	failed: "Check your email settings, then press Send a new link.",
 };
+
+type EmailCode = "sent" | keyof typeof NOT_SENT;
+
+interface Notes {
+	email?: EmailCode;
+	keyProblem?: string;
+	testProblem?: string;
+}
+
+function emailNotice(code: EmailCode | undefined): Content | "" {
+	if (!code) return "";
+	return code === "sent"
+		? html`<div class="notice" role="status"><h2>Confirmation email sent</h2><p>If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.</p></div>`
+		: html`<div class="notice"><h2>Confirmation email not sent</h2><p>The confirmation email could not be sent. ${NOT_SENT[code]}</p></div>`;
+}
 
 const alertWords = ({ count, windowMin }: App["alertAfter"]) =>
 	count === 1
 		? "On the first error"
 		: `After ${count} of the same error in ${windowMin} ${windowMin === 1 ? "minute" : "minutes"}`;
 
+function status(app: App): Content {
+	return html`<h2>Status</h2>
+<dl class="status">
+<dt>Last heard from</dt><dd>${app.lastHeardAt ? time(app.lastHeardAt) : "Waiting to hear from it"}</dd>
+</dl>
+${
+	app.lastHeardAt
+		? ""
+		: html`<p>${app.integration ? "It shows up here once it asks for a token." : "A Worker only shows up here once it reports an error."}</p>`
+}`;
+}
+
+function resendForm(app: App, { id, email }: App["members"][number]): Content {
+	return html`<form class="act" method="post" action="${setupHref(app.id)}/members/${encodeURIComponent(id)}/resend">
+<button class="ctl" type="submit">Send a new link<span class="sr"> to ${email}</span></button>
+</form>`;
+}
+
+function testAlert(app: App, problem: string | undefined): Content {
+	const { lastTest } = app;
+	return html`<h2>Send a test alert</h2>
+${problem ? html`<div class="notice" role="alert"><p>${problem}</p></div>` : ""}
+${
+	app.members.some((m) => m.confirmed)
+		? html`<form class="act" method="post" action="${setupHref(app.id)}/test">
+<button class="ctl" type="submit" aria-describedby="test-hint">Send a test email</button>
+<p id="test-hint">Sends a test email to everyone confirmed on the team. It doesn't check that the app can report errors.</p>
+</form>`
+		: html`<p>No one on the team has confirmed yet, so there is no one to send a test to.</p>`
+}
+${
+	lastTest
+		? html`<h3>Latest test</h3>
+<p>Sent ${time(lastTest.sentAt)}.</p>
+<ul class="members">${lastTest.results.map(
+				(r) =>
+					html`<li>${r.recipient}: ${r.status === "sent" ? "Sent" : html`Failed${r.error ? html`: ${r.error}` : ""}`}</li>`
+			)}</ul>
+<p>Sent means the mail server accepted the email. If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.</p>`
+		: ""
+}`;
+}
+
 function people(app: App): Content {
-	const waiting = app.members.some((m) => !m.confirmed);
 	return html`<h2>Who gets alerts</h2>
 <dl>
 <dt>Team</dt><dd>${app.team}</dd>
@@ -230,11 +318,11 @@ ${
 	app.members.length
 		? html`<ul class="members">${app.members.map(
 				(m) =>
-					html`<li>${m.email}: ${m.confirmed ? "Confirmed" : "Waiting for them to confirm"}</li>`
+					html`<li>${m.email}: ${m.confirmed ? "Confirmed" : "Waiting for them to confirm"}${m.confirmed ? "" : resendForm(app, m)}</li>`
 			)}</ul>`
 		: html`<p>No one is on this team yet.</p>`
 }
-${waiting ? html`<p>If a confirmation email hasn't arrived, check Junk and, on Microsoft 365, quarantine.</p>` : ""}`;
+${app.members.some((m) => !m.confirmed) ? html`<p>If a confirmation email hasn't arrived, check Junk and, on Microsoft 365, quarantine.</p>` : ""}`;
 }
 
 function workerSteps(app: App): Content {
@@ -288,8 +376,7 @@ function outsideSteps(
 	const base = env.PUBLIC_URL.replace(/\/+$/, "");
 	const keys = integration.keys.length
 		? html`<ul class="members">${integration.keys.map(
-				(key) =>
-					html`<li>Key ID ${key.id}, added <time datetime="${new Date(key.created_at * 1000).toISOString()}">${new Date(key.created_at * 1000).toISOString().slice(0, 10)}</time></li>`
+				(key) => html`<li>Key ID ${key.id}, added ${time(key.created_at)}</li>`
 			)}</ul>`
 		: "";
 	return html`<h2>Connect your app</h2>
@@ -318,21 +405,15 @@ FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)`)}</li>
 </ol>`;
 }
 
-function renderSetup(
-	app: App,
-	env: AdminEnv["Bindings"],
-	notSent: keyof typeof NOT_SENT | undefined,
-	keyProblem?: string
-): Content {
+function renderSetup(app: App, env: AdminEnv["Bindings"], notes: Notes): Content {
 	return page(
 		app.name,
-		html`${
-			notSent
-				? html`<div class="notice"><h2>Confirmation email not sent</h2><p>The app is connected, but the confirmation email could not be sent. ${NOT_SENT[notSent]}</p></div>`
-				: ""
-		}
+		html`${emailNotice(notes.email)}
+<p class="note">All times are in UTC.</p>
+${status(app)}
 ${people(app)}
-${app.integration ? outsideSteps(app, env, keyProblem) : workerSteps(app)}`,
+${testAlert(app, notes.testProblem)}
+${app.integration ? outsideSteps(app, env, notes.keyProblem) : workerSteps(app)}`,
 		{ button: false }
 	);
 }
@@ -359,9 +440,15 @@ for (const guard of formGuards) appPages.post("*", guard);
 const formText = (body: Record<string, unknown>, name: string, fallback = "") =>
 	typeof body[name] === "string" ? (body[name] as string) : fallback;
 
-appPages.get("/", async (c) => c.html(renderList(await listApps(ctxOf(c)))));
+appPages.get("/", async (c) => {
+	const ctx = ctxOf(c);
+	return c.html(renderList(await listApps(ctx), await listUnregistered(ctx)));
+});
 
-appPages.get("/new", async (c) => c.html(renderForm(await listTeamOptions(ctxOf(c)))));
+appPages.get("/new", async (c) => {
+	const name = (c.req.query("name") ?? "").trim().slice(0, 100);
+	return c.html(renderForm(await listTeamOptions(ctxOf(c)), { ...DEFAULTS, name }));
+});
 
 appPages.post("/", async (c) => {
 	const ctx = ctxOf(c);
@@ -396,17 +483,53 @@ appPages.post("/", async (c) => {
 async function showSetup(
 	c: Context<AdminEnv>,
 	serviceId: string,
-	keyProblem?: string,
-	status: 200 | 409 | 422 = 200
+	notes: Omit<Notes, "email"> = {},
+	status: 200 | 409 | 422 | 429 = 200
 ) {
 	const app = await getApp(ctxOf(c), serviceId);
 	if (!app) return c.html(renderMissing(), 404);
-	const sent = c.req.query("email");
-	const notSent = sent === "restricted" || sent === "failed" ? sent : undefined;
-	return c.html(renderSetup(app, c.env, notSent, keyProblem), status);
+	const code = c.req.query("email");
+	const email = code === "sent" || code === "restricted" || code === "failed" ? code : undefined;
+	return c.html(renderSetup(app, c.env, { ...notes, email }), status);
 }
 
 appPages.get("/:serviceId", (c) => showSetup(c, c.req.param("serviceId")));
+
+appPages.post("/:serviceId/test", async (c) => {
+	const serviceId = c.req.param("serviceId");
+	try {
+		await sendTestAlert(ctxOf(c), serviceId);
+		return c.redirect(setupHref(serviceId), 303);
+	} catch (err) {
+		if (err instanceof NotFoundError) return c.html(renderMissing(), 404);
+		if (err instanceof TestTooSoon) {
+			const testProblem =
+				"A test was sent less than a minute ago. Wait a moment, then send another.";
+			return showSetup(c, serviceId, { testProblem }, 429);
+		}
+		if (err instanceof NoConfirmedMembers) {
+			const testProblem =
+				"No one on the team has confirmed yet, so there is no one to send a test to.";
+			return showSetup(c, serviceId, { testProblem }, 409);
+		}
+		throw err;
+	}
+});
+
+appPages.post("/:serviceId/members/:memberId/resend", async (c) => {
+	const { serviceId, memberId } = c.req.param();
+	const ctx = ctxOf(c);
+	const app = await getApp(ctx, serviceId);
+	if (!app?.members.some((m) => m.id === memberId)) return c.html(renderMissing(), 404);
+	const member = await updateMember(ctx, { teamId: app.teamId, memberId });
+	const confirmation = "confirmation" in member ? member.confirmation : undefined;
+	let code = "";
+	if (confirmation?.sent) code = "?email=sent";
+	else if (confirmation) {
+		code = confirmation.error === PLAN_RESTRICTED ? "?email=restricted" : "?email=failed";
+	}
+	return c.redirect(`${setupHref(serviceId)}${code}`, 303);
+});
 
 appPages.post("/:serviceId/integrations/:integrationId/keys", async (c) => {
 	const { serviceId, integrationId } = c.req.param();
@@ -422,9 +545,10 @@ appPages.post("/:serviceId/integrations/:integrationId/keys", async (c) => {
 		return c.redirect(setupHref(serviceId), 303);
 	} catch (err) {
 		if (err instanceof ValidationError) {
-			return showSetup(c, serviceId, err.issues[0].message, 422);
+			return showSetup(c, serviceId, { keyProblem: err.issues[0].message }, 422);
 		}
-		if (err instanceof ConflictError) return showSetup(c, serviceId, err.message, 409);
+		if (err instanceof ConflictError)
+			return showSetup(c, serviceId, { keyProblem: err.message }, 409);
 		if (err instanceof NotFoundError) return c.html(renderMissing(), 404);
 		throw err;
 	}

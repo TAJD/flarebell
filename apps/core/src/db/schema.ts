@@ -28,6 +28,7 @@ export interface ServiceRow {
 	name: string;
 	worker_script: string | null;
 	alert_environments_json: string;
+	last_heard_at: number | null;
 	created_at: number;
 	updated_at: number;
 }
