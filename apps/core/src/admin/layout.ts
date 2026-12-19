@@ -101,6 +101,8 @@ legend { padding: 0; font-weight: 700; }
 .steps > li { margin-bottom: 24px; }
 .link { display: inline-flex; align-items: center; min-height: 44px; }
 .notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; }
+.notice > :first-child { margin-top: 0; }
+.notice > :last-child { margin-bottom: 0; }
 @media (min-width: 900px) {
 	.wrap { padding: 0 32px; }
 	header .wrap { padding-top: 24px; padding-bottom: 32px; }
