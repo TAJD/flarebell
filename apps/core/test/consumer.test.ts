@@ -206,6 +206,179 @@ describe("samples", () => {
 	});
 });
 
+describe("app status bookkeeping", () => {
+	const DAY = 24 * 3600;
+	const seconds = () => Math.floor(Date.now() / 1000);
+	const heardAt = async () =>
+		(
+			await env.DB.prepare("SELECT last_heard_at AS at FROM services WHERE id = 'svc'").first<{
+				at: number | null;
+			}>()
+		)?.at;
+	const unregistered = async () =>
+		(
+			await env.DB.prepare(
+				"SELECT name, last_seen_at AS seen, dropped FROM unregistered_services ORDER BY name"
+			).all<{ name: string; seen: number; dropped: number }>()
+		).results;
+	const seedUnregistered = (name: string, seen: number) =>
+		env.DB.prepare("INSERT INTO unregistered_services VALUES ('default', ?, ?, 1)")
+			.bind(name, seen)
+			.run();
+	const ghost = (name: string, overrides: Partial<ErrorEventInput> = {}) =>
+		event(newRoute(), { service: name, ...overrides });
+
+	function watching(pattern: RegExp, onMatch: (sql: string) => void): Env {
+		const DB = new Proxy(env.DB, {
+			get(target, prop) {
+				if (prop === "prepare") {
+					return (sql: string) => {
+						if (pattern.test(sql)) onMatch(sql);
+						return target.prepare(sql);
+					};
+				}
+				const value = Reflect.get(target, prop);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		return { ...env, DB };
+	}
+
+	const brokenOn = (pattern: RegExp) =>
+		watching(pattern, () => {
+			throw new Error("D1 is down");
+		});
+
+	beforeEach(async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		await env.DB.batch([
+			env.DB.prepare("UPDATE services SET last_heard_at = NULL"),
+			env.DB.prepare("DELETE FROM unregistered_services"),
+		]);
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("notes when a registered service was recorded, once per service per batch", async () => {
+		const updates: string[] = [];
+		const { acked } = await consume(
+			[event(newRoute()), event(newRoute()), event(newRoute())],
+			watching(/UPDATE services/, (sql) => updates.push(sql))
+		);
+		expect(acked).toEqual(["m0", "m1", "m2"]);
+		expect(updates).toHaveLength(1);
+		expect(await heardAt()).toBe(seconds());
+	});
+
+	it("leaves updated_at alone", async () => {
+		await consume([event(newRoute())]);
+		const row = await env.DB.prepare("SELECT updated_at FROM services WHERE id = 'svc'").first();
+		expect(row).toEqual({ updated_at: 1 });
+	});
+
+	it("writes again only when the stored time is more than 5 minutes old", async () => {
+		await consume([event(newRoute())]);
+		const first = seconds();
+		vi.setSystemTime((first + 300) * 1000);
+		await consume([event(newRoute())]);
+		expect(await heardAt()).toBe(first);
+		vi.setSystemTime((first + 301) * 1000);
+		await consume([event(newRoute())]);
+		expect(await heardAt()).toBe(first + 301);
+	});
+
+	it("doesn't note a service whose events weren't recorded", async () => {
+		const e = event(newRoute());
+		const failing = {
+			...env,
+			INCIDENT: {
+				getByName: () => ({ record: () => Promise.reject(new Error("object unavailable")) }),
+			},
+		} as unknown as Env;
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const { retried } = await consume([e], failing);
+		expect(retried).toEqual(["m0"]);
+		expect(await heardAt()).toBeNull();
+	});
+
+	it("logs and carries on when noting a service fails, so nothing is retried", async () => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const e = event(newRoute());
+		const { acked, retried } = await consume([e], brokenOn(/UPDATE services/));
+		expect(acked).toEqual(["m0"]);
+		expect(retried).toEqual([]);
+		expect(await incident(e)).toMatchObject({ count: 1 });
+		expect(logged).toHaveBeenCalledWith(
+			"recording when an app was last heard from failed",
+			expect.anything()
+		);
+	});
+
+	it("notes an unregistered name once per batch with the errors dropped", async () => {
+		const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const { acked } = await consume([
+			ghost("ghost-a", { count: 3 }),
+			ghost("ghost-a", { count: 4 }),
+			ghost("ghost-b"),
+		]);
+		expect(acked).toEqual(["m0", "m1", "m2"]);
+		expect(warned).toHaveBeenCalledWith("dropped events for an unregistered service", {
+			service: "ghost-a",
+		});
+		expect(await unregistered()).toEqual([
+			{ name: "ghost-a", seen: seconds(), dropped: 7 },
+			{ name: "ghost-b", seen: seconds(), dropped: 1 },
+		]);
+		await consume([ghost("ghost-a", { count: 2 })]);
+		expect(await unregistered()).toMatchObject([{ name: "ghost-a", dropped: 9 }, {}]);
+		expect(await heardAt()).toBeNull();
+	});
+
+	it("keeps only the name, the time and the count", async () => {
+		await consume([ghost("ghost-a")]);
+		const [row] = (await env.DB.prepare("SELECT * FROM unregistered_services").all()).results;
+		expect(Object.keys(row).sort()).toEqual(["dropped", "last_seen_at", "name", "org_id"]);
+	});
+
+	it("stops adding new names at 50 but keeps updating the ones it has", async () => {
+		for (let i = 0; i < 50; i++) {
+			await seedUnregistered(`known-${String(i).padStart(2, "0")}`, seconds() - 60);
+		}
+		await consume([ghost("brand-new"), ghost("known-07", { count: 5 })]);
+		const rows = await unregistered();
+		expect(rows).toHaveLength(50);
+		expect(rows.find((r) => r.name === "brand-new")).toBeUndefined();
+		expect(rows.find((r) => r.name === "known-07")).toMatchObject({ dropped: 6 });
+	});
+
+	it("makes room for a new name by dropping rows not seen for 7 days", async () => {
+		await seedUnregistered("stale", seconds() - 7 * DAY - 1);
+		await seedUnregistered("recent", seconds() - 7 * DAY + 60);
+		await consume([ghost("fresh")]);
+		expect((await unregistered()).map((r) => r.name)).toEqual(["fresh", "recent"]);
+	});
+
+	it("saves a name of 100 characters and skips one that is longer", async () => {
+		const { acked } = await consume([
+			{ ...ghost("a".repeat(100)) },
+			{ ...ghost("b"), service: "b".repeat(101) },
+		]);
+		expect(acked).toEqual(["m0", "m1"]);
+		expect((await unregistered()).map((r) => r.name)).toEqual(["a".repeat(100)]);
+	});
+
+	it("logs and carries on when noting an unregistered name fails, so nothing is retried", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const { acked, retried } = await consume([ghost("ghost-a")], brokenOn(/unregistered_services/));
+		expect(acked).toEqual(["m0"]);
+		expect(retried).toEqual([]);
+		expect(await unregistered()).toEqual([]);
+		expect(logged).toHaveBeenCalledWith("recording an unregistered app failed", expect.anything());
+	});
+});
+
 describe("object identity", () => {
 	it("names the object after org, service, environment and fingerprint", async () => {
 		const e = event(newRoute());

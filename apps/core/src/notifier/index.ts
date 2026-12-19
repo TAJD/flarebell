@@ -7,7 +7,7 @@ import { reportSelf } from "./self";
 const HOUR_SEC = 3600;
 const RETRY_BASE_SEC = 30;
 
-interface LogEntry {
+export interface LogEntry {
 	orgId: string;
 	incidentId: string | null;
 	messageId: string;
@@ -124,6 +124,7 @@ async function capReached(
 	const blocking = await env.DB.prepare(
 		`SELECT sent_at FROM notifications
 		WHERE org_id = ? AND recipient = ? AND sent_at > ? AND status = 'sent'
+			AND transition != 'test'
 		ORDER BY sent_at DESC LIMIT 1 OFFSET ?`
 	)
 		.bind(orgId, recipient, at - HOUR_SEC, cap - 1)
@@ -169,7 +170,7 @@ async function sendSummary(env: Env, { id, orgId, recipient }: SummaryMessage): 
 	]);
 }
 
-function log(db: D1Database, entry: LogEntry): D1PreparedStatement {
+export function log(db: D1Database, entry: LogEntry): D1PreparedStatement {
 	return db
 		.prepare(
 			`INSERT INTO notifications

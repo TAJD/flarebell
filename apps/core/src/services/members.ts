@@ -9,7 +9,7 @@ import { getTeam, TeamId } from "./teams";
 
 const CONFIRM_WITHIN_SEC = 7 * 24 * 3600;
 const ALREADY_MEMBER = "This address is already on the team";
-const PLAN_RESTRICTED =
+export const PLAN_RESTRICTED =
 	"On the Workers Free plan, Cloudflare only delivers to addresses verified in your account. " +
 	"Add this one as a destination address in Email Routing, then send the link again.";
 

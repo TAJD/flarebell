@@ -220,6 +220,20 @@ export function renderConfirmation(team: string, url: string): Content {
 	);
 }
 
+export function renderTest(app: string, url: string): Content {
+	const paragraphs = [
+		`This is a test from Flarebell. Nothing is wrong with ${app}.`,
+		"If you can read this, alert emails can reach you. Real alerts will come from this address.",
+	];
+	return toContent(
+		`Test alert for ${app}`,
+		paragraphs,
+		{ heading: "Test alert", sub: app },
+		paragraphs.map((text) => ({ text })),
+		{ label: "See the app", textLabel: "The app's page", url }
+	);
+}
+
 export function renderSelfError(where: string, error: ErrorInfo): Content {
 	const intro = `Flarebell itself failed in ${where}. Alerts may be late or missing.`;
 	const stack = formatError(error);

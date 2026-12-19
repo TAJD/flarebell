@@ -1,0 +1,542 @@
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuditLogRow, NotificationRow } from "../src/db/schema";
+import type { Env } from "../src/env";
+import worker from "../src/index";
+import { emails, notifications } from "./helpers";
+
+const ISSUER = "https://team.cloudflareaccess.com";
+const ORIGIN = "https://flarebell.test";
+const HOSTILE = `<script>alert("x")</script>&'`;
+
+let token: string;
+let counter = 0;
+
+const unique = (prefix: string) => `${prefix}-${counter++}`;
+const seconds = () => Math.floor(Date.now() / 1000);
+const advance = (sec: number) => vi.setSystemTime(Date.now() + sec * 1000);
+
+interface Options {
+	form?: Record<string, string>;
+	headers?: Record<string, string>;
+	signedIn?: boolean;
+	origin?: string | null;
+	env?: Env;
+}
+
+async function call(method: string, path: string, options: Options = {}) {
+	const headers: Record<string, string> = { ...options.headers };
+	if (options.signedIn !== false) headers["Cf-Access-Jwt-Assertion"] = token;
+	let body: string | undefined;
+	if (method === "POST") {
+		body = new URLSearchParams(options.form ?? {}).toString();
+		headers["Content-Type"] = "application/x-www-form-urlencoded";
+		if (options.origin !== null) headers.Origin = options.origin ?? ORIGIN;
+	}
+	const ctx = createExecutionContext();
+	const res = await worker.fetch(
+		new Request(`${ORIGIN}${path}`, { method, headers, body, redirect: "manual" }),
+		options.env ?? env,
+		ctx
+	);
+	await waitOnExecutionContext(ctx);
+	return { res, text: await res.text() };
+}
+
+const get = (path: string, options?: Options) => call("GET", path, options);
+const post = (path: string, options?: Options) => call("POST", path, options);
+
+const rows = async <T>(sql: string, ...args: unknown[]) =>
+	(
+		await env.DB.prepare(sql)
+			.bind(...args)
+			.all<T>()
+	).results;
+
+interface Seed {
+	name?: string;
+	org?: string;
+	outside?: boolean;
+	heard?: number | null;
+	members?: [email: string, confirmed: boolean][];
+}
+
+async function seedApp({
+	name = unique("app"),
+	org = "default",
+	outside = false,
+	heard = null,
+	members = [["a@x.test", true]],
+}: Seed = {}) {
+	const serviceId = crypto.randomUUID();
+	const teamId = crypto.randomUUID();
+	const memberIds = members.map(() => crypto.randomUUID());
+	const statements = [
+		env.DB.prepare("INSERT INTO teams VALUES (?, ?, ?, 1, 1)").bind(teamId, org, unique("Team")),
+		env.DB.prepare(
+			"INSERT INTO services (id, org_id, team_id, name, last_heard_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1)"
+		).bind(serviceId, org, teamId, name, heard),
+		...members.map(([email, confirmed], i) =>
+			env.DB.prepare(
+				"INSERT INTO team_members (id, org_id, team_id, email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, 1)"
+			).bind(memberIds[i], org, teamId, email, confirmed ? 1 : null)
+		),
+	];
+	if (outside) {
+		statements.push(
+			env.DB.prepare(
+				"INSERT INTO integrations (id, org_id, service_id, environment, created_at, updated_at) VALUES (?, ?, ?, 'production', 1, 1)"
+			).bind(crypto.randomUUID(), org, serviceId)
+		);
+	}
+	await env.DB.batch(statements);
+	return { serviceId, teamId, memberIds, name, path: `/admin/apps/${serviceId}` };
+}
+
+const seedUnregistered = (name: string, seen: number, dropped = 1) =>
+	env.DB.prepare("INSERT INTO unregistered_services VALUES ('default', ?, ?, ?)")
+		.bind(name, seen, dropped)
+		.run();
+
+function emailFailingFor(...addresses: string[]): Env {
+	const EMAIL = {
+		send: (email: { to: string }) =>
+			addresses.includes(email.to)
+				? Promise.reject(
+						Object.assign(new Error("<b>nope</b>"), { code: "E_RECIPIENT_NOT_ALLOWED" })
+					)
+				: env.EMAIL.send(email as never),
+	} as unknown as SendEmail;
+	return { ...env, EMAIL };
+}
+
+const TABLES = [
+	"audit_log",
+	"notifications",
+	"incidents",
+	"integration_keys",
+	"integrations",
+	"rules",
+	"team_members",
+	"services",
+	"teams",
+	"unregistered_services",
+] as const;
+
+beforeAll(async () => {
+	const keys = await generateKeyPair("RS256");
+	const jwk = { ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256" };
+	token = await new SignJWT({ email: "admin@x.test" })
+		.setProtectedHeader({ alg: "RS256", kid: "k1" })
+		.setIssuer(ISSUER)
+		.setAudience("flarebell-admin")
+		.setExpirationTime("1h")
+		.sign(keys.privateKey);
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+		String(input) === `${ISSUER}/cdn-cgi/access/certs`
+			? Response.json({ keys: [jwk] })
+			: new Response("down", { status: 500 })
+	);
+});
+
+beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
+	await emails.reset();
+	await notifications.reset();
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+	vi.spyOn(globalThis, "fetch");
+});
+
+describe("last heard from", () => {
+	it("says so on each app, and says when it is still waiting", async () => {
+		const heard = seconds() - 3600;
+		await seedApp({ name: "heard-app", heard });
+		await seedApp({ name: "quiet-app" });
+		const { res, text } = await get("/admin/apps");
+		expect(res.status).toBe(200);
+		expect(text).toContain(
+			`Last heard from <time datetime="${new Date(heard * 1000).toISOString()}">`
+		);
+		expect(text.match(/Waiting to hear from it/g)).toHaveLength(1);
+		expect(text.match(/All times are in UTC\./g)).toHaveLength(1);
+	});
+
+	it("tells a Worker that it appears once it reports an error", async () => {
+		const { path } = await seedApp();
+		const { text } = await get(path);
+		expect(text).toContain("<dt>Last heard from</dt><dd>Waiting to hear from it</dd>");
+		expect(text).toContain("A Worker only shows up here once it reports an error.");
+		expect(text).not.toContain("once it asks for a token");
+	});
+
+	it("tells an app outside Cloudflare that it appears once it asks for a token", async () => {
+		const { path } = await seedApp({ outside: true });
+		const { text } = await get(path);
+		expect(text).toContain("It shows up here once it asks for a token.");
+		expect(text).not.toContain("only shows up here");
+	});
+
+	it("shows the time as a fact once the app has been heard from", async () => {
+		const heard = seconds() - 120;
+		const { path } = await seedApp({ heard });
+		const { text } = await get(path);
+		expect(text).toContain(
+			`<dt>Last heard from</dt><dd><time datetime="${new Date(heard * 1000).toISOString()}">`
+		);
+		expect(text).not.toContain("Waiting to hear from it");
+		expect(text).not.toContain("shows up here");
+		expect(text.match(/All times are in UTC\./g)).toHaveLength(1);
+	});
+});
+
+describe("apps that aren't registered", () => {
+	it("lists them newest first, below the apps, with how to add them", async () => {
+		await seedApp({ name: "real-app" });
+		await seedUnregistered("older", seconds() - 7200, 1);
+		await seedUnregistered("newer", seconds() - 60, 1234);
+		const { text } = await get("/admin/apps");
+		expect(text.indexOf("real-app")).toBeLessThan(text.indexOf("Not connected yet"));
+		expect(text).toContain('<h2 id="unregistered">Not connected yet</h2>');
+		expect(text).toContain("These names sent errors that Flarebell dropped");
+		expect(text.indexOf("newer")).toBeLessThan(text.indexOf("older"));
+		expect(text).toContain("1,234 errors dropped");
+		expect(text).toContain("1 error dropped");
+		expect(text).toContain(
+			'<a class="link" href="/admin/apps/new?name=newer">Add this app<span class="sr"> newer</span></a>'
+		);
+	});
+
+	it("leaves the section out when there are none", async () => {
+		await seedApp();
+		expect((await get("/admin/apps")).text).not.toContain("Not connected yet");
+	});
+
+	it("shows the section when no apps are connected", async () => {
+		await seedUnregistered("ghost", seconds());
+		const { text } = await get("/admin/apps");
+		expect(text).toContain("No apps are connected yet.");
+		expect(text).toContain("Not connected yet");
+		expect(text).toContain("ghost");
+	});
+
+	it("leaves out a name that has been registered since, without cleaning anything up", async () => {
+		await seedUnregistered("later", seconds());
+		await seedUnregistered("still-missing", seconds());
+		expect((await get("/admin/apps")).text).toContain("later");
+		await seedApp({ name: "later" });
+		const { text } = await get("/admin/apps");
+		expect(text).not.toContain("name=later");
+		expect(text).toContain("name=still-missing");
+		expect(await rows("SELECT * FROM unregistered_services")).toHaveLength(2);
+	});
+
+	it("leaves out a name not seen for 7 days", async () => {
+		await seedUnregistered("old-news", seconds() - 7 * 24 * 3600 - 1);
+		expect((await get("/admin/apps")).text).not.toContain("Not connected yet");
+	});
+
+	it("escapes a hostile name in the list, the link and the prefilled form", async () => {
+		await seedUnregistered(HOSTILE, seconds());
+		const { text } = await get("/admin/apps");
+		expect(text).not.toContain("<script>alert");
+		expect(text).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;");
+		const href = `/admin/apps/new?name=${encodeURIComponent(HOSTILE)}`;
+		expect(text).toContain(`href="${href.replaceAll("'", "&#39;")}"`);
+
+		const form = await get(href);
+		expect(form.text).not.toContain("<script>alert");
+		expect(form.text).toContain(
+			'value="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;"'
+		);
+	});
+
+	it("copes with a name of 100 characters and no spaces", async () => {
+		const name = "n".repeat(100);
+		await seedUnregistered(name, seconds());
+		const { res, text } = await get("/admin/apps");
+		expect(res.status).toBe(200);
+		expect(text).toContain(`name=${name}`);
+	});
+
+	it("fills in only the name box on the form, trimmed and at most 100 characters", async () => {
+		const { text } = await get(`/admin/apps/new?name=${encodeURIComponent("  my-api  ")}`);
+		expect(text).toContain('name="name" value="my-api"');
+		expect(text).toContain('name="environment" value="production"');
+		const long = await get(`/admin/apps/new?name=${"z".repeat(150)}`);
+		expect(long.text).toContain(`value="${"z".repeat(100)}"`);
+		expect(long.text).not.toContain("z".repeat(101));
+		expect((await get("/admin/apps/new")).text).toContain('name="name" value=""');
+	});
+});
+
+describe("sending a test alert", () => {
+	it("emails each confirmed member, and only them, and logs it", async () => {
+		const { serviceId, path } = await seedApp({
+			name: "my-api",
+			members: [
+				["a@x.test", true],
+				["b@x.test", true],
+				["waiting@x.test", false],
+			],
+		});
+		const { res } = await post(`${path}/test`);
+		expect(res.status).toBe(303);
+		expect(res.headers.get("Location")).toBe(path);
+
+		const sent = await emails.sent();
+		expect(sent.map((e) => e.to)).toEqual(["a@x.test", "b@x.test"]);
+		expect(sent[0].subject).toBe("[flarebell] Test alert for my-api");
+		expect(sent[0].text).toContain("This is a test from Flarebell. Nothing is wrong with my-api.");
+		expect(sent[0].text).toContain("Real alerts will come from this address.");
+		expect(sent[0].text).toContain(`${ORIGIN}/admin/apps/${serviceId}`);
+		expect(sent[0].html).toContain(`href="${ORIGIN}/admin/apps/${serviceId}"`);
+		expect(sent[0].from.email).toBe("alerts@flarebell.test");
+
+		const log = await rows<NotificationRow>("SELECT * FROM notifications ORDER BY recipient");
+		expect(log.map((n) => [n.recipient, n.status, n.transition, n.incident_id])).toEqual([
+			["a@x.test", "sent", "test", null],
+			["b@x.test", "sent", "test", null],
+		]);
+		expect(log[0].message_id).toBe(`test:${serviceId}:${seconds()}`);
+		const audit = await rows<AuditLogRow>("SELECT * FROM audit_log");
+		expect(audit.map((a) => [a.action, a.target, a.actor])).toEqual([
+			["service.test", serviceId, "admin@x.test"],
+		]);
+	});
+
+	it("creates no incident and queues nothing", async () => {
+		const { path } = await seedApp();
+		await post(`${path}/test`);
+		expect(await rows("SELECT * FROM incidents")).toEqual([]);
+		expect(await notifications.sent()).toEqual([]);
+	});
+
+	it("escapes the app's name in the email", async () => {
+		const { path } = await seedApp({ name: HOSTILE });
+		await post(`${path}/test`);
+		const [email] = await emails.sent();
+		expect(email.html).not.toContain("<script>alert");
+		expect(email.html).toContain("&#60;script&#62;alert(&#34;x&#34;)");
+		expect(email.text).toContain(`Nothing is wrong with ${HOSTILE}.`);
+	});
+
+	it("carries on past a failing address and records each result", async () => {
+		const { path } = await seedApp({
+			members: [
+				["a@x.test", true],
+				["b@x.test", true],
+				["c@x.test", true],
+			],
+		});
+		const { res } = await post(`${path}/test`, { env: emailFailingFor("b@x.test") });
+		expect(res.status).toBe(303);
+		expect((await emails.sent()).map((e) => e.to)).toEqual(["a@x.test", "c@x.test"]);
+		const log = await rows<NotificationRow>("SELECT * FROM notifications ORDER BY recipient");
+		expect(log.map((n) => [n.recipient, n.status])).toEqual([
+			["a@x.test", "sent"],
+			["b@x.test", "failed"],
+			["c@x.test", "sent"],
+		]);
+		expect(log[1].error).toBe("E_RECIPIENT_NOT_ALLOWED: <b>nope</b>");
+
+		const { text } = await get(path);
+		expect(text).toContain("<li>a@x.test: Sent</li>");
+		expect(text).toContain(
+			"<li>b@x.test: Failed: E_RECIPIENT_NOT_ALLOWED: &lt;b&gt;nope&lt;/b&gt;</li>"
+		);
+		expect(text).toContain("<li>c@x.test: Sent</li>");
+		const [audit] = await rows<AuditLogRow>("SELECT * FROM audit_log");
+		expect(JSON.parse(audit.detail_json)).toEqual({ sent: 2, failed: 1 });
+	});
+
+	it("shows the latest test on the setup page, and only the latest", async () => {
+		const { path } = await seedApp({
+			members: [
+				["a@x.test", true],
+				["b@x.test", true],
+			],
+		});
+		const before = (await get(path)).text;
+		expect(before).not.toContain("Latest test");
+		expect(before).toContain("Send a test email");
+		expect(before).toContain(
+			"Sends a test email to everyone confirmed on the team. It doesn't check that the app can report errors."
+		);
+
+		await post(`${path}/test`, { env: emailFailingFor("a@x.test") });
+		advance(60);
+		const sentAt = seconds();
+		await post(`${path}/test`);
+		const { text } = await get(path);
+		expect(text).toContain("Latest test");
+		expect(text).toContain(`Tested <time datetime="${new Date(sentAt * 1000).toISOString()}">`);
+		expect(text).toContain("<li>a@x.test: Sent</li>");
+		expect(text).not.toContain("Failed");
+		expect(text).toContain("Sent means the mail server accepted the email.");
+		expect(text).toContain("quarantine");
+		expect(await rows("SELECT * FROM notifications")).toHaveLength(4);
+	});
+
+	it("refuses a second test within 60 seconds and sends nothing", async () => {
+		const { path } = await seedApp();
+		expect((await post(`${path}/test`)).res.status).toBe(303);
+		advance(59);
+		const { res, text } = await post(`${path}/test`);
+		expect(res.status).toBe(429);
+		expect(text).toContain("A test was sent less than a minute ago.");
+		expect(await emails.sent()).toHaveLength(1);
+		expect(await rows("SELECT * FROM notifications")).toHaveLength(1);
+
+		advance(1);
+		expect((await post(`${path}/test`)).res.status).toBe(303);
+		expect(await emails.sent()).toHaveLength(2);
+	});
+
+	it("counts the 60 seconds per app", async () => {
+		const first = await seedApp();
+		const second = await seedApp({ members: [["z@x.test", true]] });
+		await post(`${first.path}/test`);
+		expect((await post(`${second.path}/test`)).res.status).toBe(303);
+	});
+
+	it("refuses when no one has confirmed, and shows a sentence instead of the button", async () => {
+		const { path } = await seedApp({ members: [["waiting@x.test", false]] });
+		const page = (await get(path)).text;
+		expect(page).not.toContain(`action="${path}/test"`);
+		expect(page).toContain(
+			"No one on the team has confirmed yet, so there is no one to send a test to."
+		);
+
+		const { res, text } = await post(`${path}/test`);
+		expect(res.status).toBe(409);
+		expect(text).toContain("No one on the team has confirmed yet");
+		expect(await emails.sent()).toEqual([]);
+		expect(await rows("SELECT * FROM notifications")).toEqual([]);
+	});
+
+	it("gives a 404 for an app that doesn't exist or belongs to another org", async () => {
+		const other = await seedApp({ org: "other" });
+		expect((await post(`${other.path}/test`)).res.status).toBe(404);
+		expect((await get(other.path)).res.status).toBe(404);
+		expect((await post("/admin/apps/nope/test")).res.status).toBe(404);
+		expect(await emails.sent()).toEqual([]);
+	});
+
+	it("refuses posts that are signed out, cross-site or have no origin", async () => {
+		const { path } = await seedApp();
+		expect((await post(`${path}/test`, { signedIn: false })).res.status).toBe(401);
+		expect((await post(`${path}/test`, { origin: "https://evil.example" })).res.status).toBe(403);
+		expect((await post(`${path}/test`, { origin: null })).res.status).toBe(403);
+		expect(await emails.sent()).toEqual([]);
+	});
+});
+
+describe("sending a new confirmation link", () => {
+	const hashOf = async (memberId: string) =>
+		(
+			await env.DB.prepare("SELECT verify_token_hash AS h FROM team_members WHERE id = ?")
+				.bind(memberId)
+				.first<{ h: string | null }>()
+		)?.h;
+
+	it("shows a button for each member who hasn't confirmed, and only them", async () => {
+		const { path, memberIds } = await seedApp({
+			members: [
+				["a@x.test", true],
+				["b@x.test", false],
+				["c@x.test", false],
+			],
+		});
+		const { text } = await get(path);
+		expect(text.match(/\/resend"/g)).toHaveLength(2);
+		expect(text).toContain(`action="${path}/members/${memberIds[1]}/resend"`);
+		expect(text).toContain('>Send a new link<span class="sr"> to b@x.test</span></button>');
+		expect(text).not.toContain(memberIds[0]);
+	});
+
+	it("sends a new link, replaces the old one and says so", async () => {
+		const { path, memberIds } = await seedApp({ members: [["b@x.test", false]] });
+		await env.DB.prepare("UPDATE team_members SET verify_token_hash = 'old' WHERE id = ?")
+			.bind(memberIds[0])
+			.run();
+		const { res } = await post(`${path}/members/${memberIds[0]}/resend`);
+		expect(res.status).toBe(303);
+		expect(res.headers.get("Location")).toBe(`${path}?email=sent`);
+		const [sent] = await emails.sent();
+		expect(sent.to).toBe("b@x.test");
+		expect(sent.text).toMatch(/Confirm: https:\/\/flarebell\.test\/verify\//);
+		expect(await hashOf(memberIds[0])).not.toBe("old");
+		const [audit] = await rows<AuditLogRow>("SELECT * FROM audit_log");
+		expect(audit.action).toBe("member.update");
+
+		const { text } = await get(`${path}?email=sent`);
+		expect(text).toContain("Confirmation email sent");
+		expect(text).toContain("check Junk");
+		expect(text).not.toContain("Confirmation email not sent");
+	});
+
+	it.each([
+		["E_RECIPIENT_PLAN_RESTRICTED", "restricted", "only delivers to addresses verified"],
+		["E_OTHER", "failed", "Check your email settings"],
+	])("says why when the email fails (%s)", async (code, query, reason) => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const { path, memberIds } = await seedApp({ members: [["b@x.test", false]] });
+		const failing = {
+			...env,
+			EMAIL: { send: () => Promise.reject(Object.assign(new Error("secret"), { code })) },
+		} as unknown as Env;
+		const { res } = await post(`${path}/members/${memberIds[0]}/resend`, { env: failing });
+		expect(res.headers.get("Location")).toBe(`${path}?email=${query}`);
+		const { text } = await get(`${path}?email=${query}`);
+		expect(text).toContain("Confirmation email not sent");
+		expect(text).toContain(reason);
+		expect(text).toContain("press Send a new link");
+		expect(text).not.toContain("admin API");
+		expect(text).not.toContain("secret");
+	});
+
+	it("sends nothing for a member who has already confirmed", async () => {
+		const { path, memberIds } = await seedApp({ members: [["a@x.test", true]] });
+		const before = await hashOf(memberIds[0]);
+		const { res } = await post(`${path}/members/${memberIds[0]}/resend`);
+		expect(res.status).toBe(303);
+		expect(res.headers.get("Location")).toBe(path);
+		expect(await emails.sent()).toEqual([]);
+		expect(await hashOf(memberIds[0])).toBe(before);
+	});
+
+	it("gives a 404 for a member of another team", async () => {
+		const mine = await seedApp({ members: [["a@x.test", true]] });
+		const theirs = await seedApp({ members: [["b@x.test", false]] });
+		const { res } = await post(`${mine.path}/members/${theirs.memberIds[0]}/resend`);
+		expect(res.status).toBe(404);
+		expect(await emails.sent()).toEqual([]);
+		expect(await hashOf(theirs.memberIds[0])).toBeNull();
+	});
+
+	it("gives a 404 for another org's app and member", async () => {
+		const other = await seedApp({ org: "other", members: [["b@x.test", false]] });
+		const mine = await seedApp();
+		expect((await post(`${other.path}/members/${other.memberIds[0]}/resend`)).res.status).toBe(404);
+		expect((await post(`${mine.path}/members/${other.memberIds[0]}/resend`)).res.status).toBe(404);
+		expect((await post(`${mine.path}/members/nope/resend`)).res.status).toBe(404);
+		expect(await emails.sent()).toEqual([]);
+		expect(await hashOf(other.memberIds[0])).toBeNull();
+	});
+
+	it("refuses posts that are signed out, cross-site or have no origin", async () => {
+		const { path, memberIds } = await seedApp({ members: [["b@x.test", false]] });
+		const url = `${path}/members/${memberIds[0]}/resend`;
+		expect((await post(url, { signedIn: false })).res.status).toBe(401);
+		expect((await post(url, { origin: "https://evil.example" })).res.status).toBe(403);
+		expect((await post(url, { origin: null })).res.status).toBe(403);
+		expect(await emails.sent()).toEqual([]);
+		expect(await hashOf(memberIds[0])).toBeNull();
+	});
+});

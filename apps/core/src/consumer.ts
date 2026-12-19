@@ -1,8 +1,10 @@
 import { type ErrorEvent, fingerprint, routeTemplate } from "@flarebell/shared";
+import { DEFAULT_ORG_ID } from "./db/schema";
 import type { Env } from "./env";
 import { incidentName } from "./incident-types";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
+import { markHeard, noteUnregistered } from "./services/activity";
 
 const SAMPLE_RATE = 0.01;
 
@@ -28,16 +30,27 @@ export async function consumeErrorEvents(batch: MessageBatch<ErrorEvent>, env: E
 export async function recordEvents(env: Env, events: ErrorEvent[]): Promise<boolean[]> {
 	const recorded = events.map(() => false);
 	const groups = await groupEvents(events);
+	const heard = new Map<string, string>();
+	const dropped = new Map<string, number>();
 	await Promise.all(
 		groups.map(async (group) => {
 			try {
-				await recordGroup(env, group);
+				const config = await recordGroup(env, group);
 				for (const i of group.indexes) recorded[i] = true;
+				if (config) heard.set(config.id, config.orgId);
+				else {
+					const errors = group.events.reduce((sum, { count }) => sum + count, 0);
+					dropped.set(group.service, (dropped.get(group.service) ?? 0) + errors);
+				}
 			} catch (err) {
 				await reportSelf(env, "consumer", err);
 			}
 		})
 	);
+	await Promise.all([
+		...[...heard].map(([serviceId, orgId]) => markHeard(env, orgId, serviceId)),
+		noteUnregistered(env, DEFAULT_ORG_ID, dropped),
+	]);
 	return recorded;
 }
 
@@ -61,11 +74,11 @@ async function groupEvents(events: ErrorEvent[]): Promise<Group[]> {
 	return [...groups.values()];
 }
 
-async function recordGroup(env: Env, group: Group): Promise<void> {
+async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null> {
 	const config = await getServiceConfig(env, group.service);
 	if (!config) {
 		console.warn("dropped events for an unregistered service", { service: group.service });
-		return;
+		return null;
 	}
 	const [first] = group.events;
 	const route = routeTemplate(first);
@@ -96,6 +109,7 @@ async function recordGroup(env: Env, group: Group): Promise<void> {
 	} catch (err) {
 		console.error("saving a sample failed", { service: group.service, err: String(err) });
 	}
+	return config;
 }
 
 async function saveSamples(
