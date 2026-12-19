@@ -240,6 +240,111 @@ describe("when a dependency fails", () => {
 	});
 });
 
+describe("acknowledging", () => {
+	it("sends no reminder after an ack, and still sends the automatic resolve", async () => {
+		const { stub, record } = setup();
+		await record(5);
+		expect(await stub.ack()).toBe(true);
+		advance(40);
+		await record(50);
+		await runDurableObjectAlarm(stub);
+		expect(await transitions()).toEqual(["open"]);
+		advance(60);
+		await runDurableObjectAlarm(stub);
+		expect(await transitions()).toEqual(["open", "resolved"]);
+	});
+});
+
+describe("resolving by hand", () => {
+	const totalOf = (stub: ReturnType<typeof setup>["stub"]) =>
+		runInDurableObject(
+			stub,
+			(_, state) => state.storage.kv.get<{ total: number }>("incident")?.total
+		);
+
+	it("resolves an open alert without sending anything and syncs D1", async () => {
+		const { stub, record, row, alarmAt } = setup();
+		await record(5);
+		expect(await stub.resolve()).toBe(true);
+		expect(await transitions()).toEqual(["open"]);
+		expect(await row()).toMatchObject({ state: "resolved" });
+		expect(await alarmAt()).toBeNull();
+		expect(await runDurableObjectAlarm(stub)).toBe(false);
+		expect(await stub.resolve()).toBe(false);
+	});
+
+	it("resolves a regressed alert", async () => {
+		const { stub, record, row } = setup();
+		await record(500);
+		advance(60);
+		await runDurableObjectAlarm(stub);
+		await record(6);
+		expect(await transitions()).toEqual(["open", "resolved", "regressed"]);
+		expect(await stub.resolve()).toBe(true);
+		expect(await transitions()).toEqual(["open", "resolved", "regressed"]);
+		expect(await row()).toMatchObject({ state: "resolved" });
+	});
+
+	it("resolves an acked alert", async () => {
+		const { stub, record, row } = setup();
+		await record(5);
+		await stub.ack();
+		expect(await stub.resolve()).toBe(true);
+		expect(await transitions()).toEqual(["open"]);
+		expect(await row()).toMatchObject({ state: "resolved" });
+	});
+
+	it("does nothing for an alert that is not active", async () => {
+		const unseen = setup();
+		expect(await unseen.stub.resolve()).toBe(false);
+
+		const observing = setup();
+		await observing.record(1);
+		expect(await observing.stub.resolve()).toBe(false);
+		expect(await observing.row()).toMatchObject({ state: "observing" });
+
+		const expired = setup();
+		await expired.record(1);
+		advance(30);
+		await runDurableObjectAlarm(expired.stub);
+		expect(await expired.stub.resolve()).toBe(false);
+		expect(await expired.row()).toMatchObject({ state: "expired" });
+
+		const resolved = setup();
+		await resolved.record(5);
+		await resolved.stub.resolve();
+		expect(await resolved.stub.resolve()).toBe(false);
+		expect(await transitions()).toEqual(["open"]);
+	});
+
+	it("counts a late error towards the total but does not reopen the alert", async () => {
+		const { stub, record, row } = setup({ rule: { count: 1 } });
+		await record(1);
+		await stub.resolve();
+		expect(await record(1, { timestamp: seconds() - 5 })).toMatchObject({ state: "resolved" });
+		expect(await transitions()).toEqual(["open"]);
+		expect(await totalOf(stub)).toBe(2);
+		expect(await row()).toMatchObject({ state: "resolved" });
+	});
+
+	it("reopens as regressed on a new error, with one message", async () => {
+		const { stub, record } = setup({ rule: { count: 1 } });
+		await record(1);
+		await stub.resolve();
+		vi.setSystemTime(Date.now() + 1000);
+		expect(await record(1)).toMatchObject({ state: "regressed" });
+		expect(await transitions()).toEqual(["open", "regressed"]);
+	});
+
+	it("counts an error from the same second as the resolve", async () => {
+		const { stub, record } = setup({ rule: { count: 1 } });
+		await record(1);
+		await stub.resolve();
+		expect(await record(1)).toMatchObject({ state: "regressed" });
+		expect(await transitions()).toEqual(["open", "regressed"]);
+	});
+});
+
 describe("samples", () => {
 	it("asks for a sample until one is attached, and keeps the first", async () => {
 		const { stub, record, row } = setup();

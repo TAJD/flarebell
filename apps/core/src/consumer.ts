@@ -1,5 +1,6 @@
 import { type ErrorEvent, fingerprint, routeTemplate } from "@flarebell/shared";
 import type { Env } from "./env";
+import { incidentName } from "./incident-types";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 
@@ -69,7 +70,7 @@ async function recordGroup(env: Env, group: Group): Promise<void> {
 	const [first] = group.events;
 	const route = routeTemplate(first);
 	const incident = env.INCIDENT.getByName(
-		[config.orgId, config.id, group.environment, group.fingerprint].join(":")
+		incidentName(config.orgId, config.id, group.environment, group.fingerprint)
 	);
 	const result = await incident.record({
 		incident: {

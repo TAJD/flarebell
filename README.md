@@ -165,7 +165,8 @@ curl https://flarebell.example.com/health
 
 You should get `{"ok":true}`. Opening `https://flarebell.example.com/admin/teams` in a
 browser should send you to the Access login. After you sign in, open
-`https://flarebell.example.com/admin/alerts` to see every alert.
+`https://flarebell.example.com/admin/alerts` to see every alert. There you can acknowledge an
+alert to stop its reminder emails, or mark it as resolved.
 
 ### 7. Expire stored samples after 30 days
 

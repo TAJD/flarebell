@@ -4,14 +4,17 @@ import { html, raw } from "hono/html";
 import { DEFAULT_ORG_ID, type IncidentState } from "../db/schema";
 import { NotFoundError } from "../services/errors";
 import {
+	type AlertActivity,
 	type AlertEmail,
 	type AlertRow,
+	acknowledgeAlert,
 	getAlert,
 	listAlerts,
 	listServiceOptions,
+	resolveAlert,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
-import { type Content, pageHeaders, shell } from "./layout";
+import { type Content, formGuards, pageHeaders, shell } from "./layout";
 
 type Detail = Awaited<ReturnType<typeof getAlert>>;
 type Listing = Awaited<ReturnType<typeof listAlerts>>;
@@ -26,12 +29,17 @@ interface Filters {
 	service: string | null;
 }
 
+type Notice = "acked" | "resolved" | "unchanged";
+
+const NOTICES: readonly string[] = ["acked", "resolved", "unchanged"];
+
 interface Page {
 	filters: Filters;
 	services: Service[];
 	list: Listing;
 	detail: Detail | null;
 	view: "list" | "detail";
+	notice?: Notice;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -71,6 +79,10 @@ const css = raw(`
 .detail h2 { font-size: 28px; }
 .emails li { padding: 8px 0; border-top: 1px solid currentColor; }
 .emails span { display: block; }
+.act { margin: 0 0 16px; }
+.act .ctl { border-color: var(--ink); color: var(--ink); }
+.act p { margin: 8px 0 0; }
+.activity li { padding: 8px 0; border-top: 1px solid currentColor; }
 [data-view="list"] .detail, [data-view="detail"] .list { display: none; }
 [data-view="list"] .row[aria-current="true"] { box-shadow: none; }
 @media (min-width: 900px) {
@@ -96,17 +108,20 @@ const time = (sec: number) =>
 const plural = (n: number, noun: string) =>
 	`${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
 
-function query({ state, service }: Filters): string {
+function query({ state, service }: Filters, notice?: Notice): string {
 	const params = new URLSearchParams();
 	if (state !== "all") params.set("state", state);
 	if (service) params.set("service", service);
+	if (notice) params.set("notice", notice);
 	const text = params.toString();
 	return text ? `?${text}` : "";
 }
 
 const listHref = (filters: Filters) => `/admin/alerts${query(filters)}`;
-const alertHref = (id: string, filters: Filters) =>
-	`/admin/alerts/${encodeURIComponent(id)}${query(filters)}`;
+const alertHref = (id: string, filters: Filters, notice?: Notice) =>
+	`/admin/alerts/${encodeURIComponent(id)}${query(filters, notice)}`;
+const actionHref = (id: string, action: "ack" | "resolve", filters: Filters) =>
+	`/admin/alerts/${encodeURIComponent(id)}/${action}${query(filters)}`;
 
 const frame = (title: string, headerExtra: Content | "", view: string, content: Content) =>
 	shell({
@@ -215,7 +230,70 @@ function sampleBlock(sample: Detail["sample"]): Content {
 	return html`<p><strong>${name}: ${message}</strong></p>${stack ? html`<pre>${stack}</pre>` : ""}`;
 }
 
-function details(detail: Detail, filters: Filters): Content {
+const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
+	"incident.ack": "Acknowledged",
+	"incident.resolve": "Marked as resolved",
+};
+
+function noticeText(detail: Detail, notice: Notice | undefined): string | undefined {
+	if (notice === "acked" && detail.state === "acked") {
+		return "Acknowledged. Reminder emails have stopped.";
+	}
+	if (notice === "resolved" && detail.state === "resolved") return "Marked as resolved.";
+	if (notice === "unchanged" && (detail.state === "acked" || detail.state === "resolved")) {
+		return `Nothing changed. This alert was already ${STATE_WORDS[detail.state].toLowerCase()}.`;
+	}
+}
+
+function actionForm(
+	detail: Detail,
+	filters: Filters,
+	action: "ack" | "resolve",
+	label: string,
+	hint: string
+): Content {
+	return html`<form class="act" method="post" action="${actionHref(detail.id, action, filters)}">
+<button class="ctl" type="submit" aria-describedby="${action}-hint">${label}</button>
+<p id="${action}-hint">${hint}</p>
+</form>`;
+}
+
+function actions(detail: Detail, filters: Filters): Content | "" {
+	const firing = detail.state === "open" || detail.state === "regressed";
+	if (!firing && detail.state !== "acked") return "";
+	return html`<h3>Actions</h3>
+${
+	firing
+		? actionForm(
+				detail,
+				filters,
+				"ack",
+				"Acknowledge",
+				"Stops the reminder emails. The alert still resolves by itself when the error stops, and sends the usual email."
+			)
+		: ""
+}
+${actionForm(
+	detail,
+	filters,
+	"resolve",
+	"Mark as resolved",
+	"Ends the alert now without sending an email. If the error comes back, a new alert is sent."
+)}`;
+}
+
+function activity(detail: Detail): Content | "" {
+	if (detail.activity.length === 0) return "";
+	return html`<h3>Activity</h3>
+<ul class="activity">
+${detail.activity.map(
+	(entry) => html`<li>${ACTIVITY_WORDS[entry.action]} by ${entry.actor}, ${time(entry.at)}</li>`
+)}
+</ul>`;
+}
+
+function details(detail: Detail, filters: Filters, notice: Notice | undefined): Content {
+	const noticeLine = noticeText(detail, notice);
 	const service =
 		detail.environment === "production"
 			? detail.service
@@ -232,6 +310,7 @@ ${detail.emails.map(
 </ol>`
 		: html`<p>No emails have been sent about this alert.</p>`;
 	return html`<section class="detail" aria-labelledby="detail-title">
+${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>` : ""}
 <a class="back" href="${listHref(filters)}">All alerts</a>
 <h2 id="detail-title">${detail.title}</h2>
 <dl>
@@ -242,15 +321,17 @@ ${detail.emails.map(
 <dt>Last seen</dt><dd>${time(detail.last_seen_at)}</dd>
 ${detail.first_seen_version ? html`<dt>First seen on version</dt><dd>${detail.first_seen_version}</dd>` : ""}
 </dl>
+${actions(detail, filters)}
 <h3>Error</h3>
 ${sampleBlock(detail.sample)}
 <h3>Emails sent</h3>
 ${emails}
+${activity(detail)}
 </section>`;
 }
 
 export function renderAlerts(page: Page): Content {
-	const { filters, list, detail, view } = page;
+	const { filters, list, detail, view, notice } = page;
 	const chosen = detail?.id;
 	const showOpen = filters.state !== "resolved";
 	const showOver = filters.state !== "open";
@@ -272,7 +353,7 @@ export function renderAlerts(page: Page): Content {
 <div class="list">
 ${empty ? emptyList(page) : groups}
 </div>
-${detail ? details(detail, filters) : ""}
+${detail ? details(detail, filters, notice) : ""}
 </div>`
 	);
 }
@@ -290,14 +371,26 @@ export const alertPages = new Hono<AdminEnv>();
 
 alertPages.use(...pageHeaders);
 
-async function show(c: Context<AdminEnv>, id: string | undefined) {
-	const ctx = { env: c.env, orgId: DEFAULT_ORG_ID, actor: c.get("actor") };
-	const services = await listServiceOptions(ctx);
+const ctxOf = (c: Context<AdminEnv>) => ({
+	env: c.env,
+	orgId: DEFAULT_ORG_ID,
+	actor: c.get("actor"),
+});
+
+function readFilters(c: Context<AdminEnv>, services: Service[]): Filters {
 	const { state, service } = c.req.query();
-	const filters: Filters = {
+	return {
 		state: state === "open" || state === "resolved" ? state : "all",
 		service: services.find((s) => s.id === service)?.id ?? null,
 	};
+}
+
+async function show(c: Context<AdminEnv>, id: string | undefined) {
+	const ctx = ctxOf(c);
+	const services = await listServiceOptions(ctx);
+	const filters = readFilters(c, services);
+	const code = c.req.query("notice") ?? "";
+	const notice = NOTICES.includes(code) ? (code as Notice) : undefined;
 	const list = await listAlerts(ctx, filters.service);
 	const first = filters.state === "resolved" ? list.over[0] : (list.open[0] ?? list.over[0]);
 	const target = id ?? (filters.state === "open" ? list.open[0]?.id : first?.id);
@@ -310,8 +403,29 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 			return c.html(renderNotFound(filters), 404);
 		}
 	}
-	return c.html(renderAlerts({ filters, services, list, detail, view: id ? "detail" : "list" }));
+	return c.html(
+		renderAlerts({ filters, services, list, detail, view: id ? "detail" : "list", notice })
+	);
 }
+
+for (const guard of formGuards) alertPages.post("*", guard);
 
 alertPages.get("/", (c) => show(c, undefined));
 alertPages.get("/:id", (c) => show(c, c.req.param("id")));
+
+async function press(c: Context<AdminEnv>, action: "ack" | "resolve") {
+	const ctx = ctxOf(c);
+	const id = c.req.param("id") ?? "";
+	const filters = readFilters(c, await listServiceOptions(ctx));
+	try {
+		const changed = await (action === "ack" ? acknowledgeAlert : resolveAlert)(ctx, id);
+		const done = action === "ack" ? "acked" : "resolved";
+		return c.redirect(alertHref(id, filters, changed ? done : "unchanged"), 303);
+	} catch (err) {
+		if (!(err instanceof NotFoundError)) throw err;
+		return c.html(renderNotFound(filters), 404);
+	}
+}
+
+alertPages.post("/:id/ack", (c) => press(c, "ack"));
+alertPages.post("/:id/resolve", (c) => press(c, "resolve"));

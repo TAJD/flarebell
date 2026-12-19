@@ -1,5 +1,8 @@
 import type { MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { csrf } from "hono/csrf";
 import { html, raw } from "hono/html";
+import type { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 
 export type Content = ReturnType<typeof html>;
@@ -22,6 +25,26 @@ export const pageHeaders: MiddlewareHandler[] = [
 		await next();
 		c.header("Cache-Control", "no-store");
 	},
+];
+
+const sameOrigin = csrf({ secFetchSite: () => false });
+
+export const formGuards: MiddlewareHandler[] = [
+	async (c, next) => {
+		try {
+			return await sameOrigin(c, next);
+		} catch (err) {
+			return (err as HTTPException).getResponse();
+		}
+	},
+	async (c, next) => {
+		const type = c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase();
+		if (type !== "application/x-www-form-urlencoded") {
+			return c.text("Send the form as application/x-www-form-urlencoded", 415);
+		}
+		await next();
+	},
+	bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.text("The form is too large", 413) }),
 ];
 
 const css = raw(`

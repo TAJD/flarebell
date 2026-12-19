@@ -40,6 +40,7 @@ interface Stored {
 	dirty: boolean;
 	retries: number;
 	retryAt?: number;
+	resolvedAt?: number;
 }
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -68,7 +69,7 @@ export class Incident extends DurableObject<Env> {
 		let added = 0;
 		for (const event of input.events) {
 			const second = Math.min(event.timestamp, at);
-			if (!isActive(s.state)) {
+			if (!isActive(s.state) && !(s.resolvedAt !== undefined && second < s.resolvedAt)) {
 				this.ctx.storage.sql.exec(
 					"INSERT INTO buckets VALUES (?, ?) ON CONFLICT (second) DO UPDATE SET count = count + excluded.count",
 					second,
@@ -108,6 +109,17 @@ export class Incident extends DurableObject<Env> {
 		const s = this.load();
 		if (!s || !isFiring(s.state)) return false;
 		this.setState(s, "acked");
+		this.save(s);
+		await this.flush();
+		return true;
+	}
+
+	async resolve(): Promise<boolean> {
+		const s = this.load();
+		if (!s || !isActive(s.state)) return false;
+		this.setState(s, "resolved");
+		s.resolvedAt = now();
+		this.ctx.storage.sql.exec("DELETE FROM buckets");
 		this.save(s);
 		await this.flush();
 		return true;
