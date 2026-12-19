@@ -10,10 +10,13 @@ const SECRET_HEADERS = new Set([
 	"x-api-key",
 ]);
 
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const MAYBE_EMAIL = /[\w.+-]+(@[\w-]+(?:\.[\w-]+)+)?/g;
 const URL_QUERY = /(\bhttps?:\/\/[^\s?#"'`]+)\?[^\s"'`)]*/gi;
 
-const scrubText = (text: string) => text.replace(URL_QUERY, "$1").replace(EMAIL, "[email]");
+const scrubText = (text: string) =>
+	text
+		.replace(URL_QUERY, "$1")
+		.replace(MAYBE_EMAIL, (run, domain?: string) => (domain ? "[email]" : run));
 const dropQuery = (path: string) => path.split(/[?#]/, 1)[0];
 
 export function scrub(event: ErrorEvent): ErrorEvent {
