@@ -1,7 +1,8 @@
 import type { ErrorEvent } from "@flarebell/shared";
 import { z } from "zod";
 import type { IncidentRow, IncidentState } from "../db/schema";
-import type { ServiceCtx } from "./context";
+import { incidentName } from "../incident-types";
+import { audit, type ServiceCtx } from "./context";
 import { NotFoundError } from "./errors";
 
 export const IncidentId = z.strictObject({ incidentId: z.string() });
@@ -31,6 +32,7 @@ export async function getIncident(
 
 const ALERT_LIMIT = 50;
 const EMAIL_LIMIT = 100;
+const ACTIVITY_LIMIT = 50;
 const OPEN_STATES = "('open', 'acked', 'regressed')";
 
 export interface AlertRow {
@@ -51,6 +53,12 @@ export interface AlertEmail {
 	status: "sent" | "failed" | "capped";
 	error: string | null;
 	sent_at: number;
+}
+
+export interface AlertActivity {
+	actor: string;
+	action: "incident.ack" | "incident.resolve";
+	at: number;
 }
 
 export async function listServiceOptions({ env, orgId }: ServiceCtx) {
@@ -97,7 +105,7 @@ export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string |
 }
 
 export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
-	const [found, emails] = await env.DB.batch([
+	const [found, emails, activity] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
 				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key
@@ -109,6 +117,11 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 			`SELECT transition, recipient, status, error, sent_at FROM notifications
 			WHERE org_id = ?1 AND incident_id = ?2
 			ORDER BY sent_at DESC LIMIT ${EMAIL_LIMIT}`
+		).bind(orgId, id),
+		env.DB.prepare(
+			`SELECT actor, action, at FROM audit_log
+			WHERE org_id = ?1 AND target = ?2 AND action IN ('incident.ack', 'incident.resolve')
+			ORDER BY at DESC, rowid DESC LIMIT ${ACTIVITY_LIMIT}`
 		).bind(orgId, id),
 	]);
 	const row = found.results[0] as
@@ -123,5 +136,26 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		...row,
 		sample: object ? await object.json<ErrorEvent>() : null,
 		emails: emails.results as unknown as AlertEmail[],
+		activity: activity.results as unknown as AlertActivity[],
 	};
 }
+
+async function changeAlert(ctx: ServiceCtx, id: string, action: "ack" | "resolve") {
+	const { env, orgId } = ctx;
+	const row = await env.DB.prepare(
+		`SELECT service_id, environment, fingerprint FROM incidents
+		WHERE org_id = ? AND id = ? AND state IN ('open', 'acked', 'regressed', 'resolved')`
+	)
+		.bind(orgId, id)
+		.first<{ service_id: string; environment: string; fingerprint: string }>();
+	if (!row) throw new NotFoundError("Alert not found");
+	const stub = env.INCIDENT.getByName(
+		incidentName(orgId, row.service_id, row.environment, row.fingerprint)
+	);
+	const changed = await stub[action]();
+	if (changed) await audit(ctx, `incident.${action}`, id).run();
+	return changed;
+}
+
+export const acknowledgeAlert = (ctx: ServiceCtx, id: string) => changeAlert(ctx, id, "ack");
+export const resolveAlert = (ctx: ServiceCtx, id: string) => changeAlert(ctx, id, "resolve");

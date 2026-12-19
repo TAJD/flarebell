@@ -1,6 +1,13 @@
 import type { ErrorInfo } from "@flarebell/shared";
 import type { IncidentState } from "./db/schema";
 
+export const incidentName = (
+	orgId: string,
+	serviceId: string,
+	environment: string,
+	fingerprint: string
+) => [orgId, serviceId, environment, fingerprint].join(":");
+
 export interface RuleConfig {
 	count: number;
 	windowMin: number;

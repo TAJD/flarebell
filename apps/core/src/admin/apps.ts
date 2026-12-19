@@ -1,15 +1,12 @@
 import { type Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
-import { csrf } from "hono/csrf";
 import { html, raw } from "hono/html";
-import type { HTTPException } from "hono/http-exception";
 import { DEFAULT_ORG_ID } from "../db/schema";
 import { type App, type AppRow, getApp, listApps, listTeamOptions } from "../services/apps";
 import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
 import { AddKey, addKey } from "../services/integrations";
 import type { AdminEnv } from "./access";
-import { type Content, pageHeaders, shell } from "./layout";
+import { type Content, formGuards, pageHeaders, shell } from "./layout";
 
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
 const README_URL = "https://github.com/TAJD/flarebell";
@@ -357,26 +354,7 @@ const ctxOf = (c: Context<AdminEnv>) => ({
 	actor: c.get("actor"),
 });
 
-const sameOrigin = csrf({ secFetchSite: () => false });
-
-appPages.post(
-	"*",
-	async (c, next) => {
-		try {
-			return await sameOrigin(c, next);
-		} catch (err) {
-			return (err as HTTPException).getResponse();
-		}
-	},
-	async (c, next) => {
-		const type = c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase();
-		if (type !== "application/x-www-form-urlencoded") {
-			return c.text("Send the form as application/x-www-form-urlencoded", 415);
-		}
-		await next();
-	},
-	bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.text("The form is too large", 413) })
-);
+for (const guard of formGuards) appPages.post("*", guard);
 
 const formText = (body: Record<string, unknown>, name: string, fallback = "") =>
 	typeof body[name] === "string" ? (body[name] as string) : fallback;

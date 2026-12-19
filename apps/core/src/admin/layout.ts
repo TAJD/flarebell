@@ -1,5 +1,8 @@
 import type { MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { csrf } from "hono/csrf";
 import { html, raw } from "hono/html";
+import type { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 
 export type Content = ReturnType<typeof html>;
@@ -22,6 +25,26 @@ export const pageHeaders: MiddlewareHandler[] = [
 		await next();
 		c.header("Cache-Control", "no-store");
 	},
+];
+
+const sameOrigin = csrf({ secFetchSite: () => false });
+
+export const formGuards: MiddlewareHandler[] = [
+	async (c, next) => {
+		try {
+			return await sameOrigin(c, next);
+		} catch (err) {
+			return (err as HTTPException).getResponse();
+		}
+	},
+	async (c, next) => {
+		const type = c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase();
+		if (type !== "application/x-www-form-urlencoded") {
+			return c.text("Send the form as application/x-www-form-urlencoded", 415);
+		}
+		await next();
+	},
+	bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.text("The form is too large", 413) }),
 ];
 
 const css = raw(`
@@ -78,6 +101,8 @@ legend { padding: 0; font-weight: 700; }
 .steps > li { margin-bottom: 24px; }
 .link { display: inline-flex; align-items: center; min-height: 44px; }
 .notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; }
+.notice > :first-child { margin-top: 0; }
+.notice > :last-child { margin-bottom: 0; }
 @media (min-width: 900px) {
 	.wrap { padding: 0 32px; }
 	header .wrap { padding-top: 24px; padding-bottom: 32px; }
