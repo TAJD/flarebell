@@ -314,7 +314,7 @@ function nobody(app: App): Content | "" {
 	return html`<div class="notice"><p><strong>Nobody gets alerts</strong> for this app.</p>
 <p>${
 		app.members.length
-			? "No one on the team has confirmed their address. Under Members below, press Send a new link and ask them to confirm."
+			? "No one on the team has confirmed their address yet. Ask them to open the link in their confirmation email. If it has expired or never arrived, press Send a new link under Members below. The old link then stops working."
 			: "No one is on this app's team. Add someone with the admin API."
 	}</p></div>`;
 }

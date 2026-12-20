@@ -291,7 +291,7 @@ describe("an app that alerts nobody", () => {
 	});
 
 	it.each<[string, Seed["members"], string]>([
-		["is unconfirmed", [["w@x.test", false]], "Send a new link"],
+		["is unconfirmed", [["w@x.test", false]], "open the link in their confirmation email"],
 		["is on the team", [], "admin API"],
 	])("says what to do near the top of the page when nobody %s", async (_, members, advice) => {
 		const { path } = await seedApp({ members });
