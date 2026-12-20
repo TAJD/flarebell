@@ -226,18 +226,18 @@ describe("when a dependency fails", () => {
 		expect(await transitions()).toEqual(["open"]);
 	});
 
-	it("gives up retrying after 10 failures, then sends with the next event", async () => {
+	it("gives up retrying after 30 failures, then sends with the next event", async () => {
 		const { stub, record, alarmAt } = setup({ rule: { resolveAfterMin: 10_000 } });
 		await notifications.fail(true);
 		await record(5);
 		const delays: number[] = [];
-		for (let i = 0; i < 10; i++) {
+		for (let i = 0; i < 30; i++) {
 			const next = (await alarmAt()) as number;
 			delays.push(next / 1000 - seconds());
 			vi.setSystemTime(next);
 			await runDurableObjectAlarm(stub);
 		}
-		expect(delays).toEqual([30, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600]);
+		expect(delays).toEqual([30, 60, 120, 240, 480, 960, 1920, ...Array(23).fill(3600)]);
 		expect((await alarmAt()) as number).toBeGreaterThan(Date.now() + 24 * 3600 * 1000);
 
 		await notifications.fail(false);

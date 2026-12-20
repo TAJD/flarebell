@@ -10,6 +10,7 @@ import { serviceErrorResponse } from "./http/error-adapter";
 import type { QueuedNotification } from "./incident-types";
 import { ingest } from "./ingest/routes";
 import { consumeNotifications } from "./notifier";
+import { sendCatchUps } from "./notifier/catch-up";
 import { reportSelf } from "./notifier/self";
 import { ServiceError } from "./services/errors";
 
@@ -43,5 +44,8 @@ export default {
 			default:
 				throw new Error(`No consumer for queue ${batch.queue}`);
 		}
+	},
+	async scheduled(_controller, env) {
+		await sendCatchUps(env);
 	},
 } satisfies ExportedHandler<Env>;

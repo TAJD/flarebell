@@ -16,6 +16,7 @@ address in mail rules.
 | Back again | `Back again in <app>:` | The alert was resolved and the error is failing again. |
 | Resolved | `Resolved in <app>:` | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
 | Over your hourly limit | `N more alerts, over your hourly limit` | You reached `hourlyCap`. This one email links to each alert it replaces and says how it stands now. |
+| Catch-up | `N alerts you missed while we couldn't email you` | Alert emails that failed, in one email, once email works again. See [When email or the database fails](/flarebell/alerts/#when-email-or-the-database-fails). |
 | Confirm alerts | `Confirm your alerts for <team>` | Sent when someone is added to a team. They get no alerts until they select **Confirm my address**. The link works for 7 days. |
 | Already open | `N alerts are already open for <team>` | Sent once, when someone confirms their address while the team has open alerts. It links to each one and says how it stands. |
 | Test alert | `Test alert for <app>` | Sent by **Send a test email** on the app's page. Nothing is wrong with the app. |

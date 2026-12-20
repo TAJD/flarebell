@@ -1,7 +1,9 @@
 import { type ErrorEvent, fingerprint, routeTemplate } from "@flarebell/shared";
+import { LAST_ATTEMPT, retryDelaySec } from "./backoff";
 import { DEFAULT_ORG_ID } from "./db/schema";
 import type { Env } from "./env";
 import { incidentName } from "./incident-types";
+import { describeError } from "./notifier/email";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 import { markHeard, noteUnregistered } from "./services/activity";
@@ -19,15 +21,29 @@ interface Group {
 export async function consumeErrorEvents(batch: MessageBatch<ErrorEvent>, env: Env): Promise<void> {
 	const recorded = await recordEvents(
 		env,
-		batch.messages.map((m) => m.body)
+		batch.messages.map((m) => m.body),
+		// A long fault means many attempts, so the operator hears of the first and the last.
+		async (err, indexes) => {
+			const tell = indexes.some((i) => {
+				const { attempts } = batch.messages[i];
+				return attempts === 1 || attempts >= LAST_ATTEMPT;
+			});
+			if (tell) await reportSelf(env, "consumer", err);
+			else console.error("recording errors failed", { err: describeError(err) });
+		}
 	);
 	batch.messages.forEach((message, i) => {
 		if (recorded[i]) message.ack();
-		else message.retry();
+		else message.retry({ delaySeconds: retryDelaySec(message.attempts) });
 	});
 }
 
-export async function recordEvents(env: Env, events: ErrorEvent[]): Promise<boolean[]> {
+export async function recordEvents(
+	env: Env,
+	events: ErrorEvent[],
+	failed: (err: unknown, indexes: number[]) => Promise<void> = (err) =>
+		reportSelf(env, "consumer", err)
+): Promise<boolean[]> {
 	const recorded = events.map(() => false);
 	const groups = await groupEvents(events);
 	const heard = new Map<string, string>();
@@ -43,7 +59,7 @@ export async function recordEvents(env: Env, events: ErrorEvent[]): Promise<bool
 					dropped.set(group.service, (dropped.get(group.service) ?? 0) + errors);
 				}
 			} catch (err) {
-				await reportSelf(env, "consumer", err);
+				await failed(err, group.indexes);
 			}
 		})
 	);

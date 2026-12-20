@@ -59,6 +59,8 @@ export interface AlertEmail {
 	status: "sent" | "failed" | "capped";
 	error: string | null;
 	sent_at: number;
+	missed_since: number | null;
+	summary_id: string | null;
 }
 
 export interface AlertActivity {
@@ -82,7 +84,8 @@ export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string |
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
 				i.first_seen_at, i.last_seen_at, ${REACH},
 				(SELECT COUNT(*) FROM notifications n
-					WHERE n.org_id = i.org_id AND n.incident_id = i.id AND n.status = 'sent') AS emails
+					WHERE n.org_id = i.org_id AND n.incident_id = i.id
+						AND (n.status = 'sent' OR n.summary_id IS NOT NULL)) AS emails
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.state IN ${states} AND (?2 IS NULL OR i.service_id = ?2)
@@ -120,7 +123,8 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
 		).bind(orgId, id),
 		env.DB.prepare(
-			`SELECT transition, recipient, status, error, sent_at FROM notifications
+			`SELECT transition, recipient, status, error, sent_at, missed_since, summary_id
+			FROM notifications
 			WHERE org_id = ?1 AND incident_id = ?2
 			ORDER BY sent_at DESC LIMIT ${EMAIL_LIMIT}`
 		).bind(orgId, id),

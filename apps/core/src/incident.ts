@@ -17,7 +17,8 @@ const OBSERVING_EXPIRY_SEC = 30 * 60;
 const SYNC_INTERVAL_SEC = 5 * 60;
 const RETRY_BASE_SEC = 30;
 const RETRY_MAX_SEC = 60 * 60;
-const MAX_RETRIES = 10;
+// About a day, at up to an hour apart.
+const MAX_RETRIES = 30;
 const MAX_AGE_SEC = 7 * 24 * 60 * 60;
 // Gaps after the first reminder of an open alert, and after each reminder once acknowledged.
 const OPEN_GAPS_MIN = [60, 120, 300];
@@ -305,7 +306,9 @@ export class Incident extends DurableObject<Env> {
 				latest.retryAt = undefined;
 			});
 		} catch (err) {
-			await reportSelf(this.env, "incident", err);
+			const retries = this.load()?.retries ?? 0;
+			if (retries === 0 || retries >= MAX_RETRIES) await reportSelf(this.env, "incident", err);
+			else console.error("flushing an incident failed", { err: String(err) });
 			this.settle((latest) => {
 				latest.retries += 1;
 				if (latest.retries > MAX_RETRIES) {

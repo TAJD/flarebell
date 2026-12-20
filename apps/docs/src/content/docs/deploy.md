@@ -93,7 +93,9 @@ binding = "KV"
 id = "<KV namespace ID>"
 ```
 
-Leave the R2 bucket, queue and Durable Object sections as they are. The two `-dlq` queues
+Leave the R2 bucket, queue, `[triggers]` and Durable Object sections as they are. The
+schedule in `[triggers]` sends alert emails that failed earlier, and uses one of the 5
+scheduled triggers Workers Free allows an account. The two `-dlq` queues
 hold messages that failed every retry; Cloudflare would create them on deploy, but
 creating them now does no harm.
 
@@ -218,6 +220,18 @@ same order as [step 6](#6-settings-migrations-and-deploy):
 
 To go back to an earlier version, deploy its code or its download. Migrations are not
 undone when you go back.
+
+When you upgrade to v0.2.0, copy these from `wrangler.toml` into your
+`wrangler.production.toml`: the `[triggers]` block, `max_retries = 30` on both
+`[[queues.consumers]]`, and `max_batch_size = 1` on the `notifications` consumer, which keeps
+a burst of alerts within the Workers Free database limit. Without the schedule, missed alerts
+are never sent, and later emails about the same alert, including "resolved", are held back
+for up to 7 days.
+
+```toml
+[triggers]
+crons = ["*/5 * * * *"]
+```
 
 If your `wrangler.production.toml` was copied before the `[[ratelimits]]` block existed in
 `wrangler.toml`, add that block. It sets the
