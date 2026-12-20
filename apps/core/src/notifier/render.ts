@@ -22,6 +22,8 @@ const formatCount = (n: number, noun: string) =>
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+const LATE_SEC = 5 * 60;
+
 const INK = "#43271c";
 
 interface Header {
@@ -154,11 +156,16 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		resolved: "resolved: ",
 		regressed: "regressed: ",
 	}[transition];
+	const last = formatTime(incident.lastSeenAt);
+	const late =
+		message.at - incident.lastSeenAt > LATE_SEC
+			? `${errors} ${since === last ? `at ${since}` : `between ${since} and ${last}`}, received late.`
+			: undefined;
 	const summary = {
-		open: `${errors} since ${since}.`,
+		open: late ?? `${errors} since ${since}.`,
 		still_firing: `Still firing: ${errors} since ${since}.`,
-		resolved: `Resolved: ${errors} between ${since} and ${formatTime(incident.lastSeenAt)}, none since.`,
-		regressed: `This was resolved and is failing again: ${errors} since ${since}.`,
+		resolved: `Resolved: ${errors} between ${since} and ${last}, none since.`,
+		regressed: `This was resolved and is failing again: ${late ?? `${errors} since ${since}.`}`,
 	}[transition];
 	const version = incident.firstSeenVersion;
 	const versionName = version?.tag ? `${version.tag} (${version.id})` : version?.id;

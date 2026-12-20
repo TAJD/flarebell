@@ -6,6 +6,15 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
+## v0.2.0
+
+**What's new:**
+
+- An error that arrives late, such as from a slow clock or a saved-up backlog, now opens an
+  alert. An alert resolved before you upgrade may reopen once if older errors arrive late.
+
+**What you must do:** nothing.
+
 ## v0.1.1
 
 **What's new:** nothing changes in the Worker. This release only changes how releases are

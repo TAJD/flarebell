@@ -60,6 +60,12 @@ Do these steps in your own code.
    ignored. How much of the stack is kept, and which stacks are shown in emails, is on
    [Supported languages](/flarebell/languages/#stack-traces).
 
+   `timestamp` is when the error happened. Leave it out to use the time it arrives. A late
+   error still counts: an alert opens if enough errors happened within one rule period. A time
+   in the future, or more than 7 days old, is taken to be a wrong clock and replaced by the
+   time it arrived. Errors dated before an alert was resolved don't reopen it, so an app with a
+   slow clock can miss a "back again" email until its clock passes that time.
+
 ## Limits and answers
 
 What each answer to `POST /v1/events` means, and what to do. The TypeScript client does this

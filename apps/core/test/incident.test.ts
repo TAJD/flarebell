@@ -36,6 +36,7 @@ function setup(options: { rule?: Partial<RuleConfig>; muted?: boolean } = {}) {
 	});
 	return {
 		stub,
+		input,
 		record: (count: number, event: Partial<IncidentEvent> = {}) =>
 			stub.record(input([{ count, timestamp: seconds(), ...event }])),
 		row: () =>
@@ -342,6 +343,131 @@ describe("resolving by hand", () => {
 		await stub.resolve();
 		expect(await record(1)).toMatchObject({ state: "regressed" });
 		expect(await transitions()).toEqual(["open", "regressed"]);
+	});
+});
+
+describe("late errors", () => {
+	const ago = (minutes: number) => ({ timestamp: seconds() - minutes * 60 });
+	const HOUR = 60;
+	const DAY = 24 * HOUR;
+	const first = async () => (await notifications.sent())[0].incident;
+
+	it.each([6, 60])("opens on the first error, %i minutes late", async (minutes) => {
+		const { record } = setup({ rule: { count: 1 } });
+		const event = ago(minutes);
+		expect(await record(1, event)).toMatchObject({ state: "open" });
+		expect(await first()).toMatchObject({
+			count: 1,
+			since: event.timestamp,
+			firstSeenAt: event.timestamp,
+			lastSeenAt: event.timestamp,
+		});
+	});
+
+	it("opens when enough happened within one period, spread over several calls", async () => {
+		const { record } = setup();
+		const since = ago(62).timestamp;
+		await record(2, ago(60));
+		await record(2, ago(62));
+		expect(await record(1, ago(58))).toMatchObject({ state: "open" });
+		expect(await first()).toMatchObject({ count: 5, since });
+	});
+
+	it("opens when enough happened within one period, in one call", async () => {
+		const { stub, input } = setup();
+		const events = [62, 61, 60, 59, 58].map((minutes) => ({ count: 1, ...ago(minutes) }));
+		expect(await stub.record(input(events))).toMatchObject({ state: "open" });
+	});
+
+	it("stays quiet when no period holds enough", async () => {
+		const { record } = setup();
+		for (const minutes of [80, 70, 60, 50, 45]) await record(1, ago(minutes));
+		expect(await record(1, ago(40))).toMatchObject({ state: "observing" });
+		expect(await transitions()).toEqual([]);
+	});
+
+	it("counts later errors too once a period qualifies", async () => {
+		const { stub, input } = setup();
+		const events = [ago(60), ago(30), ago(10)].map((event, i) => ({
+			count: i === 0 ? 5 : 1,
+			...event,
+		}));
+		await stub.record(input(events));
+		expect(await first()).toMatchObject({
+			count: 7,
+			since: events[0].timestamp,
+			lastSeenAt: events[2].timestamp,
+		});
+	});
+
+	it("moves first seen back in D1 for an earlier error", async () => {
+		const { stub, record, row } = setup({ rule: { count: 1 } });
+		await record(1);
+		const event = ago(60);
+		await record(1, event);
+		advance(5);
+		await runDurableObjectAlarm(stub);
+		expect(await row()).toMatchObject({ first_seen_at: event.timestamp });
+	});
+
+	it("stays open for the resolve time after opening", async () => {
+		const { stub, record, alarmAt } = setup({ rule: { count: 1 } });
+		await record(1, ago(3 * HOUR));
+		expect(await alarmAt()).toBe((seconds() + 60 * 60) * 1000);
+		advance(59);
+		await runDurableObjectAlarm(stub);
+		expect(await transitions()).toEqual(["open"]);
+		advance(1);
+		await runDurableObjectAlarm(stub);
+		expect(await transitions()).toEqual(["open", "resolved"]);
+	});
+
+	it("does not reopen after an automatic resolve for an error from before it", async () => {
+		const { stub, record } = setup({ rule: { count: 1 } });
+		await record(1);
+		advance(60);
+		await runDurableObjectAlarm(stub);
+		expect(await record(1, ago(1))).toMatchObject({ state: "resolved" });
+		advance(1);
+		expect(await record(1)).toMatchObject({ state: "regressed" });
+	});
+
+	it("uses the arrival time for an error more than 7 days old", async () => {
+		const { record } = setup({ rule: { count: 1 } });
+		await record(1, ago(8 * DAY));
+		expect(await first()).toMatchObject({ since: seconds(), lastSeenAt: seconds() });
+	});
+
+	it("keeps the time of an error just under 7 days old", async () => {
+		const { record } = setup({ rule: { count: 1 } });
+		const event = ago(7 * DAY - 1);
+		await record(1, event);
+		expect(await first()).toMatchObject({ since: event.timestamp });
+	});
+
+	it("can alert again when the sender's clock is stuck far in the past", async () => {
+		const { stub, record } = setup({ rule: { count: 1 } });
+		await record(1);
+		await stub.resolve();
+		advance(1);
+		expect(await record(1, ago(365 * DAY))).toMatchObject({ state: "regressed" });
+	});
+
+	it("uses the arrival time for a time in the future", async () => {
+		const { record } = setup({ rule: { count: 1 } });
+		await record(1, ago(-HOUR));
+		expect(await first()).toMatchObject({ since: seconds(), lastSeenAt: seconds() });
+	});
+
+	it("drops counts after 7 days", async () => {
+		const { stub, record } = setup();
+		await record(4);
+		advance(8 * DAY);
+		await record(1);
+		const rows = await runInDurableObject(stub, (_, state) =>
+			state.storage.sql.exec("SELECT second FROM buckets").toArray()
+		);
+		expect(rows).toEqual([{ second: seconds() }]);
 	});
 });
 
