@@ -27,7 +27,7 @@ Each alert is an email with a yellow header, the problem as its heading, the err
 the counts, a **See the alert** button and the top of the stack. The plain-text version reads like this:
 
 ```text
-Subject: New in my-api: TypeError in GET /orders/:id
+Subject: my-api: TypeError in GET /orders/:id
 
 TypeError in GET /orders/:id
 New in my-api

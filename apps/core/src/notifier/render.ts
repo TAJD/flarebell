@@ -234,7 +234,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 	const shortened = headline.endsWith("…");
 
 	return toContent(
-		`${state} in ${service}: ${incident.title}`,
+		`${service}: ${incident.title}`,
 		{
 			heading: incident.title,
 			sub: `${state} in ${service}`,
@@ -250,7 +250,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 			},
 			...(error && (error.stack || shortened) ? [{ pre: formatError(error) }] : []),
 		],
-		headline || summary
+		`${state}: ${headline || summary}`
 	);
 }
 

@@ -24,6 +24,8 @@ same alert, including "resolved", are held back for up to 7 days.
 **What's new:**
 
 - Emails have new subjects and a new layout. Subjects no longer start with `[flarebell]`.
+- Emails about the same alert are now grouped into one conversation, if your mail app supports
+  it.
 - Alert emails that can't be sent now go out later as one catch-up email, and errors are
   retried for up to a day instead of being lost after a few minutes.
 - Reminder emails now get further apart, and carry on after an alert is acknowledged, less

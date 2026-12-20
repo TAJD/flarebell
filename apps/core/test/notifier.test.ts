@@ -124,6 +124,28 @@ describe("recipients", () => {
 		]);
 	});
 
+	it("links emails about one alert into one conversation, apart from other alerts", async () => {
+		const service = await setup("threads@x.test");
+		const other = await setup("threads@x.test");
+		await deliver([message(service)]);
+		vi.setSystemTime(Date.now() + 2 * 3600 * 1000);
+		await deliver([message(service, {}, { transition: "resolved" }), message(other)]);
+
+		const headers = (await sentTo("threads@x.test")).map((e) => e.headers);
+		const parents = headers.map((h) => h["In-Reply-To"]);
+		const id = `<incident-${service}@flarebell.test>`;
+		expect(parents).toEqual([id, id, `<incident-${other}@flarebell.test>`]);
+		expect(headers.map((h) => h.References)).toEqual(parents);
+
+		const indexes = headers.map((h) =>
+			Uint8Array.from(atob(h["Thread-Index"]), (c) => c.charCodeAt(0))
+		);
+		expect(indexes.map((i) => [i.length, i[0]])).toEqual(Array(3).fill([22, 1]));
+		const [open, resolved, another] = indexes.map((i) => i.slice(6).join());
+		expect(resolved).toBe(open);
+		expect(another).not.toBe(open);
+	});
+
 	it("uses the configured sender address", async () => {
 		const service = await setup("from@x.test");
 		await deliver([message(service)], { testEnv: { ...env, EMAIL_FROM: "ops@x.test" } });
@@ -309,7 +331,7 @@ describe("rendering", () => {
 
 	it("writes an alert with counts, version, the top of the stack and a link", () => {
 		const { subject, text } = render();
-		expect(subject).toBe("New in projektor-api: TypeError in GET /projects/:id");
+		expect(subject).toBe("projektor-api: TypeError in GET /projects/:id");
 		expect(text.split("\n")).toEqual([
 			"TypeError in GET /projects/:id",
 			"New in projektor-api",
@@ -618,9 +640,10 @@ describe("rendering", () => {
 		["still_firing", "Still failing", "1,240 errors since"],
 		["resolved", "Resolved", "1,240 errors between"],
 		["regressed", "Back again", "This was resolved and is failing again: 1,240 errors since"],
-	])("says so when an incident is %s", (transition, state, summary) => {
-		const { subject, text } = render({ count: 1240 }, transition);
-		expect(subject).toBe(`${state} in projektor-api: TypeError in GET /projects/:id`);
+	])("says so when an incident is %s, under the same subject", (transition, state, summary) => {
+		const { subject, text, html } = render({ count: 1240 }, transition);
+		expect(subject).toBe(render().subject);
+		expect(html).toMatch(new RegExp(`^<div style="display:none[^>]*>${state}: `));
 		expect(text).toContain(summary);
 	});
 
@@ -632,7 +655,7 @@ describe("rendering", () => {
 	});
 
 	it("names the environment when it isn't production", () => {
-		expect(render({ environment: "staging" }).subject).toContain("in projektor-api (staging): ");
+		expect(render({ environment: "staging" }).subject).toMatch(/^projektor-api \(staging\): /);
 	});
 
 	it.each<[Transition, string]>([
@@ -680,10 +703,10 @@ describe("rendering", () => {
 		expect(render({}, "resolved").html).not.toContain("<pre ");
 	});
 
-	it("previews the error message, then shows it above the button and the stack", () => {
+	it("previews what happened and the error, then shows it above the button and the stack", () => {
 		const { html } = render();
 		const message = "Cannot read properties of undefined";
-		expect(html).toMatch(new RegExp(`^<div style="display:none[^>]*>${message}</div>`));
+		expect(html).toMatch(new RegExp(`^<div style="display:none[^>]*>New: ${message}</div>`));
 		const at = (part: string) => html.indexOf(part, html.indexOf("<table"));
 		expect(at(message)).toBeLessThan(at("312 errors"));
 		expect(at("312 errors")).toBeLessThan(at("See the alert"));
@@ -740,7 +763,7 @@ describe("rendering", () => {
 			title: "Evil\r\nBcc: x@x.test",
 			error: { name: "Error", message: '<img src=x onerror="alert(1)">' },
 		});
-		expect(subject).toBe("New in projektor-api: Evil Bcc: x@x.test");
+		expect(subject).toBe("projektor-api: Evil Bcc: x@x.test");
 		expect(html).not.toContain("<img");
 		expect(html).toContain("&#60;img src=x onerror=&#34;alert(1)&#34;&#62;");
 	});

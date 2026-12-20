@@ -67,8 +67,8 @@ describe("from an app's error to an email", () => {
 		await emailsReach(2);
 
 		expect(await subjects()).toEqual([
-			"New in shop: TypeError in GET /orders/:id",
-			"Resolved in shop: TypeError in GET /orders/:id",
+			"shop: TypeError in GET /orders/:id",
+			"shop: TypeError in GET /orders/:id",
 		]);
 		const [alert, resolved] = await emails.sent();
 		expect(alert.to).toBe("shop@x.test");
@@ -101,8 +101,8 @@ describe("from an app's error to an email", () => {
 		await emailsReach(2);
 
 		expect(await subjects()).toEqual([
-			"New in burst: TypeError in GET /orders/:id",
-			"Resolved in burst: TypeError in GET /orders/:id",
+			"burst: TypeError in GET /orders/:id",
+			"burst: TypeError in GET /orders/:id",
 		]);
 		const [alert, resolved] = await emails.sent();
 		expect(alert.text).toContain("500 errors since");
@@ -228,8 +228,8 @@ describe("from an app outside Cloudflare to an email", () => {
 		await emailsReach(2);
 
 		expect(await subjects()).toEqual([
-			"New in jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
-			"Resolved in jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
+			"jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
+			"jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
 		]);
 		const [alert, resolved] = await emails.sent();
 		expect(alert.to).toBe("oncall@x.test");
