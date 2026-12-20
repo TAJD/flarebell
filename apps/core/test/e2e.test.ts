@@ -84,6 +84,12 @@ describe("from an app's error to an email", () => {
 			Array.from({ length: 500 }, (_, i) => request(`/orders/${i}`))
 		);
 		expect(responses.every((res) => res.status === 500)).toBe(true);
+		// The first error is reported at once and the rest after 10 seconds, which must arrive second.
+		// An interval of 0 stops the wait itself moving the fake clock towards that timer.
+		await vi.waitUntil(
+			() => env.DB.prepare("SELECT 1 FROM incidents WHERE service_id = 'burst'").first(),
+			{ interval: 0, timeout: 20_000 }
+		);
 		await vi.advanceTimersByTimeAsync(10_000);
 		await reportsSent();
 
