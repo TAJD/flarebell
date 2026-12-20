@@ -1,12 +1,21 @@
 # Flarebell
 
-Open-source error alerting that runs serverless on Cloudflare. Your app reports an error or
-a 5xx response; Flarebell groups it by fingerprint and emails the owning team once per
-incident, instead of once per error.
+Flarebell groups the errors your apps report and emails the right team once per incident,
+not once per error.
 
-It runs in your own Cloudflare account and is built to fit the Workers Free plan.
+It runs on your own Cloudflare account and fits the Workers Free plan.
 
-**Status:** it is deployed and in use, but early. Expect rough edges and changes.
+**Status:** in use, but early. Expect rough edges and changes.
+
+## Try it
+
+Follow the [deploy guide](https://tajd.github.io/flarebell/deploy/) to put it on your
+Cloudflare account.
+
+## Feedback
+
+- Questions and ideas: [Discussions](https://github.com/TAJD/flarebell/discussions).
+- Bugs: [open an issue](https://github.com/TAJD/flarebell/issues).
 
 ## Documentation
 
