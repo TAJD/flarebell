@@ -40,3 +40,20 @@ While errors keep arriving, Flarebell emails the team again, less and less often
   isn't acknowledged. No later gap is shorter than it.
 - [`hourlyCap`](/flarebell/alert-settings/) still applies, and environments that don't send email
   get no reminders.
+
+## When email or the database fails
+
+If an alert email can't be sent for about 15 minutes, Flarebell stops retrying it and sends
+one **catch-up email** once email works again. It lists every alert you missed, how each one
+stands now, and the time Flarebell couldn't email you. Until then the alert's page says
+**Waiting to be sent**, and you get no other email about that alert. A list longer than 50
+alerts shows the newest 50 and says how many more there are.
+
+- Flarebell tries the catch-up every 5 minutes for 7 days. For an address that can't receive
+  email, it tries once an hour and gives up after 24 hours.
+- Someone removed from the team in the meantime gets nothing.
+- If the database is down, errors are kept and retried for up to a day. After it returns, an
+  alert can take up to an hour to open.
+- On Workers Free, Cloudflare deletes a queued message after 24 hours. Each message being
+  retried uses about 30 queue operations over a day, so about 300 of them use most of the
+  daily limit of 10,000.

@@ -161,6 +161,24 @@ describe("acknowledging from the page", () => {
 	});
 });
 
+describe("emails that failed", () => {
+	it("says they're waiting, then that they went in a catch-up", async () => {
+		const id = await seed("open");
+		await env.DB.prepare(
+			`INSERT INTO notifications (id, org_id, incident_id, message_id, recipient, transition,
+				status, sent_at, missed_since, summary_id)
+			VALUES ('w', 'default', ?1, 'w', 'w@x.test', 'open', 'failed', ?2, ?2, NULL),
+				('c', 'default', ?1, 'c', 'c@x.test', 'open', 'failed', ?2, ?2, 'catchup:1')`
+		)
+			.bind(id, T0)
+			.run();
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("Waiting to be sent");
+		expect(text).toContain("Sent in a catch-up email");
+		expect((await get("/admin/alerts")).text).toContain("1 email sent");
+	});
+});
+
 describe("resolving from the page", () => {
 	it("resolves without an email, records who did it and takes the buttons away", async () => {
 		const id = await fire();

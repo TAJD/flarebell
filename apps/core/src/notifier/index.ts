@@ -1,6 +1,8 @@
+import { LAST_ATTEMPT, retryDelaySec } from "../backoff";
 import type { Env } from "../env";
 import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
 import { createNotifier, describeError } from "./email";
+import { isWaiting, markMissed } from "./missed";
 import {
 	type CappedAlert,
 	renderAlert,
@@ -11,7 +13,8 @@ import {
 import { emailOperator, reportSelf } from "./self";
 
 const HOUR_SEC = 3600;
-const RETRY_BASE_SEC = 30;
+// The attempt from which an email that still fails is left for the catch-up.
+const MISSED_ATTEMPT = 6;
 
 export interface LogEntry {
 	orgId: string;
@@ -31,17 +34,21 @@ export async function consumeNotifications(
 ): Promise<void> {
 	for (const message of batch.messages) {
 		try {
-			if (message.body.transition === "summary") await sendSummary(env, message.body);
-			else await sendAlert(env, message.body);
+			if (message.body.transition === "summary") {
+				await sendSummary(env, message.body, message.attempts);
+			} else await sendAlert(env, message.body, message.attempts);
 			message.ack();
 		} catch (err) {
-			await reportSelf(env, "notifier", err);
-			message.retry({ delaySeconds: RETRY_BASE_SEC * 2 ** (message.attempts - 1) });
+			// A long fault means many attempts, so the operator hears of the first and the last.
+			if (message.attempts === 1 || message.attempts >= LAST_ATTEMPT) {
+				await reportSelf(env, "notifier", err);
+			} else console.error("notification failed", { err: describeError(err) });
+			message.retry({ delaySeconds: retryDelaySec(message.attempts) });
 		}
 	}
 }
 
-async function sendAlert(env: Env, message: NotificationMessage): Promise<void> {
+async function sendAlert(env: Env, message: NotificationMessage, attempts: number): Promise<void> {
 	const { orgId, serviceId, id: incidentId } = message.incident;
 	const recipients = await verifiedMembers(env.DB, orgId, serviceId);
 	if (recipients.length === 0) {
@@ -60,6 +67,13 @@ async function sendAlert(env: Env, message: NotificationMessage): Promise<void> 
 			transition: message.transition,
 			recipient: to,
 		};
+		if (await isWaiting(env.DB, orgId, to, incidentId, message.id)) {
+			await env.DB.batch([
+				log(env.DB, { ...entry, status: "failed", error: "held for the catch-up email" }),
+				markMissed(env.DB, orgId, message.id, message.at),
+			]);
+			continue;
+		}
 		if (await capReached(env, orgId, to, message.hourlyCap)) {
 			await log(env.DB, { ...entry, status: "capped" }).run();
 			continue;
@@ -74,9 +88,11 @@ async function sendAlert(env: Env, message: NotificationMessage): Promise<void> 
 		}
 		await log(env.DB, { ...entry, status: "sent" }).run();
 	}
-	if (failures.length > 0) {
-		throw new Error(`${failures.length} of ${recipients.length} emails failed: ${failures[0]}`);
-	}
+	if (failures.length === 0) return;
+	const failed = `${failures.length} of ${recipients.length} emails failed: ${failures[0]}`;
+	if (attempts < MISSED_ATTEMPT) throw new Error(failed);
+	await markMissed(env.DB, orgId, message.id, message.at).run();
+	await reportSelf(env, "notifier", new Error(`${failed}. They will go in a catch-up email.`));
 }
 
 async function reportNobody(env: Env, message: NotificationMessage): Promise<void> {
@@ -119,7 +135,8 @@ async function alreadyHandled(
 	const { results } = await db
 		.prepare(
 			`SELECT recipient FROM notifications
-			WHERE org_id = ? AND message_id = ? AND status IN ('sent', 'capped')`
+			WHERE org_id = ? AND message_id = ?
+				AND (status IN ('sent', 'capped') OR missed_since IS NOT NULL OR summary_id IS NOT NULL)`
 		)
 		.bind(orgId, messageId)
 		.all<{ recipient: string }>();
@@ -159,7 +176,11 @@ async function capReached(
 	return true;
 }
 
-async function sendSummary(env: Env, { id, orgId, recipient }: SummaryMessage): Promise<void> {
+async function sendSummary(
+	env: Env,
+	{ id, orgId, recipient }: SummaryMessage,
+	attempts: number
+): Promise<void> {
 	const { results } = await env.DB.prepare(
 		`SELECT i.id, s.name AS service, i.title, i.environment, i.state, i.count, i.last_seen_at
 		FROM notifications n
@@ -175,7 +196,20 @@ async function sendSummary(env: Env, { id, orgId, recipient }: SummaryMessage): 
 		.all<CappedAlert>();
 	if (results.length === 0) return;
 
-	await createNotifier(env).send({ to: recipient, ...renderSummary(results, env.PUBLIC_URL) });
+	try {
+		await createNotifier(env).send({ to: recipient, ...renderSummary(results, env.PUBLIC_URL) });
+	} catch (err) {
+		if (attempts < MISSED_ATTEMPT) throw err;
+		await env.DB.prepare(
+			`UPDATE notifications SET missed_since = sent_at
+			WHERE org_id = ? AND recipient = ? AND status = 'capped' AND summary_id IS NULL
+				AND missed_since IS NULL`
+		)
+			.bind(orgId, recipient)
+			.run();
+		await reportSelf(env, "notifier", err);
+		return;
+	}
 	await env.DB.batch([
 		env.DB.prepare(
 			`UPDATE notifications SET summary_id = ?

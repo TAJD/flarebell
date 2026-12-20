@@ -202,12 +202,15 @@ function emptyList({ filters, services }: Page): Content {
 	return html`<p>No alerts match these filters. <a href="/admin/alerts">Clear the filters</a> to see every alert.</p>`;
 }
 
-const EMAIL_RESULT = (email: AlertEmail): Content | string =>
-	({
+const EMAIL_RESULT = (email: AlertEmail): Content | string => {
+	if (email.summary_id?.startsWith("catchup:")) return "Sent in a catch-up email";
+	if (email.missed_since !== null && email.summary_id === null) return "Waiting to be sent";
+	return {
 		sent: "Sent",
 		failed: html`Failed${email.error ? html`: ${email.error}` : ""}`,
 		capped: "Held back by the hourly limit",
-	})[email.status];
+	}[email.status];
+};
 
 function sampleBlock(sample: Detail["sample"]): Content {
 	if (!sample) {

@@ -282,6 +282,34 @@ export function renderOpenAlerts(team: string, open: CappedAlert[], publicUrl: s
 	);
 }
 
+const CATCH_UP_LIMIT = 50;
+
+export function renderCatchUp(
+	missed: CappedAlert[],
+	from: number,
+	to: number,
+	publicUrl: string
+): Content {
+	const heading = `${formatCount(missed.length, "alert")} you missed`;
+	const intro = `We couldn't email you between ${formatTime(from)} and ${formatTime(to)}. This is how each alert stands now.`;
+	const more = missed.length - CATCH_UP_LIMIT;
+	return toContent(
+		`${heading} while we couldn't email you`,
+		{ heading },
+		[
+			{ text: intro },
+			{ alerts: alertList(missed.slice(0, CATCH_UP_LIMIT), publicUrl) },
+			...(more > 0
+				? [
+						{ text: `And ${more.toLocaleString("en-US")} more.` },
+						{ button: "See all alerts", url: new URL("/admin/alerts", publicUrl).href },
+					]
+				: []),
+		],
+		intro
+	);
+}
+
 export function renderSummary(capped: CappedAlert[], publicUrl: string): Content {
 	const intro =
 		"You reached your hourly limit of alert emails, so these came as one email. This is how each alert stands now.";

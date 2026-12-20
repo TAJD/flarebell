@@ -10,6 +10,11 @@ Read the section for every version between yours and the one you're moving to, t
 
 **What's new:**
 
+- **You must change your config.** Copy the `[triggers]` block and `max_retries = 30` on both
+  queue consumers from `wrangler.toml` into your `wrangler.production.toml`, and apply the
+  migrations before deploying. Without the schedule, missed alerts are never sent.
+- Alert emails that can't be sent now go out later as one catch-up email, and errors are
+  retried for up to a day instead of being lost after a few minutes.
 - An error that arrives late, such as from a slow clock or a saved-up backlog, now opens an
   alert. An alert resolved before you upgrade may reopen once if older errors arrive late.
 

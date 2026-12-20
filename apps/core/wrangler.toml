@@ -45,7 +45,7 @@ queue = "notifications"
 queue = "error-events"
 max_batch_size = 100
 max_batch_timeout = 5
-max_retries = 3
+max_retries = 30
 retry_delay = 30
 dead_letter_queue = "error-events-dlq"
 
@@ -53,9 +53,12 @@ dead_letter_queue = "error-events-dlq"
 queue = "notifications"
 max_batch_size = 10
 max_batch_timeout = 1
-max_retries = 5
+max_retries = 30
 max_concurrency = 1
 dead_letter_queue = "notifications-dlq"
+
+[triggers]
+crons = ["*/5 * * * *"]
 
 [[ratelimits]]
 name = "INGEST_LIMIT"
