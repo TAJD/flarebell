@@ -12,7 +12,7 @@ address in mail rules.
 | Email | Subject starts with | Meaning |
 | --- | --- | --- |
 | New alert | `New in <app>:` | The rule's limit was reached. |
-| Still failing | `Still failing in <app>:` | The alert is open, more errors arrived, and the cooldown has passed. |
+| Still failing | `Still failing in <app>:` | The alert is open or acknowledged, more errors arrived, and the [reminder gap](/flarebell/alerts/#reminders) has passed. It says who acknowledged it and when the next one can come. |
 | Back again | `Back again in <app>:` | The alert was resolved and the error is failing again. |
 | Resolved | `Resolved in <app>:` | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
 | Over your hourly limit | `N more alerts, over your hourly limit` | You reached `hourlyCap`. This one email links to each alert it replaces and says how it stands now. |

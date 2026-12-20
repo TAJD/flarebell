@@ -19,6 +19,9 @@ const RETRY_BASE_SEC = 30;
 const RETRY_MAX_SEC = 60 * 60;
 const MAX_RETRIES = 10;
 const MAX_AGE_SEC = 7 * 24 * 60 * 60;
+// Gaps after the first reminder of an open alert, and after each reminder once acknowledged.
+const OPEN_GAPS_MIN = [60, 120, 300];
+const ACKED_GAPS_MIN = [60, 120, 300, 24 * 60];
 
 interface Stored {
 	id: string;
@@ -43,11 +46,22 @@ interface Stored {
 	retryAt?: number;
 	resolvedAt?: number;
 	openedAt?: number;
+	reminders?: number;
+	ackedAt?: number;
+	ackedBy?: string;
 }
 
 const now = () => Math.floor(Date.now() / 1000);
 const isFiring = (state: IncidentState) => state === "open" || state === "regressed";
 const isActive = (state: IncidentState) => isFiring(state) || state === "acked";
+
+function reminderGapMin({ state, rule, reminders = 0 }: Stored): number {
+	if (state === "acked") {
+		return Math.max(rule.cooldownMin, ACKED_GAPS_MIN[Math.min(reminders, 3)]);
+	}
+	if (reminders === 0) return rule.cooldownMin;
+	return Math.max(rule.cooldownMin, OPEN_GAPS_MIN[Math.min(reminders, 3) - 1]);
+}
 
 export class Incident extends DurableObject<Env> {
 	private flushing: Promise<void> = Promise.resolve();
@@ -111,10 +125,18 @@ export class Incident extends DurableObject<Env> {
 		await this.flush();
 	}
 
-	async ack(): Promise<boolean> {
+	async ack(by?: string): Promise<boolean> {
 		const s = this.load();
 		if (!s || !isFiring(s.state)) return false;
 		this.setState(s, "acked");
+		const at = now();
+		Object.assign(s, {
+			ackedAt: at,
+			ackedBy: by,
+			reminders: 0,
+			notifiedAt: at,
+			notifiedCount: s.count,
+		});
 		this.save(s);
 		await this.flush();
 		return true;
@@ -146,7 +168,12 @@ export class Incident extends DurableObject<Env> {
 	}
 
 	private load(): Stored | undefined {
-		return this.ctx.storage.kv.get<Stored>("incident");
+		const s = this.ctx.storage.kv.get<Stored>("incident");
+		// Acknowledged before reminders carried on: only errors from now on count.
+		if (s?.state === "acked" && s.reminders === undefined) {
+			Object.assign(s, { reminders: 0, notifiedCount: s.count });
+		}
+		return s;
 	}
 
 	private save(s: Stored): void {
@@ -222,13 +249,14 @@ export class Incident extends DurableObject<Env> {
 	}
 
 	private notifyIfStillFiring(s: Stored, at: number): void {
-		if (!isFiring(s.state) || !s.rule.enabled || s.count <= s.notifiedCount) return;
-		if (at >= s.notifiedAt + s.rule.cooldownMin * 60) this.notify(s, "still_firing", at);
+		if (!isActive(s.state) || !s.rule.enabled || s.count <= s.notifiedCount) return;
+		if (at >= s.notifiedAt + reminderGapMin(s) * 60) this.notify(s, "still_firing", at);
 	}
 
 	private notify(s: Stored, transition: Transition, at: number): void {
 		s.notifiedAt = at;
 		s.notifiedCount = s.count;
+		s.reminders = transition === "still_firing" ? (s.reminders ?? 0) + 1 : 0;
 		if (s.muted) return;
 		const message: NotificationMessage = {
 			id: crypto.randomUUID(),
@@ -245,6 +273,13 @@ export class Incident extends DurableObject<Env> {
 				error: s.error,
 			},
 			hourlyCap: s.rule.hourlyCap,
+			reminder:
+				transition === "still_firing"
+					? {
+							nextInMin: reminderGapMin(s),
+							acked: s.state === "acked" ? { by: s.ackedBy, at: s.ackedAt } : undefined,
+						}
+					: undefined,
 		};
 		this.ctx.storage.sql.exec("INSERT INTO outbox (message) VALUES (?)", JSON.stringify(message));
 	}
@@ -357,8 +392,8 @@ export class Incident extends DurableObject<Env> {
 		if (isActive(s.state)) {
 			due.push(this.resolveDueAt(s));
 			if (s.retries === 0 && s.total > s.syncedTotal) due.push(s.syncedAt + SYNC_INTERVAL_SEC);
-			if (isFiring(s.state) && s.rule.enabled && s.count > s.notifiedCount) {
-				due.push(s.notifiedAt + s.rule.cooldownMin * 60);
+			if (s.rule.enabled && s.count > s.notifiedCount) {
+				due.push(s.notifiedAt + reminderGapMin(s) * 60);
 			}
 		}
 		if (due.length > 0) await this.ctx.storage.setAlarm(Math.min(...due) * 1000);

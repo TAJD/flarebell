@@ -67,6 +67,7 @@ export interface NotificationMessage {
 		error?: ErrorInfo;
 	};
 	hourlyCap: number;
+	reminder?: { nextInMin: number; acked?: { by?: string; at?: number } };
 }
 
 export interface SummaryMessage {

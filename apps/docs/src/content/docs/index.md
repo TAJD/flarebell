@@ -59,7 +59,8 @@ your Worker ─ middleware ─▶ report() ─▶ Queue ─▶ Incident (Durable
    fingerprint. Errors with the same fingerprint belong to one alert.
 3. When the errors reach a rule's limit, the alert opens and Flarebell emails the team's
    confirmed members. By default that is 5 of the same error in 5 minutes.
-4. While the error keeps happening, it sends a reminder at most every 30 minutes.
+4. While the error keeps happening, it sends [reminders](/flarebell/alerts/#reminders) that get
+   further apart, even after someone acknowledges the alert.
 5. After 30 minutes without the error, the alert resolves and Flarebell sends a "resolved"
    email.
 
