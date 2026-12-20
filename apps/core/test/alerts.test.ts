@@ -3,7 +3,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentState } from "../src/db/schema";
 import worker from "../src/index";
-import { seedService } from "./helpers";
+import { seedMember, seedService } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";
 const T0 = 1_797_602_520;
@@ -108,12 +108,15 @@ beforeEach(async () => {
 	await env.DB.batch([
 		env.DB.prepare("DELETE FROM notifications"),
 		env.DB.prepare("DELETE FROM incidents"),
+		env.DB.prepare("DELETE FROM team_members"),
 		env.DB.prepare("DELETE FROM services"),
 		env.DB.prepare("DELETE FROM teams"),
 	]);
 	await seedService("svc");
 	await seedService("other-svc", "other");
 });
+
+const confirm = () => seedMember("dev@x.test");
 
 const rows = (html: string) =>
 	[...html.matchAll(/<span class="t">(.*?)<\/span>/g)].map((m) => m[1]);
@@ -134,6 +137,7 @@ describe("access", () => {
 
 describe("list", () => {
 	it("groups open and resolved alerts, newest first, with counts and emails", async () => {
+		await confirm();
 		await incident({ title: "Old open", last: T0 });
 		const newest = await incident({ title: "Newest open", state: "regressed", last: T0 + 100 });
 		await incident({ title: "Acked", state: "acked", last: T0 + 50, count: 1 });
@@ -392,5 +396,54 @@ describe("escaping", () => {
 			expect(text).not.toContain(evil);
 			expect(text).toContain("&lt;img src=x onerror=alert(1)&gt;");
 		}
+	});
+});
+
+describe("alerts nobody was emailed about", () => {
+	const REMINDERS = /reminder emails/i;
+
+	it("says so on the list and the alert's page, which links to the app", async () => {
+		const id = await incident();
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("<strong>Nobody was emailed</strong>");
+		expect(text).toContain("<strong>Nobody was emailed:</strong> no one");
+		expect(text).toContain("no one on this app's team has confirmed");
+		expect(text).toContain('href="/admin/apps/svc"');
+		expect(text).not.toMatch(REMINDERS);
+		expect(text).not.toContain("0 emails sent");
+	});
+
+	it("says an environment without emails is working as set", async () => {
+		await confirm();
+		const id = await incident({ environment: "staging" });
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("Emails aren't sent for staging");
+		expect(text).not.toContain("Nobody was emailed");
+		expect(text).not.toMatch(REMINDERS);
+	});
+
+	it("keeps the reminder text when someone can be emailed", async () => {
+		await confirm();
+		const id = await incident();
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toMatch(REMINDERS);
+		expect(text).toContain("0 emails sent");
+		expect(text).not.toContain("Nobody was emailed");
+	});
+
+	it("keeps the emails already sent when everyone has since left", async () => {
+		const id = await incident();
+		await email(id, "sent");
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("1 email sent");
+		expect(text).not.toContain("Nobody was emailed");
+		expect(text).not.toMatch(REMINDERS);
+	});
+
+	it("doesn't say reminders have stopped after acknowledging", async () => {
+		const id = await incident({ state: "acked" });
+		const { text } = await get(`/admin/alerts/${id}?notice=acked`);
+		expect(text).toContain("Acknowledged.");
+		expect(text).not.toMatch(REMINDERS);
 	});
 });

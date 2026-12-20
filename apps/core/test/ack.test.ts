@@ -6,7 +6,7 @@ import type { Env } from "../src/env";
 import { incidentName } from "../src/incident-types";
 import worker from "../src/index";
 import { getAlert } from "../src/services/incidents";
-import { notifications, seedService } from "./helpers";
+import { notifications, seedMember, seedService } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";
 const ORIGIN = "https://flarebell.test";
@@ -118,10 +118,12 @@ beforeEach(async () => {
 		env.DB.prepare("DELETE FROM audit_log"),
 		env.DB.prepare("DELETE FROM notifications"),
 		env.DB.prepare("DELETE FROM incidents"),
+		env.DB.prepare("DELETE FROM team_members"),
 		env.DB.prepare("DELETE FROM services"),
 		env.DB.prepare("DELETE FROM teams"),
 	]);
 	await seedService("svc");
+	await seedMember("dev@x.test");
 	await seedService("other-svc", "other");
 });
 
