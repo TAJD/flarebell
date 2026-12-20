@@ -3,18 +3,21 @@ title: The emails
 description: What each email from Flarebell means.
 ---
 
-Subjects start with what happened and where, such as
-`New in my-api: TypeError in GET /orders/:id`. For an environment other than `production`,
-the app name is followed by the environment in parentheses. Every email comes from
-`alerts@` plus your Flarebell host (or `EMAIL_FROM`), with the name Flarebell. Use that
-address in mail rules.
+Every email about one alert has the same subject, such as
+`my-api: TypeError in GET /orders/:id`, so that mail apps can group them. The preview text
+beside the subject starts with what happened: New, Still failing, Back again or Resolved. For
+an environment other than `production`, the app name is followed by the environment in
+parentheses.
+
+Every email comes from `alerts@` plus your Flarebell host (or `EMAIL_FROM`), with the name
+Flarebell. Use that address in mail rules.
 
 | Email | Subject starts with | Meaning |
 | --- | --- | --- |
-| New alert | `New in <app>:` | The rule's limit was reached. |
-| Still failing | `Still failing in <app>:` | The alert is open or acknowledged, more errors arrived, and the [reminder gap](/flarebell/alerts/#reminders) has passed. It says who acknowledged it and when the next one can come. |
-| Back again | `Back again in <app>:` | The alert was resolved and the error is failing again. |
-| Resolved | `Resolved in <app>:` | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
+| New alert | `<app>:` | The rule's limit was reached. |
+| Still failing | `<app>:` | The alert is open or acknowledged, more errors arrived, and the [reminder gap](/flarebell/alerts/#reminders) has passed. It says who acknowledged it and when the next one can come. |
+| Back again | `<app>:` | The alert was resolved and the error is failing again. |
+| Resolved | `<app>:` | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
 | Over your hourly limit | `N more alerts, over your hourly limit` | You reached `hourlyCap`. This one email links to each alert it replaces and says how it stands now. |
 | Catch-up | `N alerts you missed while we couldn't email you` | Alert emails that failed, in one email, once email works again. See [When email or the database fails](/flarebell/alerts/#when-email-or-the-database-fails). |
 | Confirm alerts | `Confirm your alerts for <team>` | Sent when someone is added to a team. They get no alerts until they select **Confirm my address**. The link works for 7 days. |
