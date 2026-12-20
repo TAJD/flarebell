@@ -19,7 +19,8 @@ You can clone the repository, or deploy a ready-built download.
   `flarebell-vX.Y.Z.tar.gz` and a `.sha256` file to check it with. Unpack it and use the
   folder in place of `apps/core`. Use `npx wrangler@4` in place of `pnpm exec wrangler`, and
   skip `pnpm install`. You need Node and a Cloudflare account, but not the source code or a
-  build. Follow the rest of this page.
+  build. Follow the rest of this page, except that you skip step 2 and the settings in
+  step 6: [Deploy from the download](#deploy-from-the-download) replaces them.
 
 ## 1. What you need
 
@@ -204,14 +205,51 @@ Then see [Send errors over the HTTP API](/flarebell/connect/#send-errors-over-th
 If an app's reports get `403`, Cloudflare's bot protection is probably challenging them. See
 [Troubleshooting](/flarebell/troubleshooting/#an-app-outside-cloudflare-gets-403).
 
+## Deploy from the download
+
+The download carries its own settings, so you keep only your own values, in a small file
+outside the download folder. Once you have done steps 1, 3, 4 and 5, write
+`flarebell-values.json` with every key below. The values here are made up:
+
+```json
+{
+  "accountId": "0123456789abcdef0123456789abcdef",
+  "hostname": "flarebell.example.com",
+  "databaseId": "00000000-0000-0000-0000-000000000000",
+  "kvId": "0123456789abcdef0123456789abcdef",
+  "emailFrom": "",
+  "operatorEmail": "you@example.com",
+  "accessTeamDomain": "your-team.cloudflareaccess.com",
+  "accessAud": "the-aud-tag-from-step-5"
+}
+```
+
+All keys are required and must be strings. Only `emailFrom` and `operatorEmail` may be
+empty. `emailFrom` is explained under [step 6](#6-settings-migrations-and-deploy), and
+`operatorEmail` should be a verified address. `databaseId` and `kvId` are the IDs printed in
+[step 3](#3-create-the-resources).
+
+From the unpacked folder, make the config, apply the migrations and deploy:
+
+```bash
+node configure.mjs ../flarebell-values.json
+npx wrangler@4 d1 migrations apply flarebell --remote --config wrangler.json
+npx wrangler@4 deploy --config wrangler.json
+```
+
+`configure.mjs` names every problem with the values file and writes nothing until they are
+fixed. Then continue with the check in step 6.
+
 ## Upgrade or go back
 
 To upgrade, get the version you want, then apply the migrations and deploy again, in the
 same order as [step 6](#6-settings-migrations-and-deploy):
 
 1. Get the version. From a clone, check out the release tag or pull `main`, then run
-   `pnpm install`. From a download, unpack the new one and copy your
-   `wrangler.production.toml` into its folder.
+   `pnpm install`. From a download, unpack the new one, run
+   `node configure.mjs ../flarebell-values.json` in its folder, and use `--config wrangler.json`
+   in the commands below. If you still use a `wrangler.production.toml`, copy it into the new
+   folder instead.
 2. Apply the migrations, then deploy:
 
    ```bash

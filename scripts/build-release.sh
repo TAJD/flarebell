@@ -35,7 +35,8 @@ mkdir -p "$STAGE/$NAME"
 
 grep -v '^//# sourceMappingURL=' "$OUT/bundle/index.js" > "$STAGE/$NAME/worker.js"
 cp -r apps/core/migrations apps/core/public "$STAGE/$NAME/"
-cp LICENSE scripts/release-assets/README.md "$STAGE/$NAME/"
+cp LICENSE scripts/release-assets/README.md scripts/release-assets/configure.mjs "$STAGE/$NAME/"
+node scripts/make-wrangler-template.mjs apps/core/wrangler.toml "$STAGE/$NAME/wrangler.template.json"
 
 sed -e 's|^main = "src/index.ts"$|main = "worker.js"\nno_bundle = true|' apps/core/wrangler.toml > "$STAGE/$NAME/wrangler.toml"
 if ! grep -q '^no_bundle = true$' "$STAGE/$NAME/wrangler.toml"; then
