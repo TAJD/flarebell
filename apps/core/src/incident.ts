@@ -317,6 +317,7 @@ export class Incident extends DurableObject<Env> {
 			WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?2 AND id = ?3)
 			ON CONFLICT (org_id, service_id, environment, fingerprint) DO UPDATE SET
 				title = excluded.title, state = excluded.state, count = excluded.count,
+				first_seen_at = MIN(first_seen_at, excluded.first_seen_at),
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
 				sample_r2_key = COALESCE(excluded.sample_r2_key, sample_r2_key)
 			RETURNING id`

@@ -400,6 +400,16 @@ describe("late errors", () => {
 		});
 	});
 
+	it("moves first seen back in D1 for an earlier error", async () => {
+		const { stub, record, row } = setup({ rule: { count: 1 } });
+		await record(1);
+		const event = ago(60);
+		await record(1, event);
+		advance(5);
+		await runDurableObjectAlarm(stub);
+		expect(await row()).toMatchObject({ first_seen_at: event.timestamp });
+	});
+
 	it("stays open for the resolve time after opening", async () => {
 		const { stub, record, alarmAt } = setup({ rule: { count: 1 } });
 		await record(1, ago(3 * HOUR));
