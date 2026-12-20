@@ -34,12 +34,14 @@ export function markMissed(
 	db: D1Database,
 	orgId: string,
 	messageId: string,
-	since: number
+	since: number,
+	recipient: string | null = null
 ): D1PreparedStatement {
 	return db
 		.prepare(
-			`UPDATE notifications SET missed_since = ?
-			WHERE org_id = ? AND message_id = ? AND status = 'failed' AND missed_since IS NULL`
+			`UPDATE notifications SET missed_since = ?1
+			WHERE org_id = ?2 AND message_id = ?3 AND (?4 IS NULL OR recipient = ?4)
+				AND status = 'failed' AND missed_since IS NULL`
 		)
-		.bind(since, orgId, messageId);
+		.bind(since, orgId, messageId, recipient);
 }

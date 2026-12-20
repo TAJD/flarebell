@@ -70,7 +70,7 @@ async function sendAlert(env: Env, message: NotificationMessage, attempts: numbe
 		if (await isWaiting(env.DB, orgId, to, incidentId, message.id)) {
 			await env.DB.batch([
 				log(env.DB, { ...entry, status: "failed", error: "held for the catch-up email" }),
-				markMissed(env.DB, orgId, message.id, message.at),
+				markMissed(env.DB, orgId, message.id, message.at, to),
 			]);
 			continue;
 		}

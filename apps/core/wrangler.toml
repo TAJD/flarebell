@@ -51,7 +51,7 @@ dead_letter_queue = "error-events-dlq"
 
 [[queues.consumers]]
 queue = "notifications"
-max_batch_size = 10
+max_batch_size = 1
 max_batch_timeout = 1
 max_retries = 30
 max_concurrency = 1

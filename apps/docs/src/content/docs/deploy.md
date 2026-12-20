@@ -221,9 +221,12 @@ same order as [step 6](#6-settings-migrations-and-deploy):
 To go back to an earlier version, deploy its code or its download. Migrations are not
 undone when you go back.
 
-When you upgrade to v0.2.0, copy two things from `wrangler.toml` into your
-`wrangler.production.toml`: the `[triggers]` block, and `max_retries = 30` on both
-`[[queues.consumers]]`. Without the schedule, missed alerts are never sent.
+When you upgrade to v0.2.0, copy these from `wrangler.toml` into your
+`wrangler.production.toml`: the `[triggers]` block, `max_retries = 30` on both
+`[[queues.consumers]]`, and `max_batch_size = 1` on the `notifications` consumer, which keeps
+a burst of alerts within the Workers Free database limit. Without the schedule, missed alerts
+are never sent, and later emails about the same alert, including "resolved", are held back
+for up to 7 days.
 
 ```toml
 [triggers]

@@ -5,7 +5,7 @@ import { unsentSince } from "./missed";
 import { type CappedAlert, renderCatchUp } from "./render";
 
 // Keeps a run within the Workers Free limit on subrequests.
-const PEOPLE_PER_RUN = 10;
+const PEOPLE_PER_RUN = 8;
 const BAD_ADDRESS_GAP_SEC = 60 * 60;
 const BAD_ADDRESS_KEEP_SEC = 24 * 60 * 60;
 const BAD_ADDRESS = `(COALESCE(error, '') LIKE 'E_RECIPIENT%' OR COALESCE(error, '') LIKE 'E_DELIVERY_FAILED%')`;

@@ -154,6 +154,25 @@ describe("after an email fault", () => {
 		expect(results.map((r) => r.detail).join()).toContain("idx_notifications_missed");
 	});
 
+	it("holds back one person without stopping another's quick retry", async () => {
+		const of = await alert(await team("a@x.test", "b@x.test"));
+		await deliver(
+			message(of),
+			failing((recipient) => recipient === "b@x.test")
+		);
+		await emails.reset();
+		const reminder = message(of, "still_firing");
+		expect(
+			await deliver(
+				reminder,
+				failing((recipient) => recipient === "a@x.test")
+			)
+		).toBe(false);
+		expect(await deliver(reminder, env, 2)).toBe(true);
+		expect(await to("a@x.test")).toHaveLength(1);
+		expect(await to("b@x.test")).toEqual([]);
+	});
+
 	it("sends an email held during a catch-up in the next one", async () => {
 		const service = await team("a@x.test");
 		const of = await alert(service);
