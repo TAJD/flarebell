@@ -201,6 +201,7 @@ function appRow(app: AppRow): Content {
 <span class="t">${app.name}</span>
 <span class="meta">
 ${app.alertsSomeone ? "" : html`<span><strong>Nobody gets alerts</strong></span>`}
+${app.switchedOff ? html`<span><strong>Alerts are switched off</strong></span>` : ""}
 <span>Team: ${app.team}</span>
 <span>Alerts from: ${app.environments.join(", ")}</span>
 <span>${app.outside ? "Outside Cloudflare" : "Cloudflare Worker"}</span>
@@ -261,10 +262,15 @@ function emailNotice(code: EmailCode | undefined): Content | "" {
 		: html`<div class="notice"><h2>Confirmation email not sent</h2><p>The confirmation email could not be sent. ${NOT_SENT[code]}</p></div>`;
 }
 
-const alertWords = ({ count, windowMin }: App["alertAfter"]) =>
-	count === 1
+function alertWords(after: App["alertAfter"]): string {
+	if (after === "never") return "Never. Alerts are switched off for this app.";
+	if (after === "some-routes")
+		return "Only for some routes. Alerts are switched off for the rest of this app.";
+	const { count, windowMin } = after;
+	return count === 1
 		? "On the first error"
 		: `After ${count} of the same error in ${windowMin} ${windowMin === 1 ? "minute" : "minutes"}`;
+}
 
 function status(app: App): Content {
 	return html`<h2>Status</h2>

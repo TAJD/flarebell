@@ -307,6 +307,41 @@ describe("an app that alerts nobody", () => {
 	});
 });
 
+describe("an app whose alerts are switched off", () => {
+	const addRule = (serviceId: string, enabled: 0 | 1, route: string | null = null) =>
+		env.DB.prepare(
+			`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, enabled, created_at, updated_at)
+			VALUES (?, 'default', ?, ?, '{"count":3,"windowMin":2}', ?, 1, 1)`
+		)
+			.bind(crypto.randomUUID(), serviceId, route, enabled)
+			.run();
+	const OFF = "Alerts are switched off";
+
+	it("says it never sends alerts, on its page and the list", async () => {
+		const { serviceId, path } = await seedApp();
+		await addRule(serviceId, 0);
+		await addRule(serviceId, 0, "/api/*");
+		const page = (await get(path)).text;
+		expect(page).toContain("<dd>Never. Alerts are switched off for this app.</dd>");
+		expect(page).not.toContain("of the same error");
+		expect((await get("/admin/apps")).text).toContain(OFF);
+	});
+
+	it("says only some routes alert when a route still has a rule on", async () => {
+		const { serviceId, path } = await seedApp();
+		await addRule(serviceId, 0);
+		await addRule(serviceId, 1, "/api/*");
+		expect((await get(path)).text).toContain("<dd>Only for some routes.");
+		expect((await get("/admin/apps")).text).not.toContain(OFF);
+	});
+
+	it("shows the default for an app with no rule", async () => {
+		const { path } = await seedApp();
+		expect((await get(path)).text).toContain("After 5 of the same error in 5 minutes");
+		expect((await get("/admin/apps")).text).not.toContain(OFF);
+	});
+});
+
 describe("sending a test alert", () => {
 	it("emails each confirmed member, and only them, and logs it", async () => {
 		const { serviceId, path } = await seedApp({

@@ -3,6 +3,11 @@ import { DEFAULT_RULE } from "../rules-cache";
 import type { ServiceCtx } from "./context";
 import { listTeams } from "./teams";
 
+const APP_RULE_OFF = `EXISTS (SELECT 1 FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
+	AND r.route_pattern IS NULL AND r.enabled = 0)`;
+const ROUTE_RULE_ON = `EXISTS (SELECT 1 FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
+	AND r.route_pattern IS NOT NULL AND r.enabled = 1)`;
+
 export interface AppRow {
 	id: string;
 	name: string;
@@ -11,6 +16,7 @@ export interface AppRow {
 	outside: boolean;
 	lastHeardAt: number | null;
 	alertsSomeone: boolean;
+	switchedOff: boolean;
 }
 
 export async function listApps({ env, orgId }: ServiceCtx): Promise<AppRow[]> {
@@ -19,7 +25,8 @@ export async function listApps({ env, orgId }: ServiceCtx): Promise<AppRow[]> {
 			s.last_heard_at AS lastHeardAt,
 			EXISTS (SELECT 1 FROM integrations i WHERE i.org_id = s.org_id AND i.service_id = s.id) AS outside,
 			EXISTS (SELECT 1 FROM team_members m WHERE m.org_id = s.org_id AND m.team_id = s.team_id
-				AND m.verified_at IS NOT NULL) AS alertsSomeone
+				AND m.verified_at IS NOT NULL) AS alertsSomeone,
+			${APP_RULE_OFF} AND NOT ${ROUTE_RULE_ON} AS switchedOff
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? ORDER BY s.name`
 	)
@@ -32,12 +39,14 @@ export async function listApps({ env, orgId }: ServiceCtx): Promise<AppRow[]> {
 			lastHeardAt: number | null;
 			outside: number;
 			alertsSomeone: number;
+			switchedOff: number;
 		}>();
 	return results.map((row) => ({
 		...row,
 		environments: JSON.parse(row.environments) as string[],
 		outside: row.outside === 1,
 		alertsSomeone: row.alertsSomeone === 1,
+		switchedOff: row.switchedOff === 1,
 	}));
 }
 
@@ -70,7 +79,9 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		`SELECT s.id, s.name, s.team_id, t.name AS team, s.alert_environments_json AS environments,
 			s.last_heard_at,
 			(SELECT r.params_json FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
-				AND r.enabled = 1 AND r.route_pattern IS NULL) AS rule
+				AND r.enabled = 1 AND r.route_pattern IS NULL) AS rule,
+			${APP_RULE_OFF} AS ruleOff,
+			${ROUTE_RULE_ON} AS routeRuleOn
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? AND s.id = ?`
 	)
@@ -83,6 +94,8 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 			environments: string;
 			last_heard_at: number | null;
 			rule: string | null;
+			ruleOff: number;
+			routeRuleOn: number;
 		}>();
 	if (!service) return null;
 	const members = await env.DB.prepare(
@@ -110,9 +123,13 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		teamId: service.team_id,
 		team: service.team,
 		environments: JSON.parse(service.environments) as string[],
-		alertAfter: service.rule
-			? (JSON.parse(service.rule) as { count: number; windowMin: number })
-			: { count: DEFAULT_RULE.count, windowMin: DEFAULT_RULE.windowMin },
+		alertAfter: service.ruleOff
+			? service.routeRuleOn
+				? ("some-routes" as const)
+				: ("never" as const)
+			: service.rule
+				? (JSON.parse(service.rule) as { count: number; windowMin: number })
+				: { count: DEFAULT_RULE.count, windowMin: DEFAULT_RULE.windowMin },
 		lastHeardAt: service.last_heard_at,
 		members: members.results.map((m) => ({
 			id: m.id,
