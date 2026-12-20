@@ -3,20 +3,24 @@ title: The emails
 description: What each email from Flarebell means.
 ---
 
-Every subject starts with `[flarebell]`. For an environment other than `production`, the
-app name is followed by the environment in parentheses.
+Subjects start with what happened and where, such as
+`New in my-api: TypeError in GET /orders/:id`. For an environment other than `production`,
+the app name is followed by the environment in parentheses. Every email comes from
+`alerts@` plus your Flarebell host (or `EMAIL_FROM`), with the name Flarebell. Use that
+address in mail rules.
 
 | Email | Subject starts with | Meaning |
 | --- | --- | --- |
-| New alert | The app and the problem, such as `my-api: TypeError in GET /orders/:id` | The rule's limit was reached. The email gives the error count, when it began, the version it was first seen on, and the top of the stack. |
-| Still failing | `still firing, ×12:` | The alert is open, more errors arrived, and the cooldown has passed. The number is the errors so far. |
-| Back again | `regressed:` | The alert was resolved and the error is failing again. |
-| Resolved | `resolved:` | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
-| Over your hourly limit | `N more alerts over your hourly limit` | You reached `hourlyCap`. This one email lists the alerts it replaces. |
-| Confirm alerts | `confirm alerts for <team>` | Sent when someone is added to a team. They get no alerts until they select **Confirm my address**. The link works for 7 days. |
+| New alert | `New in <app>:` | The rule's limit was reached. |
+| Still failing | `Still failing in <app>:` | The alert is open, more errors arrived, and the cooldown has passed. |
+| Back again | `Back again in <app>:` | The alert was resolved and the error is failing again. |
+| Resolved | `Resolved in <app>:` | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
+| Over your hourly limit | `N more alerts, over your hourly limit` | You reached `hourlyCap`. This one email links to each alert it replaces and says how it stands now. |
+| Confirm alerts | `Confirm your alerts for <team>` | Sent when someone is added to a team. They get no alerts until they select **Confirm my address**. The link works for 7 days. |
 | Test alert | `Test alert for <app>` | Sent by **Send a test email** on the app's page. Nothing is wrong with the app. |
-| Internal error | `internal error in <place>:` | Flarebell itself failed. Only the `OPERATOR_EMAIL` address gets it. |
+| Internal error | `Flarebell hit an error in <place>:` | Flarebell itself failed. Only the `OPERATOR_EMAIL` address gets it. |
 
-Alert emails have a **See the alert** button. It opens the alert's page, which shows the
-state, the counts, the saved error and stack, the emails sent and who acknowledged or
-resolved it.
+An alert email shows the error message, how many errors and since when, a **See the alert**
+button and then the top of the stack. The resolved email has no error message or stack. The
+button opens the alert's page, which shows the state, the counts, the saved error and stack,
+the emails sent and who acknowledged or resolved it.

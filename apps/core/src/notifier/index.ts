@@ -140,20 +140,21 @@ async function capReached(
 
 async function sendSummary(env: Env, { id, orgId, recipient }: SummaryMessage): Promise<void> {
 	const { results } = await env.DB.prepare(
-		`SELECT s.name AS service, i.title, n.transition, COUNT(*) AS alerts FROM notifications n
+		`SELECT i.id, s.name AS service, i.title, i.environment, i.state, i.count, i.last_seen_at
+		FROM notifications n
 		JOIN incidents i ON i.id = n.incident_id AND i.org_id = n.org_id
 		JOIN services s ON s.id = i.service_id AND s.org_id = n.org_id
 		JOIN team_members m ON m.team_id = s.team_id AND m.org_id = n.org_id
 			AND m.email = n.recipient AND m.verified_at IS NOT NULL
 		WHERE n.org_id = ? AND n.recipient = ? AND n.status = 'capped' AND n.summary_id IS NULL
-		GROUP BY i.id, n.transition
+		GROUP BY i.id
 		ORDER BY MIN(n.sent_at)`
 	)
 		.bind(orgId, recipient)
 		.all<CappedAlert>();
 	if (results.length === 0) return;
 
-	await createNotifier(env).send({ to: recipient, ...renderSummary(results) });
+	await createNotifier(env).send({ to: recipient, ...renderSummary(results, env.PUBLIC_URL) });
 	await env.DB.batch([
 		env.DB.prepare(
 			`UPDATE notifications SET summary_id = ?

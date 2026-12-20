@@ -206,10 +206,13 @@ describe("hourly cap", () => {
 		await deliver([summary], { testEnv });
 		const received = await sentTo("busy@x.test");
 		expect(received).toHaveLength(3);
-		expect(received[2].subject).toBe("[flarebell] 3 more alerts over your hourly limit");
+		expect(received[2].subject).toBe("1 more alert, over your hourly limit");
+		const url = `https://flarebell.test/admin/alerts/incident-${service}`;
 		expect(received[2].text).toContain(
-			`- ${service}: TypeError in GET /projects/:id (open ×2)\n- ${service}: TypeError in GET /projects/:id (resolved)`
+			`- TypeError in GET /projects/:id\n  ${service}. Still failing, 0 errors, the last one at 00:00 UTC on 1 Jan 1970.\n  ${url}\n`
 		);
+		expect(received[2].text.split(url)).toHaveLength(2);
+		expect(received[2].html).toContain(`<a href="${url}"`);
 
 		vi.setSystemTime(Date.now() + 60 * 60_000);
 		await deliver([alert()], { testEnv });
@@ -262,12 +265,17 @@ describe("rendering", () => {
 
 	it("writes an alert with counts, version, the top of the stack and a link", () => {
 		const { subject, text } = render();
-		expect(subject).toBe("[flarebell] projektor-api: TypeError in GET /projects/:id");
+		expect(subject).toBe("New in projektor-api: TypeError in GET /projects/:id");
 		expect(text.split("\n")).toEqual([
-			"projektor-api: TypeError in GET /projects/:id",
+			"TypeError in GET /projects/:id",
+			"New in projektor-api",
 			"",
-			"312 errors since 2026-12-18 14:02 UTC.",
-			"First seen 2026-12-18 14:02 UTC on version v0.14.0 (a1b2c3).",
+			"Cannot read properties of undefined",
+			"",
+			"312 errors since 14:02 UTC on 18 Dec 2026.",
+			"First seen 14:02 UTC on 18 Dec 2026 on version v0.14.0 (a1b2c3).",
+			"",
+			"See the alert: https://flarebell.test/admin/alerts/incident-projektor-api",
 			"",
 			"TypeError: Cannot read properties of undefined",
 			"  at frame0 (src/a.ts:0:1)",
@@ -275,8 +283,6 @@ describe("rendering", () => {
 			"  at frame2 (src/a.ts:2:1)",
 			"  at frame3 (src/a.ts:3:1)",
 			"  at frame4 (src/a.ts:4:1)",
-			"",
-			"Details: https://flarebell.test/admin/alerts/incident-projektor-api",
 			"",
 		]);
 	});
@@ -290,15 +296,17 @@ describe("rendering", () => {
 					at: since + 3600,
 				},
 				"https://flarebell.test"
-			).text.split("\n")[2];
-		expect(late(since, 1)).toBe("1 error at 2026-12-18 14:02 UTC, received late.");
+			)
+				.text.split("\n\n")[2]
+				.split("\n")[0];
+		expect(late(since, 1)).toBe("1 error at 14:02 UTC on 18 Dec 2026, received late.");
 		expect(late(since + 120, 5)).toBe(
-			"5 errors between 2026-12-18 14:02 UTC and 2026-12-18 14:04 UTC, received late."
+			"5 errors between 14:02 UTC on 18 Dec 2026 and 14:04 UTC on 18 Dec 2026, received late."
 		);
 		expect(late(since, 1, "regressed")).toBe(
-			"This was resolved and is failing again: 1 error at 2026-12-18 14:02 UTC, received late."
+			"This was resolved and is failing again: 1 error at 14:02 UTC on 18 Dec 2026, received late."
 		);
-		expect(late(since + 3600 - 300, 5)).toBe("5 errors since 2026-12-18 14:02 UTC.");
+		expect(late(since + 3600 - 300, 5)).toBe("5 errors since 14:02 UTC on 18 Dec 2026.");
 	});
 
 	it("shows the first five frames of an Elixir stack", () => {
@@ -311,7 +319,7 @@ describe("rendering", () => {
 			"    (my_app 0.1.0) lib/my_app/never.ex:9: MyApp.Never.shown/0",
 		].join("\n");
 		const { text } = render({ error: { name: "RuntimeError", message: "boom", stack } });
-		expect(text.split("\n").slice(5, 12)).toEqual([
+		expect(text.split("\n").slice(10, 17)).toEqual([
 			"RuntimeError: boom",
 			"  (my_app 0.1.0) lib/my_app/worker.ex:21: MyApp.Worker.perform/1",
 			"  lib/my_app/x.ex:3: MyApp.X.run/0",
@@ -325,7 +333,7 @@ describe("rendering", () => {
 	describe("stacks from other languages", () => {
 		const shown = (stack: string) => {
 			const lines = render({ error: { name: "Error", message: "m", stack } }).text.split("\n");
-			return lines.slice(5, lines.indexOf("", 5));
+			return lines.slice(10, lines.indexOf("", 10));
 		};
 		const pyFrames = (names: string[]) =>
 			names.flatMap((n, i) => [
@@ -563,26 +571,28 @@ describe("rendering", () => {
 	});
 
 	it.each<[Transition, string, string]>([
-		["still_firing", "still firing, ×1,240: ", "Still firing: 1,240 errors since"],
-		["resolved", "resolved: ", "Resolved: 1,240 errors between"],
-		["regressed", "regressed: ", "This was resolved and is failing again: 1,240 errors since"],
-	])("says so when an incident is %s", (transition, prefix, summary) => {
+		["still_firing", "Still failing", "1,240 errors since"],
+		["resolved", "Resolved", "1,240 errors between"],
+		["regressed", "Back again", "This was resolved and is failing again: 1,240 errors since"],
+	])("says so when an incident is %s", (transition, state, summary) => {
 		const { subject, text } = render({ count: 1240 }, transition);
-		expect(subject).toBe(`[flarebell] ${prefix}projektor-api: TypeError in GET /projects/:id`);
+		expect(subject).toBe(`${state} in projektor-api: TypeError in GET /projects/:id`);
 		expect(text).toContain(summary);
 	});
 
 	it("copes with a lone 5xx that has no exception or version", () => {
 		const { text } = render({ count: 1, error: undefined, firstSeenVersion: undefined });
-		expect(text).toContain("1 error since 2026-12-18 14:02 UTC.\nFirst seen 2026-12-18 14:02 UTC.");
+		expect(text).toContain(
+			"1 error since 14:02 UTC on 18 Dec 2026.\nFirst seen 14:02 UTC on 18 Dec 2026."
+		);
 	});
 
 	it("names the environment when it isn't production", () => {
-		expect(render({ environment: "staging" }).subject).toContain("projektor-api (staging): ");
+		expect(render({ environment: "staging" }).subject).toContain("in projektor-api (staging): ");
 	});
 
 	it.each<[Transition, string]>([
-		["open", "New alert in projektor-api"],
+		["open", "New in projektor-api"],
 		["still_firing", "Still failing in projektor-api"],
 		["regressed", "Back again in projektor-api"],
 		["resolved", "Resolved in projektor-api"],
@@ -608,22 +618,38 @@ describe("rendering", () => {
 
 	it("shows the environment in the header wording", () => {
 		expect(render({ environment: "staging" }).html).toContain(
-			">New alert in projektor-api (staging)</p>"
+			">New in projektor-api (staging)</p>"
 		);
 	});
 
-	it("gives the alert a button and a visible link", () => {
+	it("gives the alert a button, with the address only in plain text", () => {
 		const url = "https://flarebell.test/admin/alerts/incident-projektor-api";
 		const { html } = render();
 		expect(html).toContain(`<a href="${url}" style="display:block`);
 		expect(html).toContain(">See the alert</a>");
-		expect(html).toContain(`style="color:#43271c">${url}</a>`);
+		expect(html).not.toContain(`>${url}</a>`);
 		expect(html).toContain('bgcolor="#c4122f"');
 	});
 
 	it("shows the stack in a monospace block, except when resolved", () => {
 		expect(render().html).toContain("<pre ");
 		expect(render({}, "resolved").html).not.toContain("<pre ");
+	});
+
+	it("previews the error message, then shows it above the button and the stack", () => {
+		const { html } = render();
+		const message = "Cannot read properties of undefined";
+		expect(html).toMatch(new RegExp(`^<div style="display:none[^>]*>${message}</div>`));
+		const at = (part: string) => html.indexOf(part, html.indexOf("<table"));
+		expect(at(message)).toBeLessThan(at("312 errors"));
+		expect(at("312 errors")).toBeLessThan(at("See the alert"));
+		expect(at("See the alert")).toBeLessThan(at("<pre "));
+	});
+
+	it("escapes the app name", () => {
+		const { html } = render({ serviceName: "<b>shop</b>" });
+		expect(html).not.toContain("<b>");
+		expect(html).toContain("New in &#60;b&#62;shop&#60;/b&#62;");
 	});
 
 	it("escapes the title in the heading", () => {
@@ -637,7 +663,7 @@ describe("rendering", () => {
 			title: "Evil\r\nBcc: x@x.test",
 			error: { name: "Error", message: '<img src=x onerror="alert(1)">' },
 		});
-		expect(subject).toBe("[flarebell] projektor-api: Evil Bcc: x@x.test");
+		expect(subject).toBe("New in projektor-api: Evil Bcc: x@x.test");
 		expect(html).not.toContain("<img");
 		expect(html).toContain("&#60;img src=x onerror=&#34;alert(1)&#34;&#62;");
 	});
@@ -648,7 +674,7 @@ describe("Flarebell's own errors", () => {
 		await reportSelf(env, "consumer", new Error("D1 failed for row 17"));
 		await reportSelf(env, "consumer", new Error("D1 failed for row 18"));
 		const [email, ...more] = await sentTo(OPERATOR);
-		expect(email.subject).toBe("[flarebell] internal error in consumer: Error");
+		expect(email.subject).toBe("Flarebell hit an error in consumer: Error");
 		expect(email.text).toContain("D1 failed for row 17");
 		expect(more).toEqual([]);
 

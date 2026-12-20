@@ -291,7 +291,7 @@ describe("sending a test alert", () => {
 
 		const sent = await emails.sent();
 		expect(sent.map((e) => e.to)).toEqual(["a@x.test", "b@x.test"]);
-		expect(sent[0].subject).toBe("[flarebell] Test alert for my-api");
+		expect(sent[0].subject).toBe("Test alert for my-api");
 		expect(sent[0].text).toContain("This is a test from Flarebell. Nothing is wrong with my-api.");
 		expect(sent[0].text).toContain("Real alerts will come from this address.");
 		expect(sent[0].text).toContain(`${ORIGIN}/admin/apps/${serviceId}`);
@@ -470,7 +470,7 @@ describe("sending a new confirmation link", () => {
 		expect(res.headers.get("Location")).toBe(`${path}?email=sent`);
 		const [sent] = await emails.sent();
 		expect(sent.to).toBe("b@x.test");
-		expect(sent.text).toMatch(/Confirm: https:\/\/flarebell\.test\/verify\//);
+		expect(sent.text).toMatch(/Confirm my address: https:\/\/flarebell\.test\/verify\//);
 		expect(await hashOf(memberIds[0])).not.toBe("old");
 		const [audit] = await rows<AuditLogRow>("SELECT * FROM audit_log");
 		expect(audit.action).toBe("member.update");

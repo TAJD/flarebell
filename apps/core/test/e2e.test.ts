@@ -67,14 +67,14 @@ describe("from an app's error to an email", () => {
 		await emailsReach(2);
 
 		expect(await subjects()).toEqual([
-			"[flarebell] shop: TypeError in GET /orders/:id",
-			"[flarebell] resolved: shop: TypeError in GET /orders/:id",
+			"New in shop: TypeError in GET /orders/:id",
+			"Resolved in shop: TypeError in GET /orders/:id",
 		]);
 		const [alert, resolved] = await emails.sent();
 		expect(alert.to).toBe("shop@x.test");
 		expect(alert.text).toContain("1 error since");
 		expect(alert.text).toContain("TypeError: Order 42 has no customer\n  at ");
-		expect(resolved.text).toContain("Resolved: 1 error between");
+		expect(resolved.text).toMatch(/1 errors? (at|between) .*, none since/);
 	});
 
 	it("turns 500 errors into one email with the right count", async () => {
@@ -95,12 +95,12 @@ describe("from an app's error to an email", () => {
 		await emailsReach(2);
 
 		expect(await subjects()).toEqual([
-			"[flarebell] burst: TypeError in GET /orders/:id",
-			"[flarebell] resolved: burst: TypeError in GET /orders/:id",
+			"New in burst: TypeError in GET /orders/:id",
+			"Resolved in burst: TypeError in GET /orders/:id",
 		]);
 		const [alert, resolved] = await emails.sent();
 		expect(alert.text).toContain("500 errors since");
-		expect(resolved.text).toContain("Resolved: 500 errors between");
+		expect(resolved.text).toMatch(/500 errors? (at|between) .*, none since/);
 	});
 });
 
@@ -162,7 +162,9 @@ describe("from an app outside Cloudflare to an email", () => {
 
 		const team = await api("POST", "/teams", { name: "elixir-team" });
 		await api("POST", `/teams/${team.id}/members`, { email: "oncall@x.test" });
-		const confirmation = (await emails.sent()).at(-1)?.text.match(/Confirm: (\S+)/)?.[1] as string;
+		const confirmation = (await emails.sent())
+			.at(-1)
+			?.text.match(/Confirm my address: (\S+)/)?.[1] as string;
 		const confirmed = await publicPost(testEnv, new URL(confirmation).pathname, {});
 		expect(await confirmed.text()).toContain("confirmed");
 		await emails.reset();
@@ -220,13 +222,13 @@ describe("from an app outside Cloudflare to an email", () => {
 		await emailsReach(2);
 
 		expect(await subjects()).toEqual([
-			"[flarebell] jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
-			"[flarebell] resolved: jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
+			"New in jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
+			"Resolved in jobs-app: RuntimeError in JOB MyApp.Workers.SendDigest",
 		]);
 		const [alert, resolved] = await emails.sent();
 		expect(alert.to).toBe("oncall@x.test");
 		expect(alert.text).toContain("1 error since");
 		expect(alert.text).toContain("mailer refused [email]");
-		expect(resolved.text).toContain("Resolved: 1 error between");
+		expect(resolved.text).toMatch(/1 errors? (at|between) .*, none since/);
 	});
 });
