@@ -1,12 +1,11 @@
 name: Docs
 
+# The site describes the latest release, so it is built from that release's tag.
+# A release made with the default token raises no `release` event, hence `workflow_run`.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/docs/**'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/docs.yml'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
@@ -22,7 +21,18 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Pre-releases and releases that failed their checks are never the latest one.
+      - name: Find the latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG=$(gh release view --json tagName --jq .tagName)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

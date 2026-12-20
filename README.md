@@ -37,8 +37,11 @@ pnpm test
 ```
 
 The documentation site is in `apps/docs`. `pnpm --filter @flarebell/docs dev` serves it
-locally, and `pnpm --filter @flarebell/docs build` builds it and fails on a broken link. A
-change to `main` under `apps/docs` publishes it to GitHub Pages.
+locally, and `pnpm --filter @flarebell/docs build` builds it and fails on a broken link.
+
+The published site updates when a version is released, not when a change merges, and it is
+built from that version's code. Pre-releases don't change it. Running the **Docs** workflow by
+hand publishes the latest release again.
 
 ## Releases
 
