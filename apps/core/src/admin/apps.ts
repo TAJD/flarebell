@@ -14,8 +14,8 @@ import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
 const CLIENT_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/client.ts";
 const DOCS_URL = "https://tajd.github.io/flarebell";
-const CLIENT_DOCS_URL = `${DOCS_URL}/connect/#use-the-typescript-client`;
-const SEND_URL = `${DOCS_URL}/connect/#use-another-language`;
+const CLIENT_DOCS_URL = `${DOCS_URL}/send-typescript/`;
+const SEND_URL = `${DOCS_URL}/send-other/`;
 const SIGNING_URL = `${DOCS_URL}/deploy/#8-optional-let-apps-outside-cloudflare-send-errors`;
 const FIELDS = ["name", "runsOn", "team", "teamName", "email", "environment", "alertOn"] as const;
 

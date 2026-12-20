@@ -12,17 +12,19 @@ It runs in your own Cloudflare account and is built to fit the Workers Free plan
 
 The guides are at <https://tajd.github.io/flarebell/>.
 
-- [Overview](https://tajd.github.io/flarebell/): what it does, what an alert looks like and
-  what its limits are.
-- [Deploy](https://tajd.github.io/flarebell/deploy/): put it on your Cloudflare account, and
-  upgrade or go back.
-- [Connect an app](https://tajd.github.io/flarebell/connect/): register an app and send its
-  errors from a Hono Worker or over the HTTP API.
+- [Overview](https://tajd.github.io/flarebell/): what it does, what an alert looks like and what its limits are.
+- [Deploy](https://tajd.github.io/flarebell/deploy/): put it on your Cloudflare account, and upgrade or go back.
+- [Connect an app](https://tajd.github.io/flarebell/connect/): register an app and check that it works.
 - [Supported languages](https://tajd.github.io/flarebell/languages/): what can report errors.
-- [Alerts and rules](https://tajd.github.io/flarebell/alerts/): when it emails you, and what
-  each email means.
-- [Troubleshooting](https://tajd.github.io/flarebell/troubleshooting/): emails that don't
-  arrive and apps it doesn't hear from.
+- [Upgrade notes](https://tajd.github.io/flarebell/upgrade-notes/): what's new in each version and what you must do.
+- [From a Hono Worker](https://tajd.github.io/flarebell/send-hono/): report errors with the middleware.
+- [From a TypeScript or JavaScript server](https://tajd.github.io/flarebell/send-typescript/): report errors with the client file.
+- [From another language](https://tajd.github.io/flarebell/send-other/): sign and send requests to the HTTP API.
+- [Review alerts](https://tajd.github.io/flarebell/alerts/): acknowledge and resolve alerts.
+- [The emails](https://tajd.github.io/flarebell/emails/): what each email means.
+- [Alert settings](https://tajd.github.io/flarebell/alert-settings/): the rules for when it emails you.
+- [Admin API](https://tajd.github.io/flarebell/admin-api/): manage teams, apps and keys with scripts.
+- [Troubleshooting](https://tajd.github.io/flarebell/troubleshooting/): emails that don't arrive and apps it doesn't hear from.
 
 ## Development
 

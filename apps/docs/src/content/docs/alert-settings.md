@@ -1,0 +1,37 @@
+---
+title: Alert settings
+description: The rules that say when an alert opens, how often it reminds and when it ends.
+---
+
+## Rules
+
+A rule says when an alert opens, how often it reminds, and when it ends. An app with no rule
+uses the default rule:
+
+- Open an alert after **5** errors in **5** minutes.
+- Re-send at most every **30** minutes while it keeps failing.
+- Resolve it after **30** minutes without an error.
+- Send each person at most **20** alert emails an hour.
+
+The form's **When to alert** setting chooses between the default and a rule that alerts on
+the first error. Anything else needs the [admin API](/flarebell/admin-api/).
+Services and rules are cached, so a change takes a minute or two.
+
+### Rule settings
+
+| Setting | What it does | Default | Allowed |
+| --- | --- | --- | --- |
+| `count` | How many of the same error open an alert. | 5 | 1 to 1,000,000 |
+| `windowMin` | The period for `count`, in minutes. | 5 | 1 to 1,440 |
+| `cooldownMin` | The least time between reminder emails, in minutes. A reminder is only sent if more errors arrived since the last email. | 30 | 1 to 10,080 |
+| `resolveAfterMin` | Minutes without an error before the alert resolves itself. | 30 | 1 to 10,080 |
+| `hourlyCap` | The most alert emails one person gets in an hour. Extra alerts are held back and replaced by one summary email. | 20 | 1 to 1,000 |
+| `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. | `true` | `true` or `false` |
+| `routePattern` | The routes the rule covers: a path starting with `/`, optionally ending in `*`. `null` means every route. | `null` | Starts with `/` |
+
+A service can have one rule per `routePattern`. When several rules match a route, the most
+specific one wins: the longest pattern, and a rule with no pattern last. A route that no
+rule matches uses the default rule.
+
+Only the `production` environment sends emails unless the app lists others. An error in
+another environment is still recorded and shows on the alerts page, but sends no email.
