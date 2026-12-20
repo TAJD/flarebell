@@ -249,6 +249,66 @@ describe("members", () => {
 		]);
 	});
 
+	const seedIncident = (
+		serviceId: string,
+		state: string,
+		title: string,
+		environment = "production"
+	) =>
+		env.DB.prepare(
+			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state,
+				count, first_seen_at, last_seen_at, updated_at)
+			VALUES (?, 'default', ?, ?, ?, ?, ?, 7, 1, 1, 1)`
+		)
+			.bind(crypto.randomUUID(), serviceId, environment, title, title, state)
+			.run();
+
+	const joinTeam = async (teamId: string, email: string) => {
+		await api("POST", `/teams/${teamId}/members`, { email });
+		const path = await confirmationPath(email);
+		await emails.reset();
+		return path;
+	};
+
+	it("sends one email listing the team's open alerts when someone confirms", async () => {
+		const service = await createService();
+		await seedIncident(service.id, "open", "Open one");
+		await seedIncident(service.id, "acked", "Acked one");
+		await seedIncident(service.id, "regressed", "Back one");
+		await seedIncident(service.id, "resolved", "Ended one");
+		await seedIncident(service.id, "observing", "Quiet one");
+		await seedIncident(service.id, "open", "Muted one", "staging");
+		await seedIncident((await createService()).id, "open", "Other team's one");
+
+		const path = await joinTeam(service.teamId, "late@x.test");
+		await Promise.all([request(path, { method: "POST" }), request(path, { method: "POST" })]);
+		await request(path, { method: "POST" });
+
+		const sent = await emails.sent();
+		expect(sent.map((e) => e.to)).toEqual(["late@x.test"]);
+		expect(sent[0].subject).toMatch(/^3 alerts are already open for team/);
+		for (const title of ["Open one", "Acked one", "Back one"]) {
+			expect(sent[0].text).toContain(title);
+		}
+		expect(sent[0].text).not.toMatch(/Ended one|Quiet one|Muted one|Other team's one/);
+		expect(sent[0].text).toContain("/admin/alerts/");
+	});
+
+	it("sends nothing on confirming when no alert is open", async () => {
+		const service = await createService();
+		await request(await joinTeam(service.teamId, "calm@x.test"), { method: "POST" });
+		expect(await emails.sent()).toEqual([]);
+	});
+
+	it("still confirms someone when the open alerts can't be emailed", async () => {
+		const service = await createService();
+		await seedIncident(service.id, "open", "Open one");
+		const path = await joinTeam(service.teamId, "bounce@x.test");
+		const res = await request(path, { method: "POST" }, failWith("E_DELIVERY_FAILED"));
+		expect(res.status).toBe(200);
+		expect(await res.text()).toContain("confirmed");
+	});
+
 	it("turns away a link that is unknown, expired or replaced", async () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		const team = await createTeam();

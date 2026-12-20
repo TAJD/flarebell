@@ -2,7 +2,9 @@ import { z } from "zod";
 import type { TeamMemberRow } from "../db/schema";
 import type { Env } from "../env";
 import { createNotifier, describeError } from "../notifier/email";
+import { sendOpenAlerts } from "../notifier/index";
 import { renderConfirmation } from "../notifier/render";
+import { reportSelf } from "../notifier/self";
 import { audit, now, type ServiceCtx } from "./context";
 import { NotFoundError, orConflict } from "./errors";
 import { getTeam, TeamId } from "./teams";
@@ -171,12 +173,20 @@ export async function confirmMember(env: Env, token: string) {
 	const invitation = await findInvitation(env, token);
 	if (invitation.verified_at === null) {
 		const { id, org_id: orgId, email } = invitation;
-		await env.DB.batch([
+		const [confirmed] = await env.DB.batch([
 			env.DB.prepare(
-				"UPDATE team_members SET verified_at = ? WHERE org_id = ? AND id = ? AND verify_token_hash = ?"
+				"UPDATE team_members SET verified_at = ? WHERE org_id = ? AND id = ? AND verify_token_hash = ? AND verified_at IS NULL"
 			).bind(now(), orgId, id, await sha256(token)),
 			audit({ env, orgId, actor: email }, "member.confirm", id),
 		]);
+		// Two presses can both get here; only the one that changed the row sends.
+		if (confirmed.meta.changes > 0) {
+			try {
+				await sendOpenAlerts(env, orgId, id);
+			} catch (err) {
+				await reportSelf(env, "notifier", err);
+			}
+		}
 	}
 	return invitation;
 }

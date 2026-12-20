@@ -23,6 +23,7 @@ Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in:
 - **Team.** Choose a team, or **A new team**. A new team needs a name and a first email
   address. Flarebell emails that address a confirmation link, and they don't get alerts
   until they open it and press **Confirm my address**. The link works for 7 days.
+  Confirming late doesn't mean missing open alerts: they get one email listing them.
 - **Environment.** Only this environment sends alerts. Errors from other environments are
   recorded but send no email.
 - **When to alert.** **On the first error**, or **After 5 of the same error in 5 minutes**.

@@ -1,7 +1,13 @@
 import type { Env } from "../env";
 import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
 import { createNotifier, describeError } from "./email";
-import { type CappedAlert, renderAlert, renderNobody, renderSummary } from "./render";
+import {
+	type CappedAlert,
+	renderAlert,
+	renderNobody,
+	renderOpenAlerts,
+	renderSummary,
+} from "./render";
 import { emailOperator, reportSelf } from "./self";
 
 const HOUR_SEC = 3600;
@@ -184,6 +190,34 @@ async function sendSummary(env: Env, { id, orgId, recipient }: SummaryMessage): 
 			status: "sent",
 		}),
 	]);
+}
+
+export async function sendOpenAlerts(env: Env, orgId: string, memberId: string): Promise<void> {
+	const { results } = await env.DB.prepare(
+		`SELECT i.id, s.name AS service, i.title, i.environment, i.state, i.count, i.last_seen_at,
+			m.email, t.name AS team
+		FROM team_members m
+		JOIN teams t ON t.org_id = m.org_id AND t.id = m.team_id
+		JOIN services s ON s.org_id = m.org_id AND s.team_id = m.team_id
+		JOIN incidents i ON i.org_id = m.org_id AND i.service_id = s.id
+		WHERE m.org_id = ? AND m.id = ? AND i.state IN ('open', 'acked', 'regressed')
+			AND i.environment IN (SELECT value FROM json_each(s.alert_environments_json))
+		ORDER BY i.last_seen_at DESC`
+	)
+		.bind(orgId, memberId)
+		.all<CappedAlert & { email: string; team: string }>();
+	if (results.length === 0) return;
+
+	const [{ email, team }] = results;
+	await createNotifier(env).send({ to: email, ...renderOpenAlerts(team, results, env.PUBLIC_URL) });
+	await log(env.DB, {
+		orgId,
+		incidentId: null,
+		messageId: `joined:${memberId}`,
+		transition: "joined",
+		recipient: email,
+		status: "sent",
+	}).run();
 }
 
 export function log(db: D1Database, entry: LogEntry): D1PreparedStatement {

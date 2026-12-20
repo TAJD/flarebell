@@ -244,18 +244,34 @@ const STANDING: Partial<Record<IncidentState, string>> = {
 	resolved: "Resolved",
 };
 
-export function renderSummary(capped: CappedAlert[], publicUrl: string): Content {
-	const intro =
-		"You reached your hourly limit of alert emails, so these came as one email. This is how each alert stands now.";
-	const alerts = capped.map((a) => ({
+const alertList = (alerts: CappedAlert[], publicUrl: string) =>
+	alerts.map((a) => ({
 		title: a.title,
 		detail: `${appName(a.service, a.environment)}. ${STANDING[a.state]}, ${formatCount(a.count, "error")}, the last one at ${formatTime(a.last_seen_at)}.`,
 		url: new URL(`/admin/alerts/${a.id}`, publicUrl).href,
 	}));
+
+export function renderOpenAlerts(team: string, open: CappedAlert[], publicUrl: string): Content {
+	const one = open.length === 1;
+	const already = `${formatCount(open.length, "alert")} ${one ? "is" : "are"} already open`;
+	const intro = `You've confirmed your address, so you'll get ${team}'s alerts from now on. ${
+		one ? "This one" : "These"
+	} started before you joined:`;
+	return toContent(
+		`${already} for ${team}`,
+		{ heading: already },
+		[{ text: intro }, { alerts: alertList(open, publicUrl) }],
+		intro
+	);
+}
+
+export function renderSummary(capped: CappedAlert[], publicUrl: string): Content {
+	const intro =
+		"You reached your hourly limit of alert emails, so these came as one email. This is how each alert stands now.";
 	return toContent(
 		`${formatCount(capped.length, "more alert")}, over your hourly limit`,
 		{ heading: "Over your hourly limit" },
-		[{ text: intro }, { alerts }],
+		[{ text: intro }, { alerts: alertList(capped, publicUrl) }],
 		intro
 	);
 }
