@@ -29,6 +29,9 @@ Services and rules are cached, so a change takes a minute or two.
 | `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. | `true` | `true` or `false` |
 | `routePattern` | The routes the rule covers: a path starting with `/`, optionally ending in `*`. `null` means every route. | `null` | Starts with `/` |
 
+The rules go by when errors happened, not when they arrived, so errors sent late still open
+an alert. Such an alert stays open for `resolveAfterMin` from when it opened.
+
 A service can have one rule per `routePattern`. When several rules match a route, the most
 specific one wins: the longest pattern, and a rule with no pattern last. A route that no
 rule matches uses the default rule.

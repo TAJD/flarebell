@@ -18,6 +18,7 @@ const SYNC_INTERVAL_SEC = 5 * 60;
 const RETRY_BASE_SEC = 30;
 const RETRY_MAX_SEC = 60 * 60;
 const MAX_RETRIES = 10;
+const MAX_AGE_SEC = 7 * 24 * 60 * 60;
 
 interface Stored {
 	id: string;
@@ -41,6 +42,7 @@ interface Stored {
 	retries: number;
 	retryAt?: number;
 	resolvedAt?: number;
+	openedAt?: number;
 }
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -67,14 +69,18 @@ export class Incident extends DurableObject<Env> {
 		if (s.state === "expired") this.setState(s, "observing");
 
 		let added = 0;
+		const bucketed: number[] = [];
 		for (const event of input.events) {
-			const second = Math.min(event.timestamp, at);
+			// A time this far out means a wrong clock, so the error must still be able to alert.
+			const wrong = event.timestamp > at || event.timestamp < at - MAX_AGE_SEC;
+			const second = wrong ? at : event.timestamp;
 			if (!isActive(s.state) && !(s.resolvedAt !== undefined && second < s.resolvedAt)) {
 				this.ctx.storage.sql.exec(
 					"INSERT INTO buckets VALUES (?, ?) ON CONFLICT (second) DO UPDATE SET count = count + excluded.count",
 					second,
 					event.count
 				);
+				bucketed.push(second);
 			}
 			added += event.count;
 			s.firstSeenAt = Math.min(s.firstSeenAt, second);
@@ -87,8 +93,8 @@ export class Incident extends DurableObject<Env> {
 		if (isActive(s.state)) {
 			s.count += added;
 			this.notifyIfStillFiring(s, at);
-		} else {
-			this.openIfOverThreshold(s, at);
+		} else if (bucketed.length > 0) {
+			this.openIfOverThreshold(s, at, Math.min(...bucketed), Math.max(...bucketed));
 		}
 
 		this.save(s);
@@ -117,9 +123,7 @@ export class Incident extends DurableObject<Env> {
 	async resolve(): Promise<boolean> {
 		const s = this.load();
 		if (!s || !isActive(s.state)) return false;
-		this.setState(s, "resolved");
-		s.resolvedAt = now();
-		this.ctx.storage.sql.exec("DELETE FROM buckets");
+		this.markResolved(s, now());
 		this.save(s);
 		await this.flush();
 		return true;
@@ -131,10 +135,9 @@ export class Incident extends DurableObject<Env> {
 		const at = now();
 		if (s.state === "observing" && at >= s.lastSeenAt + OBSERVING_EXPIRY_SEC) {
 			this.setState(s, "expired");
-		} else if (isActive(s.state) && at >= s.lastSeenAt + s.rule.resolveAfterMin * 60) {
-			this.setState(s, "resolved");
+		} else if (isActive(s.state) && at >= this.resolveDueAt(s)) {
+			this.markResolved(s, at);
 			this.notify(s, "resolved", at);
-			this.ctx.storage.sql.exec("DELETE FROM buckets");
 		} else {
 			this.notifyIfStillFiring(s, at);
 		}
@@ -176,18 +179,44 @@ export class Incident extends DurableObject<Env> {
 		s.dirty = true;
 	}
 
-	private openIfOverThreshold(s: Stored, at: number): void {
+	private markResolved(s: Stored, at: number): void {
+		this.setState(s, "resolved");
+		s.resolvedAt = at;
+		this.ctx.storage.sql.exec("DELETE FROM buckets");
+	}
+
+	// A late error can open an alert whose last error is already old.
+	private resolveDueAt(s: Stored): number {
+		return Math.max(s.lastSeenAt, s.openedAt ?? 0) + s.rule.resolveAfterMin * 60;
+	}
+
+	private openIfOverThreshold(s: Stored, at: number, from: number, to: number): void {
 		const { sql } = this.ctx.storage;
-		sql.exec("DELETE FROM buckets WHERE second <= ?", at - s.rule.windowMin * 60);
-		const { count, since } = sql
-			.exec<{ count: number; since: number }>(
-				"SELECT COALESCE(SUM(count), 0) AS count, COALESCE(MIN(second), 0) AS since FROM buckets"
+		sql.exec("DELETE FROM buckets WHERE second < ?", at - MAX_AGE_SEC);
+		if (!s.rule.enabled) return;
+		const window = s.rule.windowMin * 60;
+		// The latest period with enough errors, looking only at periods the new ones fall in.
+		const [found] = sql
+			.exec<{ since: number }>(
+				`SELECT since FROM (
+					SELECT second, SUM(count) OVER period AS total, MIN(second) OVER period AS since
+					FROM buckets WHERE second > ? AND second < ?
+					WINDOW period AS (ORDER BY second RANGE BETWEEN ${window - 1} PRECEDING AND CURRENT ROW)
+				) WHERE total >= ? ORDER BY second DESC LIMIT 1`,
+				from - window,
+				to + window,
+				s.rule.count
 			)
+			.toArray();
+		if (!found) return;
+		const { since } = found;
+		const { count } = sql
+			.exec<{ count: number }>("SELECT SUM(count) AS count FROM buckets WHERE second >= ?", since)
 			.one();
-		if (!s.rule.enabled || count < s.rule.count) return;
 		const transition = s.state === "resolved" ? "regressed" : "open";
 		s.count = count;
 		s.since = since;
+		s.openedAt = at;
 		this.setState(s, transition);
 		this.notify(s, transition, at);
 	}
@@ -325,7 +354,7 @@ export class Incident extends DurableObject<Env> {
 		if (s.retryAt !== undefined) due.push(s.retryAt);
 		if (s.state === "observing") due.push(s.lastSeenAt + OBSERVING_EXPIRY_SEC);
 		if (isActive(s.state)) {
-			due.push(s.lastSeenAt + s.rule.resolveAfterMin * 60);
+			due.push(this.resolveDueAt(s));
 			if (s.retries === 0 && s.total > s.syncedTotal) due.push(s.syncedAt + SYNC_INTERVAL_SEC);
 			if (isFiring(s.state) && s.rule.enabled && s.count > s.notifiedCount) {
 				due.push(s.notifiedAt + s.rule.cooldownMin * 60);

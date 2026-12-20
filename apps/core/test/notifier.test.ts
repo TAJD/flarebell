@@ -281,6 +281,26 @@ describe("rendering", () => {
 		]);
 	});
 
+	it("says when late errors happened", () => {
+		const since = message("projektor-api").incident.since;
+		const late = (lastSeenAt: number, count: number, transition: Transition = "open") =>
+			renderAlert(
+				{
+					...message("projektor-api", { count, since, lastSeenAt }, { transition }),
+					at: since + 3600,
+				},
+				"https://flarebell.test"
+			).text.split("\n")[2];
+		expect(late(since, 1)).toBe("1 error at 2026-12-18 14:02 UTC, received late.");
+		expect(late(since + 120, 5)).toBe(
+			"5 errors between 2026-12-18 14:02 UTC and 2026-12-18 14:04 UTC, received late."
+		);
+		expect(late(since, 1, "regressed")).toBe(
+			"This was resolved and is failing again: 1 error at 2026-12-18 14:02 UTC, received late."
+		);
+		expect(late(since + 3600 - 300, 5)).toBe("5 errors since 2026-12-18 14:02 UTC.");
+	});
+
 	it("shows the first five frames of an Elixir stack", () => {
 		const stack = [
 			"    (my_app 0.1.0) lib/my_app/worker.ex:21: MyApp.Worker.perform/1",
