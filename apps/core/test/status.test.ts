@@ -275,6 +275,38 @@ describe("apps that aren't registered", () => {
 	});
 });
 
+describe("an app that alerts nobody", () => {
+	const NOBODY = "Nobody gets alerts";
+
+	it("says so on the list, only on the apps it applies to", async () => {
+		await seedApp({ name: "quiet", members: [["w@x.test", false]] });
+		await seedApp({ name: "empty", members: [] });
+		await seedApp({ name: "heard", members: [["a@x.test", true]] });
+		const { text } = await get("/admin/apps");
+		const rows = text.split("<li>").slice(1);
+		const row = (name: string) => rows.find((r) => r.includes(`>${name}</span>`));
+		expect(row("quiet")).toContain(NOBODY);
+		expect(row("empty")).toContain(NOBODY);
+		expect(row("heard")).not.toContain(NOBODY);
+	});
+
+	it.each<[string, Seed["members"], string]>([
+		["is unconfirmed", [["w@x.test", false]], "open the link in their confirmation email"],
+		["is on the team", [], "admin API"],
+	])("says what to do near the top of the page when nobody %s", async (_, members, advice) => {
+		const { path } = await seedApp({ members });
+		const { text } = await get(path);
+		const top = text.slice(0, text.indexOf("Who gets alerts"));
+		expect(top).toContain(NOBODY);
+		expect(top).toContain(advice);
+	});
+
+	it("says nothing once someone has confirmed", async () => {
+		const { path } = await seedApp();
+		expect((await get(path)).text).not.toContain(NOBODY);
+	});
+});
+
 describe("sending a test alert", () => {
 	it("emails each confirmed member, and only them, and logs it", async () => {
 		const { serviceId, path } = await seedApp({

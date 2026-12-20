@@ -200,6 +200,7 @@ function appRow(app: AppRow): Content {
 	return html`<li><a class="app" href="${setupHref(app.id)}">
 <span class="t">${app.name}</span>
 <span class="meta">
+${app.alertsSomeone ? "" : html`<span><strong>Nobody gets alerts</strong></span>`}
 <span>Team: ${app.team}</span>
 <span>Alerts from: ${app.environments.join(", ")}</span>
 <span>${app.outside ? "Outside Cloudflare" : "Cloudflare Worker"}</span>
@@ -308,6 +309,16 @@ ${
 }`;
 }
 
+function nobody(app: App): Content | "" {
+	if (app.members.some((m) => m.confirmed)) return "";
+	return html`<div class="notice"><p><strong>Nobody gets alerts</strong> for this app.</p>
+<p>${
+		app.members.length
+			? "No one on the team has confirmed their address yet. Ask them to open the link in their confirmation email. If it has expired or never arrived, press Send a new link under Members below. The old link then stops working."
+			: "No one is on this app's team. Add someone with the admin API."
+	}</p></div>`;
+}
+
 function people(app: App): Content {
 	return html`<h2>Who gets alerts</h2>
 <dl>
@@ -412,6 +423,7 @@ function renderSetup(app: App, env: AdminEnv["Bindings"], notes: Notes): Content
 		app.name,
 		html`${emailNotice(notes.email)}
 <p class="note">All times are in UTC.</p>
+${nobody(app)}
 ${status(app)}
 ${people(app)}
 ${testAlert(app, notes.testProblem)}

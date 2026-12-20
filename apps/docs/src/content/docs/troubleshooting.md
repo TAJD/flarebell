@@ -51,6 +51,16 @@ The app isn't reaching Flarebell, or reports under a name nobody registered.
 A Worker only shows a time once it reports an error. For an app outside Cloudflare, see
 [the answers to `POST /v1/events`](/flarebell/send-other/#limits-and-answers).
 
+## Nobody gets alerts
+
+The Apps list and an app's page say **Nobody gets alerts** when no one on the app's team has
+confirmed their address, so no alert can be emailed. Every app of that team is affected.
+
+- If someone is waiting to confirm, ask them to open the link in their confirmation email.
+  If it has expired or never arrived, open the app's page and press **Send a new link** beside
+  their address. The old link then stops working.
+- If no one is on the team, add someone with the [admin API](/flarebell/admin-api/).
+
 ## An error happened but no email came
 
 Open the alert's page first. It says if **Nobody was emailed** because no one on the app's

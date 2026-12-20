@@ -10,13 +10,16 @@ export interface AppRow {
 	environments: string[];
 	outside: boolean;
 	lastHeardAt: number | null;
+	alertsSomeone: boolean;
 }
 
 export async function listApps({ env, orgId }: ServiceCtx): Promise<AppRow[]> {
 	const { results } = await env.DB.prepare(
 		`SELECT s.id, s.name, t.name AS team, s.alert_environments_json AS environments,
 			s.last_heard_at AS lastHeardAt,
-			EXISTS (SELECT 1 FROM integrations i WHERE i.org_id = s.org_id AND i.service_id = s.id) AS outside
+			EXISTS (SELECT 1 FROM integrations i WHERE i.org_id = s.org_id AND i.service_id = s.id) AS outside,
+			EXISTS (SELECT 1 FROM team_members m WHERE m.org_id = s.org_id AND m.team_id = s.team_id
+				AND m.verified_at IS NOT NULL) AS alertsSomeone
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? ORDER BY s.name`
 	)
@@ -28,11 +31,13 @@ export async function listApps({ env, orgId }: ServiceCtx): Promise<AppRow[]> {
 			environments: string;
 			lastHeardAt: number | null;
 			outside: number;
+			alertsSomeone: number;
 		}>();
 	return results.map((row) => ({
 		...row,
 		environments: JSON.parse(row.environments) as string[],
 		outside: row.outside === 1,
+		alertsSomeone: row.alertsSomeone === 1,
 	}));
 }
 
