@@ -147,7 +147,7 @@ Fill in the `[vars]` section of `wrangler.production.toml`:
 | Setting | Value |
 | --- | --- |
 | `PUBLIC_URL` | `https://flarebell.example.com`. Used in confirmation links and to choose the sender. |
-| `OPERATOR_EMAIL` | Your address, such as `you@example.com`. Receives mail when Flarebell itself fails. It must be a verified destination address ([step 4](#4-set-up-email)). |
+| `OPERATOR_EMAIL` | Your address, such as `you@example.com`. Receives mail when Flarebell itself fails, and when an alert reaches nobody. It must be a verified destination address ([step 4](#4-set-up-email)). |
 | `ACCESS_TEAM_DOMAIN` | `<team-name>.cloudflareaccess.com`. Host only, no `https://`. |
 | `ACCESS_AUD` | The AUD tag from [step 5](#5-protect-the-admin-api-with-access). |
 | `EMAIL_FROM` | Optional. Leave it `""` to send from `alerts@flarebell.example.com` (the host of `PUBLIC_URL`). |

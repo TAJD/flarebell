@@ -6,7 +6,7 @@ import type { Email } from "./email";
 const STACK_LINES = 5;
 const SUBJECT_MAX = 200;
 
-type Content = Omit<Email, "to">;
+export type Content = Omit<Email, "to">;
 
 export interface CappedAlert {
 	id: string;
@@ -280,6 +280,31 @@ export function renderTest(app: string, url: string): Content {
 		},
 		{ button: "See the app", url },
 	]);
+}
+
+export function renderNobody(
+	{ incident }: NotificationMessage,
+	{ team, members }: { team: string; members: number },
+	publicUrl: string
+): Content {
+	const app = appName(incident.serviceName, incident.environment);
+	const who = members
+		? `Nobody on ${team} has confirmed their address yet`
+		: `Nobody is on ${team} yet`;
+	return toContent(
+		`Nobody was emailed about an alert in ${app}`,
+		{ heading: "Nobody was emailed about an alert", sub: app },
+		[
+			{ text: `${incident.title} started failing at ${formatTime(incident.since)}.` },
+			{ text: `${who}, so no one was told.` },
+			{
+				button: "See who gets alerts",
+				url: new URL(`/admin/apps/${incident.serviceId}`, publicUrl).href,
+			},
+			{ text: "You got this because you're the operator of this Flarebell." },
+		],
+		who
+	);
 }
 
 export function renderSelfError(where: string, error: ErrorInfo): Content {

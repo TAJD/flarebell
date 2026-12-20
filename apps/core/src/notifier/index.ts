@@ -1,8 +1,8 @@
 import type { Env } from "../env";
 import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
 import { createNotifier, describeError } from "./email";
-import { type CappedAlert, renderAlert, renderSummary } from "./render";
-import { reportSelf } from "./self";
+import { type CappedAlert, renderAlert, renderNobody, renderSummary } from "./render";
+import { emailOperator, reportSelf } from "./self";
 
 const HOUR_SEC = 3600;
 const RETRY_BASE_SEC = 30;
@@ -36,10 +36,10 @@ export async function consumeNotifications(
 }
 
 async function sendAlert(env: Env, message: NotificationMessage): Promise<void> {
-	const { orgId, serviceId, serviceName, id: incidentId } = message.incident;
+	const { orgId, serviceId, id: incidentId } = message.incident;
 	const recipients = await verifiedMembers(env.DB, orgId, serviceId);
 	if (recipients.length === 0) {
-		await reportSelf(env, "notifier", new Error(`${serviceName} has no verified team members`));
+		if (message.transition !== "resolved") await reportNobody(env, message);
 		return;
 	}
 	const notifier = createNotifier(env);
@@ -71,6 +71,21 @@ async function sendAlert(env: Env, message: NotificationMessage): Promise<void> 
 	if (failures.length > 0) {
 		throw new Error(`${failures.length} of ${recipients.length} emails failed: ${failures[0]}`);
 	}
+}
+
+async function reportNobody(env: Env, message: NotificationMessage): Promise<void> {
+	const { orgId, serviceId, serviceName } = message.incident;
+	console.warn("an alert reached nobody", { serviceName });
+	const team = await env.DB.prepare(
+		`SELECT t.name AS team,
+			(SELECT COUNT(*) FROM team_members m WHERE m.org_id = s.org_id AND m.team_id = s.team_id) AS members
+		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
+		WHERE s.org_id = ? AND s.id = ?`
+	)
+		.bind(orgId, serviceId)
+		.first<{ team: string; members: number }>();
+	if (!team) return;
+	await emailOperator(env, `nobody:${serviceId}`, renderNobody(message, team, env.PUBLIC_URL));
 }
 
 async function verifiedMembers(

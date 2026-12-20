@@ -18,6 +18,7 @@ address in mail rules.
 | Over your hourly limit | `N more alerts, over your hourly limit` | You reached `hourlyCap`. This one email links to each alert it replaces and says how it stands now. |
 | Confirm alerts | `Confirm your alerts for <team>` | Sent when someone is added to a team. They get no alerts until they select **Confirm my address**. The link works for 7 days. |
 | Test alert | `Test alert for <app>` | Sent by **Send a test email** on the app's page. Nothing is wrong with the app. |
+| Nobody was emailed | `Nobody was emailed about an alert in <app>` | No one on the app's team has confirmed their address, so the alert reached nobody. **See who gets alerts** opens the app's page. Only the `OPERATOR_EMAIL` address gets it. |
 | Internal error | `Flarebell hit an error in <place>:` | Flarebell itself failed. Only the `OPERATOR_EMAIL` address gets it. |
 
 An alert email shows the error message, how many errors and since when, a **See the alert**
