@@ -175,6 +175,25 @@ describe("retries", () => {
 	it("rejects a queue it doesn't know, so the batch is retried", async () => {
 		await expect(consume([{}], env, "other")).rejects.toThrow("No consumer for queue other");
 	});
+
+	it("rejects a queue that only resembles a known one", async () => {
+		for (const queue of ["fb-test-error-events-dlq", "myerror-events", "notifications-dlq"]) {
+			await expect(consume([{}], env, queue)).rejects.toThrow(`No consumer for queue ${queue}`);
+		}
+	});
+
+	it("records events from a queue named for a second copy", async () => {
+		const e = event(newRoute());
+		const { acked } = await consume([e], env, "fb-test-error-events");
+		expect(acked).toEqual(["m0"]);
+		expect(await incident(e)).not.toBeNull();
+	});
+
+	it("sends a second copy's notifications to the notifier", async () => {
+		const { acked, retried } = await consume([{}], env, "fb-test-notifications");
+		expect(acked).toEqual([]);
+		expect(retried).toEqual(["m0"]);
+	});
 });
 
 describe("samples", () => {

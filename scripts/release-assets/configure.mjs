@@ -11,6 +11,9 @@ const KEYS = [
 	"accessAud",
 ];
 const MAY_BE_EMPTY = ["emailFrom", "operatorEmail"];
+const DEFAULT_NAME = "flarebell";
+const NAME_RULE =
+	"name must be 1 to 40 characters: lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen";
 
 const fail = (problems) => {
 	console.error(`configure: ${problems.join("\n")}`);
@@ -32,13 +35,20 @@ if (values === null || typeof values !== "object" || Array.isArray(values)) {
 
 const problems = [];
 for (const key of Object.keys(values)) {
-	if (!KEYS.includes(key)) problems.push(`unknown key: ${key}`);
+	if (!KEYS.includes(key) && key !== "name") problems.push(`unknown key: ${key}`);
 }
 for (const key of KEYS) {
 	if (!(key in values)) problems.push(`missing key: ${key}`);
 	else if (typeof values[key] !== "string") problems.push(`${key} must be a string`);
 	else if (values[key].trim() === "" && !MAY_BE_EMPTY.includes(key)) {
 		problems.push(`${key} must not be empty`);
+	}
+}
+
+if ("name" in values) {
+	if (typeof values.name !== "string") problems.push("name must be a string");
+	else if (!/^[a-z][a-z0-9-]{0,39}$/.test(values.name) || values.name.endsWith("-")) {
+		problems.push(NAME_RULE);
 	}
 }
 
@@ -56,7 +66,43 @@ const kv = config && find(config.kv_namespaces, "binding", "KV");
 if (config && !db) problems.push('wrangler.template.json has no d1_databases binding "DB"');
 if (config && !kv) problems.push('wrangler.template.json has no kv_namespaces binding "KV"');
 
+const name = typeof values.name === "string" ? values.name : DEFAULT_NAME;
+const renames = [];
+if (config && name !== DEFAULT_NAME) {
+	const queues = config.queues ?? {};
+	const bucket = find(config.r2_buckets, "binding", "SAMPLES");
+	const targets = [
+		["queues producer ERROR_EVENTS", find(queues.producers, "binding", "ERROR_EVENTS"), "queue"],
+		["queues producer NOTIFICATIONS", find(queues.producers, "binding", "NOTIFICATIONS"), "queue"],
+		["consumer for error-events", find(queues.consumers, "queue", "error-events"), "queue"],
+		["consumer for notifications", find(queues.consumers, "queue", "notifications"), "queue"],
+		[
+			"dead_letter_queue on the error-events consumer",
+			find(queues.consumers, "queue", "error-events"),
+			"dead_letter_queue",
+		],
+		[
+			"dead_letter_queue on the notifications consumer",
+			find(queues.consumers, "queue", "notifications"),
+			"dead_letter_queue",
+		],
+		["r2_buckets binding SAMPLES", bucket, "bucket_name"],
+	];
+	for (const [label, object, field] of targets) {
+		if (object?.[field]) renames.push({ object, field });
+		else problems.push(`wrangler.template.json has no ${label}, so it cannot be renamed`);
+	}
+}
+
 if (problems.length > 0) fail(problems);
+
+if (name !== DEFAULT_NAME) {
+	config.name = name;
+	db.database_name = name;
+	for (const { object, field } of renames) {
+		object[field] = field === "bucket_name" ? `${name}-samples` : `${name}-${object[field]}`;
+	}
+}
 
 config.account_id = values.accountId;
 config.workers_dev = false;

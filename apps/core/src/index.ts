@@ -33,17 +33,18 @@ app.route("/admin", admin);
 app.route("/verify", verify);
 app.route("/v1", ingest);
 
+const isQueue = (queue: string, base: string) => queue === base || queue.endsWith(`-${base}`);
+
 export default {
 	fetch: app.fetch,
 	async queue(batch, env) {
-		switch (batch.queue) {
-			case "error-events":
-				return consumeErrorEvents(batch as MessageBatch<ErrorEvent>, env);
-			case "notifications":
-				return consumeNotifications(batch as MessageBatch<QueuedNotification>, env);
-			default:
-				throw new Error(`No consumer for queue ${batch.queue}`);
+		if (isQueue(batch.queue, "error-events")) {
+			return consumeErrorEvents(batch as MessageBatch<ErrorEvent>, env);
 		}
+		if (isQueue(batch.queue, "notifications")) {
+			return consumeNotifications(batch as MessageBatch<QueuedNotification>, env);
+		}
+		throw new Error(`No consumer for queue ${batch.queue}`);
 	},
 	async scheduled(_controller, env) {
 		await sendCatchUps(env);
