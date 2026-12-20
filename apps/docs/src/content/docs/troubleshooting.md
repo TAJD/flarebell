@@ -87,6 +87,42 @@ The Worker answers `503` on `/admin` until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`
 The `FLAREBELL` service binding needs the `flarebell` Worker to exist already. Deploy
 Flarebell first, then the app.
 
+## An app outside Cloudflare gets 403
+
+Cloudflare's bot protection on your domain can stop an app's server before its request
+reaches Flarebell. The errors are then lost, and nothing appears on the dashboard. Apps that
+report through a service binding aren't affected.
+
+Look at the response. Flarebell never answers `/v1/` with `403`. A `403` with the header
+`cf-mitigated: challenge` and an HTML body is a
+[Cloudflare challenge](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/),
+which a server can't solve. To test, run this **on the app's server**:
+
+```bash
+curl -i -X POST https://flarebell.example.com/v1/events
+```
+
+A JSON answer came from Flarebell. It doesn't prove that your app's own requests get
+through, so check those too.
+
+In the Cloudflare dashboard, open your domain's **Security** > **Analytics** > **Events**.
+The **Service** field of the blocked request names the feature. Then pick a fix:
+
+| Service | Fix | What it exposes |
+| --- | --- | --- |
+| Bot Fight Mode (Free plan) | It [can't be skipped by a custom rule](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/). Either turn it off, or add an [IP Access rule](https://developers.cloudflare.com/waf/tools/ip-access-rules/) (all plans) that allows the app server's fixed IP address. | Turning it off removes bot challenges from the whole domain. An allowed address [skips your custom rules, rate limits and other security checks](https://developers.cloudflare.com/waf/tools/ip-access-rules/actions/) too. |
+| Super Bot Fight Mode (Pro and higher) | A [custom rule with the Skip action](https://developers.cloudflare.com/waf/custom-rules/skip/) for **All Super Bot Fight Mode rules**. | Anyone can reach the matching paths without bot checks. |
+| Custom rules, managed rules, Browser Integrity Check or Security Level | A [Skip rule](https://developers.cloudflare.com/waf/custom-rules/skip/options/) (all plans) for that feature only. | Anyone can reach the matching paths without that check. |
+
+Limit a Skip rule to Flarebell's reporting paths:
+
+```txt
+(http.host eq "flarebell.example.com" and starts_with(http.request.uri.path, "/v1/"))
+```
+
+Those paths still need a signed assertion or a token from Flarebell, and events are
+[rate limited](/flarebell/send-other/#limits-and-answers).
+
 ## Apps outside Cloudflare get 503 or 401
 
 `503` from `/v1/auth/token` or `/v1/events` means the `TOKEN_SIGNING_KEY` secret isn't set
