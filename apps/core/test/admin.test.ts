@@ -71,7 +71,7 @@ const auditFor = async (target: string) =>
 
 async function confirmationPath(email: string): Promise<string> {
 	const received = (await emails.sent()).filter((e) => e.to === email);
-	const link = received.at(-1)?.text.match(/Confirm: (\S+)/)?.[1] as string;
+	const link = received.at(-1)?.text.match(/Confirm my address: (\S+)/)?.[1] as string;
 	return new URL(link).pathname;
 }
 

@@ -262,7 +262,7 @@ describe("connecting an app outside Cloudflare with a new team", () => {
 		expect(sent).toHaveLength(1);
 		expect(sent[0].to).toBe("oncall@example.test");
 		expect(sent[0].text).toContain("Platform");
-		expect(sent[0].text).toMatch(/Confirm: https:\/\/flarebell\.test\/verify\//);
+		expect(sent[0].text).toMatch(/Confirm my address: https:\/\/flarebell\.test\/verify\//);
 		expect((await get(path)).text).not.toContain("Confirmation email not sent");
 	});
 

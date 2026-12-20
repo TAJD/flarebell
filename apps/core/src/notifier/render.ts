@@ -1,4 +1,5 @@
 import type { ErrorInfo } from "@flarebell/shared";
+import type { IncidentState } from "../db/schema";
 import type { NotificationMessage } from "../incident-types";
 import type { Email } from "./email";
 
@@ -8,14 +9,39 @@ const SUBJECT_MAX = 200;
 type Content = Omit<Email, "to">;
 
 export interface CappedAlert {
+	id: string;
 	title: string;
 	service: string;
-	transition: string;
-	alerts: number;
+	environment: string;
+	state: IncidentState;
+	count: number;
+	last_seen_at: number;
 }
 
-const formatTime = (sec: number) =>
-	`${new Date(sec * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const formatTime = (sec: number) => {
+	const at = new Date(sec * 1000);
+	const day = `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
+	return `${at.toISOString().slice(11, 16)} UTC on ${day}`;
+};
+
+const MESSAGE_MAX = 200;
+
+const oneLine = (message: string) => {
+	const line = message.replace(/\s+/g, " ").trim();
+	return line.length > MESSAGE_MAX ? `${line.slice(0, MESSAGE_MAX - 1)}…` : line;
+};
+
+const formatSpan = (from: number, to: number) => {
+	const [start, end] = [formatTime(from), formatTime(to)];
+	if (start === end) return `at ${start}`;
+	const [time, day] = start.split(" UTC on ");
+	return `between ${end.endsWith(` on ${day}`) ? time : start} and ${end}`;
+};
+
+const appName = (name: string, environment: string) =>
+	environment === "production" ? name : `${name} (${environment})`;
 
 const formatCount = (n: number, noun: string) =>
 	`${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
@@ -32,44 +58,64 @@ interface Header {
 	resolved?: boolean;
 }
 
-interface Block {
-	text: string;
-	pre?: boolean;
+type Block =
+	| { text: string; strong?: boolean }
+	| { pre: string }
+	| { button: string; url: string }
+	| { alerts: { title: string; detail: string; url: string }[] };
+
+const paragraph = (text: string, size = "font-size:16px;line-height:1.5") =>
+	`<p style="margin:0 0 16px;${size};white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(text)}</p>`;
+
+function blockHtml(block: Block): string {
+	if ("pre" in block) {
+		return `<pre style="margin:0 0 16px;padding:12px;background:#fdf4bd;font-family:Consolas,Menlo,monospace;font-size:14px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${escapeHtml(block.pre)}</pre>`;
+	}
+	if ("button" in block) {
+		return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td bgcolor="#c4122f" height="44" style="background:#c4122f;height:44px"><a href="${escapeHtml(block.url)}" style="display:block;padding:0 24px;line-height:44px;color:#ffffff;font-weight:bold;font-size:16px;text-decoration:none">${block.button}</a></td></tr></table>`;
+	}
+	if ("alerts" in block) {
+		const items = block.alerts.map(
+			({ title, detail, url }) =>
+				`<li style="margin:0 0 12px;font-size:16px;line-height:1.5;overflow-wrap:anywhere"><a href="${escapeHtml(url)}" style="color:${INK};font-weight:bold">${escapeHtml(title)}</a><br>${escapeHtml(detail)}</li>`
+		);
+		return `<ul style="margin:0 0 16px;padding-left:20px">${items.join("")}</ul>`;
+	}
+	return block.strong
+		? paragraph(block.text, "font-size:18px;line-height:1.4;font-weight:bold")
+		: paragraph(block.text);
 }
 
-function toContent(
-	subject: string,
-	paragraphs: string[],
-	header: Header,
-	blocks: Block[],
-	link?: { label: string; textLabel?: string; url: string }
-): Content {
+function blockText(block: Block): string {
+	if ("pre" in block) return block.pre;
+	if ("button" in block) return `${block.button}: ${block.url}`;
+	if ("alerts" in block) {
+		return block.alerts
+			.map(({ title, detail, url }) => `- ${title}\n  ${detail}\n  ${url}`)
+			.join("\n");
+	}
+	return block.text;
+}
+
+function toContent(subject: string, header: Header, blocks: Block[], preview?: string): Content {
 	const band = header.resolved ? "#eee5d8" : "#f4d320";
 	const headingColor = header.resolved ? INK : "#c4122f";
-	const body = blocks.map(({ text, pre }) =>
-		pre
-			? `<pre style="margin:0 0 16px;padding:12px;background:#fdf4bd;font-family:Consolas,Menlo,monospace;font-size:14px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${escapeHtml(text)}</pre>`
-			: `<p style="margin:0 0 16px;font-size:16px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(text)}</p>`
-	);
-	if (link) {
-		const url = escapeHtml(link.url);
-		body.push(
-			`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td bgcolor="#c4122f" height="44" style="background:#c4122f;height:44px"><a href="${url}" style="display:block;padding:0 24px;line-height:44px;color:#ffffff;font-weight:bold;font-size:16px;text-decoration:none">${link.label}</a></td></tr></table>`,
-			`<p style="margin:0;font-size:16px;line-height:1.5;overflow-wrap:anywhere"><a href="${url}" style="color:${INK}">${url}</a></p>`
-		);
-	}
 	const sub = header.sub
 		? `<p style="margin:8px 0 0;font-size:16px;line-height:1.5;font-weight:bold;color:${INK};overflow-wrap:anywhere">${escapeHtml(header.sub)}</p>`
 		: "";
-	const text = link ? [...paragraphs, `${link.textLabel ?? link.label}: ${link.url}`] : paragraphs;
+	// Mail apps show the first text in the body beside the subject.
+	const hidden = preview
+		? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(preview)}</div>\n`
+		: "";
+	const title = header.sub ? `${header.heading}\n${header.sub}` : header.heading;
 	return {
-		subject: `[flarebell] ${subject}`.replace(/\s+/g, " ").slice(0, SUBJECT_MAX),
-		text: `${text.join("\n\n")}\n`,
-		html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;font-family:Arial,sans-serif;color:${INK}"><tr><td align="center">
+		subject: subject.replace(/\s+/g, " ").slice(0, SUBJECT_MAX),
+		text: `${[title, ...blocks.map(blockText)].join("\n\n")}\n`,
+		html: `${hidden}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;font-family:Arial,sans-serif;color:${INK}"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px">
 <tr><td align="left" bgcolor="${band}" style="background:${band};padding:24px 16px;font-family:Arial,sans-serif"><h1 style="margin:0;font-family:'Arial Black',Arial,sans-serif;font-weight:900;font-size:24px;line-height:1.25;color:${headingColor};overflow-wrap:anywhere">${escapeHtml(header.heading)}</h1>${sub}</td></tr>
 <tr><td align="left" style="padding:24px 16px;font-family:Arial,sans-serif;color:${INK}">
-${body.join("\n")}
+${blocks.map(blockHtml).join("\n")}
 </td></tr>
 </table>
 </td></tr></table>`,
@@ -145,26 +191,13 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 	const { transition, incident } = message;
 	const errors = formatCount(incident.count, "error");
 	const since = formatTime(incident.since);
-	const service =
-		incident.environment === "production"
-			? incident.serviceName
-			: `${incident.serviceName} (${incident.environment})`;
-	const title = `${service}: ${incident.title}`;
-	const prefix = {
-		open: "",
-		still_firing: `still firing, ×${incident.count.toLocaleString("en-US")}: `,
-		resolved: "resolved: ",
-		regressed: "regressed: ",
-	}[transition];
-	const last = formatTime(incident.lastSeenAt);
-	const late =
-		message.at - incident.lastSeenAt > LATE_SEC
-			? `${errors} ${since === last ? `at ${since}` : `between ${since} and ${last}`}, received late.`
-			: undefined;
+	const service = appName(incident.serviceName, incident.environment);
+	const span = `${errors} ${formatSpan(incident.since, incident.lastSeenAt)}`;
+	const late = message.at - incident.lastSeenAt > LATE_SEC ? `${span}, received late.` : undefined;
 	const summary = {
 		open: late ?? `${errors} since ${since}.`,
-		still_firing: `Still firing: ${errors} since ${since}.`,
-		resolved: `Resolved: ${errors} between ${since} and ${last}, none since.`,
+		still_firing: `${errors} since ${since}.`,
+		resolved: `${span}, none since.`,
 		regressed: `This was resolved and is failing again: ${late ?? `${errors} since ${since}.`}`,
 	}[transition];
 	const version = incident.firstSeenVersion;
@@ -173,81 +206,89 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		versionName ? ` on version ${versionName}` : ""
 	}.`;
 
-	const error =
-		incident.error && transition !== "resolved" ? formatError(incident.error) : undefined;
-	const sub = {
-		open: `New alert in ${service}`,
-		still_firing: `Still failing in ${service}`,
-		regressed: `Back again in ${service}`,
-		resolved: `Resolved in ${service}`,
+	const error = transition === "resolved" ? undefined : incident.error;
+	const state = {
+		open: "New",
+		still_firing: "Still failing",
+		regressed: "Back again",
+		resolved: "Resolved",
 	}[transition];
 
+	const headline = oneLine(error?.message ?? "");
+	const shortened = headline.endsWith("…");
+
 	return toContent(
-		`${prefix}${title}`,
-		[title, `${summary}\n${firstSeen}`, ...(error ? [error] : [])],
-		{ heading: incident.title, sub, resolved: transition === "resolved" },
-		[{ text: `${summary}\n${firstSeen}` }, ...(error ? [{ text: error, pre: true }] : [])],
+		`${state} in ${service}: ${incident.title}`,
 		{
-			label: "See the alert",
-			textLabel: "Details",
-			url: new URL(`/admin/alerts/${incident.id}`, publicUrl).href,
-		}
+			heading: incident.title,
+			sub: `${state} in ${service}`,
+			resolved: transition === "resolved",
+		},
+		[
+			...(headline ? [{ text: headline, strong: true }] : []),
+			{ text: `${summary}\n${firstSeen}` },
+			{
+				button: "See the alert",
+				url: new URL(`/admin/alerts/${incident.id}`, publicUrl).href,
+			},
+			...(error && (error.stack || shortened) ? [{ pre: formatError(error) }] : []),
+		],
+		headline || summary
 	);
 }
 
-export function renderSummary(capped: CappedAlert[]): Content {
-	const total = capped.reduce((sum, { alerts }) => sum + alerts, 0);
-	const lines = capped.map(({ service, title, transition, alerts }) => {
-		const times = alerts > 1 ? ` ×${alerts}` : "";
-		return `- ${service}: ${title} (${transition.replaceAll("_", " ")}${times})`;
-	});
-	const paragraphs = [
-		`You reached your hourly email limit. This email replaces ${formatCount(total, "alert")}:`,
-		lines.join("\n"),
-	];
+const STANDING: Partial<Record<IncidentState, string>> = {
+	open: "Still failing",
+	regressed: "Back again",
+	acked: "Acknowledged",
+	resolved: "Resolved",
+};
+
+export function renderSummary(capped: CappedAlert[], publicUrl: string): Content {
+	const intro =
+		"You reached your hourly limit of alert emails, so these came as one email. This is how each alert stands now.";
+	const alerts = capped.map((a) => ({
+		title: a.title,
+		detail: `${appName(a.service, a.environment)}. ${STANDING[a.state]}, ${formatCount(a.count, "error")}, the last one at ${formatTime(a.last_seen_at)}.`,
+		url: new URL(`/admin/alerts/${a.id}`, publicUrl).href,
+	}));
 	return toContent(
-		`${formatCount(total, "more alert")} over your hourly limit`,
-		paragraphs,
+		`${formatCount(capped.length, "more alert")}, over your hourly limit`,
 		{ heading: "Over your hourly limit" },
-		paragraphs.map((text) => ({ text }))
+		[{ text: intro }, { alerts }],
+		intro
 	);
 }
 
 export function renderConfirmation(team: string, url: string): Content {
-	const paragraphs = [
-		`You've been added to ${team} on Flarebell. Once you confirm, you'll get an email when one of the team's services starts failing.`,
-		"The link works for 7 days. If you weren't expecting this, ignore this email and you won't get any alerts.",
-	];
-	return toContent(
-		`confirm alerts for ${team}`,
-		paragraphs,
-		{ heading: "Confirm your alerts" },
-		paragraphs.map((text) => ({ text })),
-		{ label: "Confirm", url }
-	);
+	return toContent(`Confirm your alerts for ${team}`, { heading: "Confirm your alerts" }, [
+		{
+			text: `You've been added to ${team} on Flarebell. Once you confirm, you'll get an email when one of the team's apps starts failing.`,
+		},
+		{ button: "Confirm my address", url },
+		{
+			text: "The link works for 7 days. If you weren't expecting this, ignore this email and you won't get any alerts.",
+		},
+	]);
 }
 
 export function renderTest(app: string, url: string): Content {
-	const paragraphs = [
-		`This is a test from Flarebell. Nothing is wrong with ${app}.`,
-		"If you can read this, alert emails can reach you. Real alerts will come from this address.",
-	];
-	return toContent(
-		`Test alert for ${app}`,
-		paragraphs,
-		{ heading: "Test alert", sub: app },
-		paragraphs.map((text) => ({ text })),
-		{ label: "See the app", textLabel: "The app's page", url }
-	);
+	return toContent(`Test alert for ${app}`, { heading: "Test alert", sub: app }, [
+		{ text: `This is a test from Flarebell. Nothing is wrong with ${app}.` },
+		{
+			text: "If you can read this, alert emails can reach you. Real alerts will come from this address.",
+		},
+		{ button: "See the app", url },
+	]);
 }
 
 export function renderSelfError(where: string, error: ErrorInfo): Content {
-	const intro = `Flarebell itself failed in ${where}. Alerts may be late or missing.`;
-	const stack = formatError(error);
 	return toContent(
-		`internal error in ${where}: ${error.name}`,
-		[intro, stack],
+		`Flarebell hit an error in ${where}: ${error.name}`,
 		{ heading: "Flarebell hit an error" },
-		[{ text: intro }, { text: stack, pre: true }]
+		[
+			{ text: `Flarebell itself failed in ${where}. Alerts may be late or missing.` },
+			{ pre: formatError(error) },
+		]
 	);
 }

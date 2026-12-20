@@ -23,22 +23,25 @@ licensed under [Apache-2.0](https://github.com/TAJD/flarebell/blob/main/LICENSE)
 
 ## What an alert email looks like
 
-Each alert is an email with a yellow header, the problem as its heading, the counts, the
-top of the stack and a **See the alert** button. The plain-text version reads like this:
+Each alert is an email with a yellow header, the problem as its heading, the error message,
+the counts, a **See the alert** button and the top of the stack. The plain-text version reads like this:
 
 ```text
-Subject: [flarebell] my-api: TypeError in GET /orders/:id
+Subject: New in my-api: TypeError in GET /orders/:id
 
-my-api: TypeError in GET /orders/:id
+TypeError in GET /orders/:id
+New in my-api
 
-5 errors since 2026-01-15 09:41 UTC.
-First seen 2026-01-15 09:41 UTC on version v1.2.3 (0f4c9a1e-3b7d-4c52-9a1e-6d2f8b0c7e11).
+Cannot read properties of undefined (reading 'total')
+
+5 errors since 09:41 UTC on 15 Jan 2026.
+First seen 09:41 UTC on 15 Jan 2026 on version v1.2.3 (0f4c9a1e-3b7d-4c52-9a1e-6d2f8b0c7e11).
+
+See the alert: https://flarebell.example.com/admin/alerts/<alert id>
 
 TypeError: Cannot read properties of undefined (reading 'total')
   at calculateTotal (src/orders.ts:42:18)
   at handler (src/orders.ts:17:9)
-
-Details: https://flarebell.example.com/admin/alerts/<alert id>
 ```
 
 Later emails say the alert is still failing, back again, or resolved. They are described in
