@@ -14,7 +14,8 @@ Read the section for every version between yours and the one you're moving to, t
 of `wrangler.toml`, you can keep a small values file with your hostname, IDs and addresses.
 `node configure.mjs` fills in the download's settings from it, so a new schedule or retry
 setting in a later release reaches you without copying it by hand. See
-[Deploy from the download](/flarebell/deploy/#deploy-from-the-download).
+[Deploy from the download](/flarebell/deploy/#deploy-from-the-download). After deploying, the
+optional `node check-live.mjs` checks that the live schedule and queue settings match.
 
 ## v0.2.0
 

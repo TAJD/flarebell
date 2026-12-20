@@ -240,6 +240,21 @@ npx wrangler@4 deploy --config wrangler.json
 `configure.mjs` names every problem with the values file and writes nothing until they are
 fixed. Then continue with the check in step 6.
 
+Optionally, also check that the live schedule and queue settings match what you just
+deployed. Without the schedule, missed alerts are never sent, and a deploy does not warn you:
+
+```bash
+node check-live.mjs
+```
+
+It makes two read-only requests to the Cloudflare API, prints one line for each difference
+and exits non-zero if there is any. It needs an API token in `CLOUDFLARE_API_TOKEN`. If you
+signed in with `wrangler login` you have no such token, so skip this step; it is mainly for
+automated deploys. Create a token with the account permission **Workers Scripts Read**,
+which both endpoints accept ([Get Cron Triggers](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/schedules/methods/get/)
+and [List Queues](https://developers.cloudflare.com/api/resources/queues/methods/list/) in
+Cloudflare's API reference).
+
 ## Upgrade or go back
 
 To upgrade, get the version you want, then apply the migrations and deploy again, in the
@@ -258,6 +273,9 @@ same order as [step 6](#6-settings-migrations-and-deploy):
    ```
 
    With a download, use `npx wrangler@4` in place of `pnpm exec wrangler`.
+3. With a download, you can then run `node check-live.mjs` to confirm the live schedule and
+   queue settings match. It is optional and needs `CLOUDFLARE_API_TOKEN`; see
+   [Deploy from the download](#deploy-from-the-download).
 
 To go back to an earlier version, deploy its code or its download. Migrations are not
 undone when you go back.
