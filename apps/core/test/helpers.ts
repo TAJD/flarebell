@@ -12,7 +12,7 @@ interface Recorder<T> {
 export const errorEvents = env.ERROR_EVENTS as unknown as Recorder<ErrorEvent>;
 export const notifications = env.NOTIFICATIONS as unknown as Recorder<NotificationMessage>;
 export const emails = env.EMAIL as unknown as Recorder<
-	Email & { from: { name: string; email: string } }
+	Email & { from: { name: string; email: string }; headers: Record<string, string> }
 >;
 
 export async function seedService(id = "svc", org = "default"): Promise<void> {

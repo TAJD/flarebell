@@ -79,7 +79,7 @@ async function sendAlert(env: Env, message: NotificationMessage, attempts: numbe
 			continue;
 		}
 		try {
-			await notifier.send({ to, ...content });
+			await notifier.send({ to, ...content, conversation: incidentId });
 		} catch (err) {
 			const error = describeError(err);
 			failures.push(error);

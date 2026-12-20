@@ -8,6 +8,10 @@ app and one environment. Errors are grouped by their error type, message, route 
 the stack has `at` lines, its top frame. An app can also set its own `fingerprint`.
 Flarebell emails the team once when the alert opens, not once per error.
 
+Later emails about the same alert, such as reminders and "resolved", join the first one in a
+single conversation, if your mail app supports it. Two alerts with the same title stay apart.
+This has been tried in Outlook. Other mail apps may show each email separately.
+
 All alerts are on `https://flarebell.example.com/admin/alerts`. The page lists open
 alerts first, then resolved ones, and you can filter by app. Times are in UTC.
 

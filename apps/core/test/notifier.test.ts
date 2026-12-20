@@ -124,6 +124,28 @@ describe("recipients", () => {
 		]);
 	});
 
+	it("links emails about one alert into one conversation, apart from other alerts", async () => {
+		const service = await setup("threads@x.test");
+		const other = await setup("threads@x.test");
+		await deliver([message(service)]);
+		vi.setSystemTime(Date.now() + 2 * 3600 * 1000);
+		await deliver([message(service, {}, { transition: "resolved" }), message(other)]);
+
+		const headers = (await sentTo("threads@x.test")).map((e) => e.headers);
+		const parents = headers.map((h) => h["In-Reply-To"]);
+		const id = `<incident-${service}@flarebell.test>`;
+		expect(parents).toEqual([id, id, `<incident-${other}@flarebell.test>`]);
+		expect(headers.map((h) => h.References)).toEqual(parents);
+
+		const indexes = headers.map((h) =>
+			Uint8Array.from(atob(h["Thread-Index"]), (c) => c.charCodeAt(0))
+		);
+		expect(indexes.map((i) => [i.length, i[0]])).toEqual(Array(3).fill([22, 1]));
+		const [open, resolved, another] = indexes.map((i) => i.slice(6).join());
+		expect(resolved).toBe(open);
+		expect(another).not.toBe(open);
+	});
+
 	it("uses the configured sender address", async () => {
 		const service = await setup("from@x.test");
 		await deliver([message(service)], { testEnv: { ...env, EMAIL_FROM: "ops@x.test" } });
