@@ -13,6 +13,8 @@ Read the section for every version between yours and the one you're moving to, t
 - An error that arrives late, such as from a slow clock or a saved-up backlog, now opens an
   alert. An alert resolved before you upgrade may reopen once if older errors arrive late.
 
+- Reminder emails now get further apart, and carry on after an alert is acknowledged, less
+  often. Alerts already acknowledged send a reminder if new errors arrive after you upgrade.
 - Someone who confirms their address now gets one email listing the team's open alerts.
 - The operator email about an alert that reached nobody has a new subject, names the app and links to it. Update any mail rule that matched the old internal error.
 - An app whose alerts are switched off now says so, instead of showing the default.

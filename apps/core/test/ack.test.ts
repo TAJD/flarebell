@@ -11,7 +11,7 @@ import { notifications, seedMember, seedService } from "./helpers";
 const ISSUER = "https://team.cloudflareaccess.com";
 const ORIGIN = "https://flarebell.test";
 const T0 = 1_797_602_520;
-const ACK_NOTICE = "Acknowledged. Reminder emails have stopped.";
+const ACK_NOTICE = "Acknowledged. Reminder emails will come less often.";
 
 let token: string;
 let nextId = 0;
@@ -209,7 +209,7 @@ describe("buttons", () => {
 			resolve
 		);
 		expect(text.includes("<h3>Actions</h3>")).toBe(ack || resolve);
-		expect(text.includes('<p id="ack-hint">Stops the reminder emails.')).toBe(ack);
+		expect(text.includes('<p id="ack-hint">Reminder emails come less often')).toBe(ack);
 		expect(text.includes('<p id="resolve-hint">Ends the alert now without sending an email.')).toBe(
 			resolve
 		);

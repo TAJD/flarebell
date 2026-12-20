@@ -187,6 +187,22 @@ function formatError({ name, message, stack }: ErrorInfo): string {
 	return [`${name}: ${message}`, ...picked.map((line) => `  ${line.trim()}`)].join("\n");
 }
 
+function formatGap(min: number): string {
+	const hours = Math.floor(min / 60);
+	const rest = min % 60;
+	return [hours && formatCount(hours, "hour"), rest && formatCount(rest, "minute")]
+		.filter(Boolean)
+		.join(" ");
+}
+
+function reminderText({ nextInMin, acked }: NonNullable<NotificationMessage["reminder"]>): string {
+	const when = acked?.at ? ` at ${formatTime(acked.at)}` : "";
+	const who = acked
+		? `${acked.by ?? "Someone"} acknowledged this${when}.`
+		: "Nobody has acknowledged this yet.";
+	return `${who} If errors keep arriving, the next reminder is in ${formatGap(nextInMin)}.`;
+}
+
 export function renderAlert(message: NotificationMessage, publicUrl: string): Content {
 	const { transition, incident } = message;
 	const errors = formatCount(incident.count, "error");
@@ -196,7 +212,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 	const late = message.at - incident.lastSeenAt > LATE_SEC ? `${span}, received late.` : undefined;
 	const summary = {
 		open: late ?? `${errors} since ${since}.`,
-		still_firing: `${errors} since ${since}.`,
+		still_firing: `${errors} since ${since}, the last one at ${formatTime(incident.lastSeenAt)}.`,
 		resolved: `${span}, none since.`,
 		regressed: `This was resolved and is failing again: ${late ?? `${errors} since ${since}.`}`,
 	}[transition];
@@ -227,6 +243,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		[
 			...(headline ? [{ text: headline, strong: true }] : []),
 			{ text: `${summary}\n${firstSeen}` },
+			...(message.reminder ? [{ text: reminderText(message.reminder) }] : []),
 			{
 				button: "See the alert",
 				url: new URL(`/admin/alerts/${incident.id}`, publicUrl).href,

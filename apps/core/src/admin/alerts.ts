@@ -228,7 +228,9 @@ const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
 
 function noticeText(detail: Detail, notice: Notice | undefined): string | undefined {
 	if (notice === "acked" && detail.state === "acked") {
-		return canEmail(detail) ? "Acknowledged. Reminder emails have stopped." : "Acknowledged.";
+		return canEmail(detail)
+			? "Acknowledged. Reminder emails will come less often."
+			: "Acknowledged.";
 	}
 	if (notice === "resolved" && detail.state === "resolved") return "Marked as resolved.";
 	if (notice === "unchanged" && (detail.state === "acked" || detail.state === "resolved")) {
@@ -272,7 +274,7 @@ ${
 				"ack",
 				"Acknowledge",
 				canEmail(detail)
-					? "Stops the reminder emails. The alert still resolves by itself when the error stops, and sends the usual email."
+					? "Reminder emails come less often, the next one at least an hour from now. The alert still resolves by itself when the error stops, and sends the usual email."
 					: "Records that you've seen it. The alert still resolves by itself when the error stops."
 			)
 		: ""

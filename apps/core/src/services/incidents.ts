@@ -159,7 +159,7 @@ async function changeAlert(ctx: ServiceCtx, id: string, action: "ack" | "resolve
 	const stub = env.INCIDENT.getByName(
 		incidentName(orgId, row.service_id, row.environment, row.fingerprint)
 	);
-	const changed = await stub[action]();
+	const changed = await (action === "ack" ? stub.ack(ctx.actor) : stub.resolve());
 	if (changed) await audit(ctx, `incident.${action}`, id).run();
 	return changed;
 }

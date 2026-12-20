@@ -1,7 +1,12 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentRow } from "../src/db/schema";
-import type { IncidentEvent, RecordInput, RuleConfig } from "../src/incident-types";
+import type {
+	IncidentEvent,
+	NotificationMessage,
+	RecordInput,
+	RuleConfig,
+} from "../src/incident-types";
 import { notifications, seedService } from "./helpers";
 
 const RULE: RuleConfig = {
@@ -479,5 +484,120 @@ describe("samples", () => {
 		await stub.attachSample("samples/second.json");
 		expect(await record(1)).toMatchObject({ needsSample: false });
 		expect(await row()).toMatchObject({ sample_r2_key: "samples/first.json" });
+	});
+});
+
+describe("reminders", () => {
+	/** Errors every `step` minutes; returns the minute of each reminder. */
+	async function failing(alert: ReturnType<typeof setup>, step: number, until: number) {
+		const sentAt: number[] = [];
+		let seen = (await notifications.sent()).length;
+		for (let minute = step; minute <= until; minute += step) {
+			advance(step);
+			await alert.record(1);
+			const sent = await notifications.sent();
+			if (sent.length > seen) sentAt.push(minute);
+			seen = sent.length;
+		}
+		return sentAt;
+	}
+	const open = async (rule: Partial<RuleConfig> = {}) => {
+		const alert = setup({ rule: { resolveAfterMin: 10_000, ...rule } });
+		await alert.record(5);
+		return alert;
+	};
+	const acked = async (rule: Partial<RuleConfig> = {}) => {
+		const alert = await open(rule);
+		await alert.stub.ack("sam@example.com");
+		return alert;
+	};
+	const last = async () => (await notifications.sent()).at(-1) as NotificationMessage;
+
+	it("get further apart while nobody has acknowledged", async () => {
+		const alert = await open();
+		expect(await failing(alert, 30, 1440)).toEqual([30, 90, 210, 510, 810, 1110, 1410]);
+		expect((await last()).reminder).toEqual({ nextInMin: 300 });
+	});
+
+	it("carry on, further apart still, once acknowledged", async () => {
+		const at = seconds();
+		const alert = await acked();
+		expect(await failing(alert, 60, 1920)).toEqual([60, 180, 480, 1920]);
+		expect(await last()).toMatchObject({
+			transition: "still_firing",
+			reminder: { nextInMin: 1440, acked: { by: "sam@example.com", at } },
+		});
+	});
+
+	it.each([
+		["a short cooldown", 10, 10, [10, 70, 190, 490], [60, 180, 480]],
+		["a long cooldown", 360, 360, [360, 720, 1080], [360, 720, 1080]],
+	])("are never closer than %s allows", async (_, cooldownMin, step, openAt, ackedAt) => {
+		const until = openAt.at(-1) as number;
+		expect(await failing(await open({ cooldownMin }), step, until)).toEqual(openAt);
+		const alert = await acked({ cooldownMin });
+		expect(await failing(alert, step, ackedAt.at(-1) as number)).toEqual(ackedAt);
+	});
+
+	it.each([
+		["open", open, 30],
+		["acknowledged", acked, 60],
+	])("are not sent for an %s alert without new errors", async (_, start, gap) => {
+		const alert = await start();
+		advance(gap * 3);
+		await runDurableObjectAlarm(alert.stub);
+		expect(await transitions()).toEqual(["open"]);
+	});
+
+	it.each([
+		["open", open, 30, 60],
+		["acknowledged", acked, 60, 120],
+	])(
+		"go straight away when an %s alert's error returns after the gap",
+		async (_, start, first, second) => {
+			const alert = await start();
+			expect(await failing(alert, first, first)).toEqual([first]);
+			advance(second + 30);
+			await runDurableObjectAlarm(alert.stub);
+			expect(await transitions()).toEqual(["open", "still_firing"]);
+			await alert.record(1);
+			expect(await transitions()).toEqual(["open", "still_firing", "still_firing"]);
+		}
+	);
+
+	it("are sent by the alarm when errors stop before the gap ends", async () => {
+		const alert = await acked();
+		await alert.record(1);
+		expect(await alert.alarmAt()).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+		advance(60);
+		await runDurableObjectAlarm(alert.stub);
+		expect(await transitions()).toEqual(["open", "still_firing"]);
+	});
+
+	it("start again when the alert is resolved and comes back", async () => {
+		const alert = await acked();
+		await failing(alert, 60, 180);
+		await alert.stub.resolve();
+		advance(1);
+		await alert.record(5);
+		expect((await last()).transition).toBe("regressed");
+		expect(await failing(alert, 30, 90)).toEqual([30, 90]);
+		await alert.stub.ack("sam@example.com");
+		expect(await failing(alert, 60, 180)).toEqual([60, 180]);
+	});
+
+	it("count from the last email for an alert acknowledged before the upgrade", async () => {
+		const alert = await acked();
+		await alert.record(3);
+		await runInDurableObject(alert.stub, (_, state) => {
+			const stored = state.storage.kv.get<Record<string, unknown>>("incident") ?? {};
+			const { reminders, ackedAt, ackedBy, ...old } = stored;
+			state.storage.kv.put("incident", old);
+		});
+		advance(90);
+		await runDurableObjectAlarm(alert.stub);
+		expect(await transitions()).toEqual(["open"]);
+		await alert.record(1);
+		expect(await last()).toMatchObject({ reminder: { nextInMin: 120, acked: {} } });
 	});
 });
