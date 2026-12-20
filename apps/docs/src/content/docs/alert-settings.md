@@ -26,7 +26,7 @@ Services and rules are cached, so a change takes a minute or two.
 | `cooldownMin` | The least time between reminder emails, in minutes. A reminder is only sent if more errors arrived since the last email. | 30 | 1 to 10,080 |
 | `resolveAfterMin` | Minutes without an error before the alert resolves itself. | 30 | 1 to 10,080 |
 | `hourlyCap` | The most alert emails one person gets in an hour. Extra alerts are held back and replaced by one summary email. | 20 | 1 to 1,000 |
-| `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. | `true` | `true` or `false` |
+| `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. With the app's own rule off, the Apps list and the app's page say alerts are switched off; if a route rule is still on, the page says only some routes alert. | `true` | `true` or `false` |
 | `routePattern` | The routes the rule covers: a path starting with `/`, optionally ending in `*`. `null` means every route. | `null` | Starts with `/` |
 
 The rules go by when errors happened, not when they arrived, so errors sent late still open
