@@ -13,6 +13,7 @@ Read the section for every version between yours and the one you're moving to, t
 - An error that arrives late, such as from a slow clock or a saved-up backlog, now opens an
   alert. An alert resolved before you upgrade may reopen once if older errors arrive late.
 
+- The alerts page says when nobody was emailed about an alert, and why.
 - Emails have new subjects and a new layout. Subjects no longer start with `[flarebell]`.
 
 **What you must do:** if you have mail rules that look for `[flarebell]`, match the sender's

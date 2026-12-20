@@ -34,6 +34,10 @@ const ALERT_LIMIT = 50;
 const EMAIL_LIMIT = 100;
 const ACTIVITY_LIMIT = 50;
 const OPEN_STATES = "('open', 'acked', 'regressed')";
+// Whether the incident's environment sends email, and whether anyone on the team can get it.
+const REACH = `EXISTS (SELECT 1 FROM json_each(s.alert_environments_json) WHERE value = i.environment) AS sends,
+	EXISTS (SELECT 1 FROM team_members m
+		WHERE m.org_id = s.org_id AND m.team_id = s.team_id AND m.verified_at IS NOT NULL) AS confirmed`;
 
 export interface AlertRow {
 	id: string;
@@ -45,6 +49,8 @@ export interface AlertRow {
 	first_seen_at: number;
 	last_seen_at: number;
 	emails: number;
+	sends: number;
+	confirmed: number;
 }
 
 export interface AlertEmail {
@@ -74,7 +80,7 @@ export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string |
 	const rows = (states: string) =>
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
-				i.first_seen_at, i.last_seen_at,
+				i.first_seen_at, i.last_seen_at, ${REACH},
 				(SELECT COUNT(*) FROM notifications n
 					WHERE n.org_id = i.org_id AND n.incident_id = i.id AND n.status = 'sent') AS emails
 			FROM incidents i
@@ -108,7 +114,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 	const [found, emails, activity] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
-				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key
+				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id, ${REACH}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
@@ -126,6 +132,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 	]);
 	const row = found.results[0] as
 		| (Omit<AlertRow, "emails"> & {
+				service_id: string;
 				first_seen_version: string | null;
 				sample_r2_key: string | null;
 		  })

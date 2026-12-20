@@ -53,13 +53,17 @@ A Worker only shows a time once it reports an error. For an app outside Cloudfla
 
 ## An error happened but no email came
 
+Open the alert's page first. It says if **Nobody was emailed** because no one on the app's
+team has confirmed their address, or if emails aren't sent for that environment.
+
 - With the default rule, an alert needs the same error 5 times in 5 minutes. Choose **On
   the first error** to alert at once, or see [Rule settings](/flarebell/alert-settings/#rule-settings).
 - Only the `production` environment sends email unless the app lists others. The alert still
   shows on the alerts page.
 - Each person gets at most 20 alert emails an hour. The alerts page marks held-back emails,
   and one summary email follows.
-- Nobody on the team has confirmed yet. Alerts go only to confirmed addresses.
+- Nobody on the team has confirmed yet. Alerts go only to confirmed addresses. Send a new
+  link from the app's page.
 - Rule changes take a minute or two to apply.
 
 ## The admin pages answer 503

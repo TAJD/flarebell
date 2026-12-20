@@ -75,6 +75,7 @@ const css = raw(`
 .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
 .back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
 .detail h2 { font-size: 28px; }
+.detail dl + .notice { margin-top: 16px; }
 .emails li { padding: 8px 0; border-top: 1px solid currentColor; }
 .emails span { display: block; }
 .activity li { padding: 8px 0; border-top: 1px solid currentColor; }
@@ -161,7 +162,11 @@ function row(alert: AlertRow, filters: Filters, chosen: string | undefined): Con
 <span>${plural(alert.count, "error")}</span>
 <span>First seen ${time(alert.first_seen_at)}</span>
 <span>Last seen ${time(alert.last_seen_at)}</span>
-<span>${plural(alert.emails, "email")} sent</span>
+${
+	alert.emails === 0 && alert.sends && !alert.confirmed
+		? html`<span><strong>Nobody was emailed</strong></span>`
+		: html`<span>${plural(alert.emails, "email")} sent</span>`
+}
 </span>
 </a></li>`;
 }
@@ -223,7 +228,7 @@ const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
 
 function noticeText(detail: Detail, notice: Notice | undefined): string | undefined {
 	if (notice === "acked" && detail.state === "acked") {
-		return "Acknowledged. Reminder emails have stopped.";
+		return canEmail(detail) ? "Acknowledged. Reminder emails have stopped." : "Acknowledged.";
 	}
 	if (notice === "resolved" && detail.state === "resolved") return "Marked as resolved.";
 	if (notice === "unchanged" && (detail.state === "acked" || detail.state === "resolved")) {
@@ -244,6 +249,17 @@ function actionForm(
 </form>`;
 }
 
+const canEmail = (detail: Detail) => Boolean(detail.sends && detail.confirmed);
+
+function reach(detail: Detail): Content | "" {
+	if (detail.emails.length > 0) return "";
+	if (!detail.sends) {
+		return html`<p>Emails aren't sent for ${detail.environment}, as this app is set up.</p>`;
+	}
+	if (detail.confirmed) return "";
+	return html`<div class="notice"><p><strong>Nobody was emailed:</strong> no one on this app's team has confirmed their address. <a href="/admin/apps/${encodeURIComponent(detail.service_id)}">See the app's page</a></p></div>`;
+}
+
 function actions(detail: Detail, filters: Filters): Content | "" {
 	const firing = detail.state === "open" || detail.state === "regressed";
 	if (!firing && detail.state !== "acked") return "";
@@ -255,7 +271,9 @@ ${
 				filters,
 				"ack",
 				"Acknowledge",
-				"Stops the reminder emails. The alert still resolves by itself when the error stops, and sends the usual email."
+				canEmail(detail)
+					? "Stops the reminder emails. The alert still resolves by itself when the error stops, and sends the usual email."
+					: "Records that you've seen it. The alert still resolves by itself when the error stops."
 			)
 		: ""
 }
@@ -264,7 +282,9 @@ ${actionForm(
 	filters,
 	"resolve",
 	"Mark as resolved",
-	"Ends the alert now without sending an email. If the error comes back, a new alert is sent."
+	canEmail(detail)
+		? "Ends the alert now without sending an email. If the error comes back, a new alert is sent."
+		: "Ends the alert now. If the error comes back, the alert reopens."
 )}`;
 }
 
@@ -307,6 +327,7 @@ ${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>
 <dt>Last seen</dt><dd>${time(detail.last_seen_at)}</dd>
 ${detail.first_seen_version ? html`<dt>First seen on version</dt><dd>${detail.first_seen_version}</dd>` : ""}
 </dl>
+${reach(detail)}
 ${actions(detail, filters)}
 <h3>Error</h3>
 ${sampleBlock(detail.sample)}
