@@ -49,12 +49,12 @@ The app isn't reaching Flarebell, or reports under a name nobody registered.
 3. Watch Flarebell's logs: `pnpm exec wrangler tail --config wrangler.production.toml`.
 
 A Worker only shows a time once it reports an error. For an app outside Cloudflare, see
-[the answers to `POST /v1/events`](/flarebell/connect/#limits-and-answers).
+[the answers to `POST /v1/events`](/flarebell/send-other/#limits-and-answers).
 
 ## An error happened but no email came
 
 - With the default rule, an alert needs the same error 5 times in 5 minutes. Choose **On
-  the first error** to alert at once, or see [Rule settings](/flarebell/alerts/#rule-settings).
+  the first error** to alert at once, or see [Rule settings](/flarebell/alert-settings/#rule-settings).
 - Only the `production` environment sends email unless the app lists others. The alert still
   shows on the alerts page.
 - Each person gets at most 20 alert emails an hour. The alerts page marks held-back emails,
@@ -77,5 +77,5 @@ Flarebell first, then the app.
 
 `503` from `/v1/auth/token` or `/v1/events` means the `TOKEN_SIGNING_KEY` secret isn't set
 ([step 8 of Deploy](/flarebell/deploy/#8-optional-let-apps-outside-cloudflare-send-errors)).
-`401` has no detail on purpose; [Connect an app](/flarebell/connect/#limits-and-answers)
+`401` has no detail on purpose; [From another language](/flarebell/send-other/#limits-and-answers)
 lists the causes.

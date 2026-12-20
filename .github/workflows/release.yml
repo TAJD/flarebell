@@ -70,10 +70,12 @@ jobs:
         run: |
           PRERELEASE=""
           case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac
+          VERSION="${TAG%%-*}"
+          NOTES="Upgrade notes: https://tajd.github.io/flarebell/upgrade-notes/#${VERSION//./}"
           gh release create "$TAG" "dist/flarebell-$TAG.tar.gz" "dist/flarebell-$TAG.tar.gz.sha256" \
             --verify-tag \
             --title "$TAG" \
-            --generate-notes $PRERELEASE
+            --notes "$NOTES" --generate-notes $PRERELEASE
 
   notify:
     name: Notify the deploy repo

@@ -8,7 +8,7 @@ package to install.
 [`hono.ts`](./hono.ts) reports unhandled errors and 5xx responses from a Hono app on
 Cloudflare Workers to Flarebell. It's one file with no dependencies besides `hono`.
 
-How to set it up is in [Connect an app](https://tajd.github.io/flarebell/connect/#report-errors-from-a-hono-worker).
+How to set it up is in [From a Hono Worker](https://tajd.github.io/flarebell/send-hono/).
 
 ## TypeScript client
 
@@ -16,4 +16,4 @@ How to set it up is in [Connect an app](https://tajd.github.io/flarebell/connect
 server: Node, Bun, Deno, serverless functions, and Workers without Hono. It's one file with
 no dependencies. It uses only `fetch`, Web Crypto and standard globals.
 
-How to set it up is in [Connect an app](https://tajd.github.io/flarebell/connect/#use-the-typescript-client).
+How to set it up is in [From a TypeScript or JavaScript server](https://tajd.github.io/flarebell/send-typescript/).

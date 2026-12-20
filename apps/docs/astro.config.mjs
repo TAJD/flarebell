@@ -32,12 +32,28 @@ export default defineConfig({
 			],
 			plugins: [starlightLinksValidator()],
 			sidebar: [
-				{ label: "Overview", link: "/" },
-				{ label: "Supported languages", slug: "languages" },
-				{ label: "Deploy", slug: "deploy" },
-				{ label: "Connect an app", slug: "connect" },
-				{ label: "Alerts and rules", slug: "alerts" },
-				{ label: "Troubleshooting", slug: "troubleshooting" },
+				{
+					label: "Start here",
+					items: [
+						{ label: "Overview", link: "/" },
+						{ slug: "deploy" },
+						{ slug: "connect" },
+						{ slug: "languages" },
+						{ slug: "upgrade-notes" },
+					],
+				},
+				{
+					label: "Send errors",
+					items: [{ slug: "send-hono" }, { slug: "send-typescript" }, { slug: "send-other" }],
+				},
+				{
+					label: "Use Flarebell",
+					items: [{ slug: "alerts" }, { slug: "emails" }, { slug: "alert-settings" }],
+				},
+				{
+					label: "Reference",
+					items: [{ slug: "admin-api" }, { slug: "troubleshooting" }],
+				},
 			],
 		}),
 	],

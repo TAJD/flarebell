@@ -16,7 +16,7 @@ licensed under [Apache-2.0](https://github.com/TAJD/flarebell/blob/main/LICENSE)
 
 1. [Deploy](/flarebell/deploy/) Flarebell to your Cloudflare account.
 2. [Connect an app](/flarebell/connect/) and check that it works.
-3. Read [Alerts and rules](/flarebell/alerts/) to set when it emails you.
+3. Read [Alert settings](/flarebell/alert-settings/) to set when it emails you.
 
 [Supported languages](/flarebell/languages/) says what can report errors.
 [Troubleshooting](/flarebell/troubleshooting/) covers emails that don't arrive.
@@ -42,7 +42,7 @@ Details: https://flarebell.example.com/admin/alerts/<alert id>
 ```
 
 Later emails say the alert is still failing, back again, or resolved. They are described in
-[Alerts and rules](/flarebell/alerts/#what-each-email-means).
+[The emails](/flarebell/emails/).
 
 ## How it works
 

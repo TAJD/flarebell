@@ -169,7 +169,7 @@ curl https://flarebell.example.com/health
 You should get `{"ok":true,"version":"x.y.z"}`. Opening
 `https://flarebell.example.com/admin/teams` in a browser should send you to the Access login.
 After you sign in, open `https://flarebell.example.com/admin/alerts` to see every alert.
-What you can do there is in [Alerts and rules](/flarebell/alerts/).
+What you can do there is in [Review alerts](/flarebell/alerts/).
 
 ## 7. Expire stored samples after 30 days
 
@@ -221,4 +221,4 @@ undone when you go back.
 
 If your `wrangler.production.toml` was copied before the `[[ratelimits]]` block existed in
 `wrangler.toml`, add that block. It sets the
-[limit on events from apps outside Cloudflare](/flarebell/connect/#limits-and-answers).
+[limit on events from apps outside Cloudflare](/flarebell/send-other/#limits-and-answers).
