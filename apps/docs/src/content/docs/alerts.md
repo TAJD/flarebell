@@ -10,7 +10,7 @@ Flarebell emails the team once when the alert opens, not once per error.
 
 Later emails about the same alert, such as reminders and "resolved", join the first one in a
 single conversation, if your mail app supports it. Two alerts with the same title stay apart.
-This has been tried in Outlook. Other mail apps may show each email separately.
+This has been tried in Outlook and Gmail. Other mail apps may show each email separately.
 
 All alerts are on `https://flarebell.example.com/admin/alerts`. The page lists open
 alerts first, then resolved ones, and you can filter by app. Times are in UTC.
