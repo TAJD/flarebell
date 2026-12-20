@@ -148,6 +148,22 @@ describe("recipients", () => {
 		expect(email.text).not.toContain("Flarebell itself failed");
 		expect(email.text).not.toMatch(/\n\s+at /);
 	});
+
+	it("sends the operator nothing when such an alert resolves", async () => {
+		const service = await setup();
+		const { acked } = await deliver([message(service, {}, { transition: "resolved" })]);
+		expect(acked).toEqual(["m0"]);
+		expect(await sentTo(OPERATOR)).toEqual([]);
+	});
+
+	it("gives when this alert started, not when the error was first seen", async () => {
+		const service = await setup();
+		await deliver([
+			message(service, { firstSeenAt: START - 90 * 86400 }, { transition: "regressed" }),
+		]);
+		const [email] = await sentTo(OPERATOR);
+		expect(email.text).toContain("started failing at 14:02 UTC on 18 Dec 2026.");
+	});
 });
 
 describe("failures", () => {

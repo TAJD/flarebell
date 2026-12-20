@@ -295,7 +295,7 @@ export function renderNobody(
 		`Nobody was emailed about an alert in ${app}`,
 		{ heading: "Nobody was emailed about an alert", sub: app },
 		[
-			{ text: `${incident.title} started failing at ${formatTime(incident.firstSeenAt)}.` },
+			{ text: `${incident.title} started failing at ${formatTime(incident.since)}.` },
 			{ text: `${who}, so no one was told.` },
 			{
 				button: "See who gets alerts",

@@ -39,7 +39,7 @@ async function sendAlert(env: Env, message: NotificationMessage): Promise<void> 
 	const { orgId, serviceId, id: incidentId } = message.incident;
 	const recipients = await verifiedMembers(env.DB, orgId, serviceId);
 	if (recipients.length === 0) {
-		await reportNobody(env, message);
+		if (message.transition !== "resolved") await reportNobody(env, message);
 		return;
 	}
 	const notifier = createNotifier(env);
