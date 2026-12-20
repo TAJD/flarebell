@@ -26,6 +26,20 @@ const formatTime = (sec: number) => {
 	return `${at.toISOString().slice(11, 16)} UTC on ${day}`;
 };
 
+const MESSAGE_MAX = 200;
+
+const oneLine = (message: string) => {
+	const line = message.replace(/\s+/g, " ").trim();
+	return line.length > MESSAGE_MAX ? `${line.slice(0, MESSAGE_MAX - 1)}…` : line;
+};
+
+const formatSpan = (from: number, to: number) => {
+	const [start, end] = [formatTime(from), formatTime(to)];
+	if (start === end) return `at ${start}`;
+	const [time, day] = start.split(" UTC on ");
+	return `between ${end.endsWith(` on ${day}`) ? time : start} and ${end}`;
+};
+
 const appName = (name: string, environment: string) =>
 	environment === "production" ? name : `${name} (${environment})`;
 
@@ -178,8 +192,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 	const errors = formatCount(incident.count, "error");
 	const since = formatTime(incident.since);
 	const service = appName(incident.serviceName, incident.environment);
-	const last = formatTime(incident.lastSeenAt);
-	const span = `${errors} ${since === last ? `at ${since}` : `between ${since} and ${last}`}`;
+	const span = `${errors} ${formatSpan(incident.since, incident.lastSeenAt)}`;
 	const late = message.at - incident.lastSeenAt > LATE_SEC ? `${span}, received late.` : undefined;
 	const summary = {
 		open: late ?? `${errors} since ${since}.`,
@@ -201,6 +214,9 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		resolved: "Resolved",
 	}[transition];
 
+	const headline = oneLine(error?.message ?? "");
+	const shortened = headline.endsWith("…");
+
 	return toContent(
 		`${state} in ${service}: ${incident.title}`,
 		{
@@ -209,15 +225,15 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 			resolved: transition === "resolved",
 		},
 		[
-			...(error?.message ? [{ text: error.message, strong: true }] : []),
+			...(headline ? [{ text: headline, strong: true }] : []),
 			{ text: `${summary}\n${firstSeen}` },
 			{
 				button: "See the alert",
 				url: new URL(`/admin/alerts/${incident.id}`, publicUrl).href,
 			},
-			...(error?.stack ? [{ pre: formatError(error) }] : []),
+			...(error && (error.stack || shortened) ? [{ pre: formatError(error) }] : []),
 		],
-		error?.message || summary
+		headline || summary
 	);
 }
 

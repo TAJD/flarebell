@@ -301,7 +301,7 @@ describe("rendering", () => {
 				.split("\n")[0];
 		expect(late(since, 1)).toBe("1 error at 14:02 UTC on 18 Dec 2026, received late.");
 		expect(late(since + 120, 5)).toBe(
-			"5 errors between 14:02 UTC on 18 Dec 2026 and 14:04 UTC on 18 Dec 2026, received late."
+			"5 errors between 14:02 and 14:04 UTC on 18 Dec 2026, received late."
 		);
 		expect(late(since, 1, "regressed")).toBe(
 			"This was resolved and is failing again: 1 error at 14:02 UTC on 18 Dec 2026, received late."
@@ -644,6 +644,39 @@ describe("rendering", () => {
 		expect(at(message)).toBeLessThan(at("312 errors"));
 		expect(at("312 errors")).toBeLessThan(at("See the alert"));
 		expect(at("See the alert")).toBeLessThan(at("<pre "));
+	});
+
+	it.each([
+		[37 * 60, "between 14:02 and 14:39 UTC on 18 Dec 2026"],
+		[24 * 3600, "between 14:02 UTC on 18 Dec 2026 and 14:02 UTC on 19 Dec 2026"],
+	])("writes a span of %i seconds", (seconds, span) => {
+		const since = message("projektor-api").incident.since;
+		expect(render({ lastSeenAt: since + seconds }, "resolved").text).toContain(`${span}, none`);
+	});
+
+	const above = (html: string) => html.slice(0, html.indexOf("See the alert"));
+
+	it("cuts a long message above the button and keeps it whole below", () => {
+		const long = `${"x".repeat(300)}END`;
+		const { html } = render({ error: { name: "Error", message: long, stack: "at f (a.ts:1:1)" } });
+		expect(above(html)).toContain(`>${"x".repeat(199)}…</p>`);
+		expect(above(html)).not.toContain("x".repeat(200));
+		expect(html.slice(html.indexOf("<pre "))).toContain(long);
+	});
+
+	it("puts a message with several lines on one line above the button", () => {
+		const { html, text } = render({
+			error: { name: "ZodError", message: "[\n  {\n    1\n  }\n]", stack: "at f (a.ts:1:1)" },
+		});
+		expect(above(html)).toContain(">[ { 1 } ]</p>");
+		expect(text).toContain("ZodError: [\n  {\n    1\n  }\n]");
+	});
+
+	it("still shows a long message in full when there is no stack", () => {
+		const long = `${"y".repeat(300)}END`;
+		const { html, text } = render({ error: { name: "Error", message: long } });
+		expect(html.slice(html.indexOf("<pre "))).toContain(long);
+		expect(text).toContain(`Error: ${long}`);
 	});
 
 	it("escapes the app name", () => {
