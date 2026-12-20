@@ -179,6 +179,89 @@ describe("configure.mjs", () => {
 		expect(existsSync(join(dir, "wrangler.json"))).toBe(false);
 	});
 
+	describe("name", () => {
+		const generate = (values: unknown) => {
+			const result = run(writeValues(values));
+			expect(result.status, result.stderr).toBe(0);
+			return readFileSync(join(dir, "wrangler.json"), "utf8");
+		};
+
+		it("leaves the output byte-for-byte alone for flarebell", () => {
+			const without = generate(VALUES);
+			expect(generate({ ...VALUES, name: "flarebell" })).toBe(without);
+		});
+
+		it("renames every resource and changes nothing else", () => {
+			const base = JSON.parse(generate(VALUES));
+			const renamed = JSON.parse(generate({ ...VALUES, name: "fb-test" }));
+
+			expect(renamed.name).toBe("fb-test");
+			expect(renamed.d1_databases[0].database_name).toBe("fb-test");
+			expect(renamed.r2_buckets[0].bucket_name).toBe("fb-test-samples");
+			expect(renamed.queues.producers.map((p: { queue: string }) => p.queue)).toEqual([
+				"fb-test-error-events",
+				"fb-test-notifications",
+			]);
+			expect(
+				renamed.queues.consumers.map((c: { queue: string; dead_letter_queue: string }) => [
+					c.queue,
+					c.dead_letter_queue,
+				])
+			).toEqual([
+				["fb-test-error-events", "fb-test-error-events-dlq"],
+				["fb-test-notifications", "fb-test-notifications-dlq"],
+			]);
+
+			base.name = renamed.name;
+			base.d1_databases[0].database_name = renamed.d1_databases[0].database_name;
+			base.r2_buckets = renamed.r2_buckets;
+			base.queues = renamed.queues;
+			expect(renamed).toEqual(base);
+		});
+
+		it.each(["", "Upper", "1abc", "-abc", "abc-", "ab_c", "ab c", "a".repeat(41)])(
+			"refuses the name %j and names the rule",
+			(name) => {
+				const result = run(writeValues({ ...VALUES, name }));
+				expect(result.status).not.toBe(0);
+				expect(result.stderr).toMatch(/name must be 1 to 40 characters/);
+				expect(existsSync(join(dir, "wrangler.json"))).toBe(false);
+			}
+		);
+
+		it("accepts a name of 40 characters", () => {
+			expect(run(writeValues({ ...VALUES, name: "a".repeat(40) })).status).toBe(0);
+		});
+
+		it("refuses a name that is not a string", () => {
+			const result = run(writeValues({ ...VALUES, name: 5 }));
+			expect(result.status).not.toBe(0);
+			expect(result.stderr).toMatch(/name must be a string/);
+		});
+
+		it("fails when the template lacks something it must rename", () => {
+			const template = JSON.parse(readFileSync(join(dir, "wrangler.template.json"), "utf8"));
+			template.r2_buckets[0].binding = "OTHER";
+			template.queues.producers[0].binding = "OTHER";
+			delete template.queues.consumers[1].dead_letter_queue;
+			writeFileSync(join(dir, "wrangler.template.json"), JSON.stringify(template));
+
+			const result = run(writeValues({ ...VALUES, name: "fb-test" }));
+			expect(result.status).not.toBe(0);
+			expect(result.stderr).toMatch(/r2_buckets binding SAMPLES/);
+			expect(result.stderr).toMatch(/queues producer ERROR_EVENTS/);
+			expect(result.stderr).toMatch(/dead_letter_queue on the notifications consumer/);
+			expect(existsSync(join(dir, "wrangler.json"))).toBe(false);
+		});
+
+		it("does not need those entries when the name is the default", () => {
+			const template = JSON.parse(readFileSync(join(dir, "wrangler.template.json"), "utf8"));
+			delete template.r2_buckets;
+			writeFileSync(join(dir, "wrangler.template.json"), JSON.stringify(template));
+			expect(run(writeValues(VALUES)).status).toBe(0);
+		});
+	});
+
 	it("fails when there is no template", () => {
 		rmSync(join(dir, "wrangler.template.json"));
 		const result = run(writeValues(VALUES));

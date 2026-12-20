@@ -229,6 +229,15 @@ empty. `emailFrom` is explained under [step 6](#6-settings-migrations-and-deploy
 `operatorEmail` should be a verified address. `databaseId` and `kvId` are the IDs printed in
 [step 3](#3-create-the-resources).
 
+There is one optional key, `name`, for a second copy of Flarebell, such as a test or staging
+install, in an account that already runs one. It defaults to `flarebell`. Use 1 to 40
+lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.
+With any other name, `configure.mjs` uses it for the Worker and the D1 database, and as a
+prefix for the rest: `<name>-samples` for the R2 bucket, and `<name>-error-events`,
+`<name>-notifications` and their `-dlq` queues. Those resources must exist before you deploy,
+created by hand as in [step 3](#3-create-the-resources) or by a setup script. Use the same
+name in the `d1 migrations apply` command below.
+
 From the unpacked folder, make the config, apply the migrations and deploy:
 
 ```bash
