@@ -130,12 +130,23 @@ describe("recipients", () => {
 		expect((await emails.sent())[0].from.email).toBe("ops@x.test");
 	});
 
-	it("tells the operator when a team has nobody to alert", async () => {
+	it.each([
+		["is unconfirmed", ["waiting@x.test"], /Nobody on .+ has confirmed their address yet/],
+		["is on the team", [], /Nobody is on .+ yet/],
+	])("tells the operator which alert reached nobody when nobody %s", async (_, members, why) => {
 		const service = await setup();
-		const { acked } = await deliver([message(service, { serviceName: "lonely-api" })]);
+		for (const email of members) await seedMember(email, { service, verified: false });
+		const app = `lonely-${members.length}`;
+		const { acked } = await deliver([message(service, { serviceName: app })]);
 		expect(acked).toEqual(["m0"]);
 		const [email] = await sentTo(OPERATOR);
-		expect(email.text).toContain("lonely-api has no verified team members");
+		expect(email.subject).toBe(`Nobody was emailed about an alert in ${app}`);
+		expect(email.text).toContain("started failing at ");
+		expect(email.text).toMatch(why);
+		expect(email.text).toContain(`/admin/apps/${service}`);
+		expect(email.html).toContain("See who gets alerts");
+		expect(email.text).not.toContain("Flarebell itself failed");
+		expect(email.text).not.toMatch(/\n\s+at /);
 	});
 });
 
