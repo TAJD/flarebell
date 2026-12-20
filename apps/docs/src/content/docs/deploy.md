@@ -201,6 +201,9 @@ later, tokens issued before are refused, and apps simply ask for a new one.
 
 Then see [Send errors over the HTTP API](/flarebell/connect/#send-errors-over-the-http-api).
 
+If an app's reports get `403`, Cloudflare's bot protection is probably challenging them. See
+[Troubleshooting](/flarebell/troubleshooting/#an-app-outside-cloudflare-gets-403).
+
 ## Upgrade or go back
 
 To upgrade, get the version you want, then apply the migrations and deploy again, in the
