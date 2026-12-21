@@ -24,7 +24,11 @@ licensed under [Apache-2.0](https://github.com/TAJD/flarebell/blob/main/LICENSE)
 ## What an alert email looks like
 
 Each alert is an email with a yellow header, the problem as its heading, the error message,
-the counts, a **See the alert** button and the top of the stack. The plain-text version reads like this:
+the counts, a **See the alert** button and the top of the stack:
+
+![A new alert email from Flarebell for my-api. A yellow header holds the alert's title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, and the top of the stack trace.](/flarebell/alert-email.png)
+
+The plain-text version reads like this:
 
 ```text
 Subject: my-api: TypeError in GET /orders/:id
