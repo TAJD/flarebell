@@ -163,6 +163,34 @@ describe("list", () => {
 		expect(text).toContain("3 errors<");
 	});
 
+	it("labels each card's state and styles acknowledged and resolved cards apart", async () => {
+		const open = await incident({ title: "Firing", last: T0 + 3 });
+		const back = await incident({ title: "Back", state: "regressed", last: T0 + 2 });
+		const acked = await incident({ title: "Seen to", state: "acked", last: T0 + 1 });
+		const done = await incident({ title: "Over", state: "resolved" });
+		const { text } = await get("/admin/alerts");
+		const card = (id: string) =>
+			text.match(new RegExp(`<a class="([^"]*)" href="/admin/alerts/${id}"`))?.[1];
+		expect([open, back, acked, done].map(card)).toEqual(["row", "row", "row quiet", "row over"]);
+		for (const word of ["Open", "Back again", "Acknowledged", "Resolved"]) {
+			expect(text).toContain(`<span class="state">${word}</span>`);
+		}
+	});
+
+	it("prints one time when an alert was first and last seen in the same minute", async () => {
+		await incident({ title: "Once", first: T0, last: T0 + 30 });
+		await incident({ title: "Twice", first: T0, last: T0 + 60 });
+		const { text } = await get("/admin/alerts");
+		const card = (title: string) =>
+			text.match(new RegExp(`<span class="t">${title}</span>[\\s\\S]*?</a>`))?.[0] ?? "";
+		const once = card("Once");
+		const twice = card("Twice");
+		expect(once).toContain('<span>Seen <time datetime="2026-12-18T14:02:00.000Z">');
+		expect(once).not.toContain("First seen");
+		expect(twice).toContain("<span>First seen <time");
+		expect(twice).toContain("<span>Last seen <time");
+	});
+
 	it("shows the single-alert heading and names a non-production environment", async () => {
 		await incident({ title: "One", environment: "staging" });
 		const { text } = await get("/admin/alerts");
@@ -405,7 +433,7 @@ describe("alerts nobody was emailed about", () => {
 	it("says so on the list and the alert's page, which links to the app", async () => {
 		const id = await incident();
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(text).toContain("<strong>Nobody was emailed</strong>");
+		expect(text).toContain('<strong class="nobody">Nobody was emailed</strong>');
 		expect(text).toContain("<strong>Nobody was emailed:</strong> no one");
 		expect(text).toContain("no one on this app's team has confirmed");
 		expect(text).toContain('href="/admin/apps/svc"');

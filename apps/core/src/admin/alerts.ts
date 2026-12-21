@@ -67,12 +67,16 @@ const FILTER_LINKS = [
 const css = raw(`
 .group { margin-bottom: 32px; }
 .list li { margin-bottom: 10px; }
-.row { --row: #f4d320; display: block; min-height: 44px; padding: 16px; background: var(--row); color: #43271c; text-decoration: none; }
+.row { --row: #f4d320; --fg: #43271c; display: block; min-height: 44px; padding: 16px; background: var(--row); color: var(--fg); text-decoration: none; }
 .row.over { --row: #eee5d8; }
-.row[aria-current="true"] { box-shadow: inset 0 0 0 3px var(--row), inset 0 0 0 6px #43271c; }
+.row.quiet { --row: var(--page); --fg: var(--ink); border: 3px solid var(--ink); padding: 13px; }
+.row[aria-current="true"] { box-shadow: inset 0 0 0 3px var(--row), inset 0 0 0 6px var(--fg); }
 .row .t { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; }
 .row.over .t { font-size: 18px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.state, .nobody { padding: 0 8px; font-weight: 700; }
+.state { background: var(--fg); color: var(--row); }
+.nobody { background: #c4122f; color: #fff; }
 .back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
 .detail h2 { font-size: 28px; }
 .detail dl + .notice { margin-top: 16px; }
@@ -87,7 +91,7 @@ const css = raw(`
 	.cols { display: flex; align-items: flex-start; gap: 32px; }
 	.list, [data-view] .list { display: block; flex: 1 1 560px; min-width: 0; }
 	.detail, [data-view] .detail { display: block; flex: 1 1 460px; min-width: 0; }
-	[data-view="list"] .row[aria-current="true"] { box-shadow: inset 0 0 0 3px var(--row), inset 0 0 0 6px #43271c; }
+	[data-view="list"] .row[aria-current="true"] { box-shadow: inset 0 0 0 3px var(--row), inset 0 0 0 6px var(--fg); }
 	.back { display: none; }
 }
 `);
@@ -148,23 +152,30 @@ ${options}
 
 const heading = (open: number) => (open === 0 ? "No alerts open" : `${plural(open, "alert")} open`);
 
+const ROW_CLASS: Partial<Record<IncidentState, string>> = { acked: " quiet", resolved: " over" };
+
+const sameMinute = (a: number, b: number) => Math.floor(a / 60) === Math.floor(b / 60);
+
 function row(alert: AlertRow, filters: Filters, chosen: string | undefined): Content {
-	const over = alert.state === "resolved";
 	const service =
 		alert.environment === "production" ? alert.service : `${alert.service} (${alert.environment})`;
-	return html`<li><a class="row${over ? " over" : ""}" href="${alertHref(alert.id, filters)}"${
+	return html`<li><a class="row${ROW_CLASS[alert.state] ?? ""}" href="${alertHref(alert.id, filters)}"${
 		alert.id === chosen ? raw(' aria-current="true"') : ""
 	}>
 <span class="t">${alert.title}</span>
 <span class="meta">
-<span>${STATE_WORDS[alert.state]}</span>
+<span class="state">${STATE_WORDS[alert.state]}</span>
 <span>${service}</span>
 <span>${plural(alert.count, "error")}</span>
-<span>First seen ${time(alert.first_seen_at)}</span>
-<span>Last seen ${time(alert.last_seen_at)}</span>
+${
+	sameMinute(alert.first_seen_at, alert.last_seen_at)
+		? html`<span>Seen ${time(alert.first_seen_at)}</span>`
+		: html`<span>First seen ${time(alert.first_seen_at)}</span>
+<span>Last seen ${time(alert.last_seen_at)}</span>`
+}
 ${
 	alert.emails === 0 && alert.sends && !alert.confirmed
-		? html`<span><strong>Nobody was emailed</strong></span>`
+		? html`<strong class="nobody">Nobody was emailed</strong>`
 		: html`<span>${plural(alert.emails, "email")} sent</span>`
 }
 </span>
