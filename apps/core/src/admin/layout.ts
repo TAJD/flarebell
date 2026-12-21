@@ -26,6 +26,7 @@ export const pageHeaders: MiddlewareHandler[] = [
 			defaultSrc: ["'none'"],
 			styleSrc: ["'unsafe-inline'"],
 			fontSrc: ["'self'"],
+			imgSrc: ["'self'"],
 			formAction: ["'self'"],
 			frameAncestors: ["'none'"],
 			baseUri: ["'none'"],
@@ -70,6 +71,8 @@ header { background: #f4d320; color: #43271c; --focus: #43271c; }
 header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; padding-top: 16px; padding-bottom: 24px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; flex: 1 0 100%; }
 .bar nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.lead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.brand { font-size: 22px; font-weight: 800; }
 h1 { margin: 0; color: #c4122f; font-weight: 800; font-size: 42px; line-height: 1; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .filters form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
@@ -155,6 +158,7 @@ export const shell = ({
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} - Flarebell</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${FONT}" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face { font-family: Gabarito; src: url("${raw(FONT)}") format("woff2"); font-weight: 100 900; font-display: swap; }
@@ -167,10 +171,13 @@ ${pageCss}
 <header>
 <div class="wrap">
 <div class="bar">
+<div class="lead">
+<span class="brand">Flarebell</span>
 <nav aria-label="Main">
 <a class="ctl" href="/admin/alerts"${current(active, "alerts")}>Alerts</a>
 <a class="ctl" href="/admin/apps"${current(active, "apps")}>Apps</a>
 </nav>
+</div>
 ${button ? html`<a class="btn" href="/admin/apps/new">Connect an app</a>` : ""}
 </div>
 <h1>${title}</h1>

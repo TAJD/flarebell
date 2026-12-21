@@ -261,6 +261,7 @@ describe("list", () => {
 			"default-src 'none'",
 			"style-src 'unsafe-inline'",
 			"font-src 'self'",
+			"img-src 'self'",
 			"form-action 'self'",
 			"frame-ancestors 'none'",
 			"base-uri 'none'",
@@ -271,6 +272,8 @@ describe("list", () => {
 		expect(res.headers.get("Cache-Control")).toBe("no-store");
 		expect(text).toContain('<a class="skip" href="#alerts">Skip to alerts</a>');
 		expect(text).toContain('<link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2"');
+		expect(text).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
+		expect(text).toContain('<span class="brand">Flarebell</span>');
 		expect(text.match(/<h1>/g)).toHaveLength(1);
 		expect(text).not.toContain("<script");
 	});
