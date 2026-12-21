@@ -303,7 +303,12 @@ ${detail.activity.map(
 </ul>`;
 }
 
-function details(detail: Detail, filters: Filters, notice: Notice | undefined): Content {
+function details(
+	detail: Detail,
+	filters: Filters,
+	notice: Notice | undefined,
+	ownPage: boolean
+): Content {
 	const noticeLine = noticeText(detail, notice);
 	const service =
 		detail.environment === "production"
@@ -320,10 +325,10 @@ ${detail.emails.map(
 )}
 </ol>`
 		: html`<p>No emails have been sent about this alert.</p>`;
-	return html`<section class="detail" aria-labelledby="detail-title">
+	return html`<section class="detail"${ownPage ? "" : raw(' aria-labelledby="detail-title"')}>
 ${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>` : ""}
 <a class="back" href="${listHref(filters)}">All alerts</a>
-<h2 id="detail-title">${detail.title}</h2>
+${ownPage ? "" : html`<h2 id="detail-title">${detail.title}</h2>`}
 <dl>
 <dt>Service</dt><dd>${service}</dd>
 <dt>State</dt><dd>${STATE_WORDS[detail.state]}</dd>
@@ -356,16 +361,17 @@ export function renderAlerts(page: Page): Content {
 			: "",
 	];
 	const empty = groups.every((g) => g === "");
+	const ownPage = view === "detail" && detail !== null;
 	return frame(
-		heading(list.openTotal),
-		filterControls(page),
+		ownPage ? detail.title : heading(list.openTotal),
+		ownPage ? "" : filterControls(page),
 		view,
 		html`<p class="note">All times are in UTC.</p>
 <div class="cols">
 <div class="list">
 ${empty ? emptyList(page) : groups}
 </div>
-${detail ? details(detail, filters, notice) : ""}
+${detail ? details(detail, filters, notice, ownPage) : ""}
 </div>`
 	);
 }

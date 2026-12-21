@@ -326,7 +326,21 @@ describe("details", () => {
 		const { res, text } = await get(`/admin/alerts/${id}?state=open`);
 		expect(res.status).toBe(200);
 		expect(rows(text)).toEqual([]);
-		expect(text).toContain('<h2 id="detail-title">Hidden by filter</h2>');
+		expect(text).toContain("<h1>Hidden by filter</h1>");
+	});
+
+	it("makes the alert the page's title and heading, without the count or filters", async () => {
+		const id = await incident({ title: "TypeError in GET /orders/:id" });
+		await incident({ title: "Other" });
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("<title>TypeError in GET /orders/:id - Flarebell</title>");
+		expect(text).toContain("<h1>TypeError in GET /orders/:id</h1>");
+		expect(text.match(/<h1>/g)).toHaveLength(1);
+		expect(text).not.toContain("alerts open");
+		expect(text).not.toContain('aria-label="Filter alerts"');
+		expect(text).not.toContain('id="detail-title"');
+		expect(text).toContain('<a class="back" href="/admin/alerts">All alerts</a>');
+		expect(rows(text).sort()).toEqual(["Other", "TypeError in GET /orders/:id"]);
 	});
 
 	it("tells each email result in words, newest first", async () => {
