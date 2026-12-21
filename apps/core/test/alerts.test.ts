@@ -244,6 +244,17 @@ describe("list", () => {
 		expect(text).not.toContain("other-svc");
 	});
 
+	it("answers an unknown admin page with HTML, and only after Access", async () => {
+		const page = await get("/admin/nope", {
+			"Cf-Access-Jwt-Assertion": token,
+			Accept: "text/html",
+		});
+		expect(page.res.status).toBe(404);
+		expect(page.text).toContain("<h1>Page not found</h1>");
+		const anonymous = await get("/admin/nope", { Accept: "text/html" });
+		expect(anonymous.res.status).toBe(401);
+	});
+
 	it("explains an empty dashboard and an empty filter", async () => {
 		const none = (await get("/admin/alerts")).text;
 		expect(none).toContain("Alerts appear here once a connected app starts failing.");

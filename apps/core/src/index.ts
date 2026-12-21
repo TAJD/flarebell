@@ -2,6 +2,7 @@ import type { ErrorEvent } from "@flarebell/shared";
 import { Hono } from "hono";
 import { routePath } from "hono/route";
 import { version } from "../../../package.json";
+import { notFoundPage } from "./admin/not-found";
 import { admin } from "./admin/routes";
 import { verify } from "./admin/verify";
 import { consumeErrorEvents } from "./consumer";
@@ -26,8 +27,20 @@ app.onError((err, c) => {
 	return c.json({ error: "Internal Server Error" }, 500);
 });
 
-app.notFound((c) => c.json({ error: "Not found" }, 404));
+const isApi = (path: string) => path === "/v1" || path.startsWith("/v1/");
 
+app.notFound((c) => {
+	if (
+		c.req.method === "GET" &&
+		!isApi(c.req.path) &&
+		c.req.header("Accept")?.includes("text/html")
+	) {
+		return notFoundPage.fetch(c.req.raw, c.env);
+	}
+	return c.json({ error: "Not found" }, 404);
+});
+
+app.get("/", (c) => c.redirect("/admin/alerts"));
 app.get("/health", (c) => c.json({ ok: true, version }));
 app.route("/admin", admin);
 app.route("/verify", verify);
