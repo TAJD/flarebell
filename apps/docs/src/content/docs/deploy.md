@@ -1,13 +1,61 @@
 ---
 title: Deploy
-description: Put Flarebell on your own Cloudflare account, step by step, and how to upgrade or go back.
+description: Put Flarebell on your own Cloudflare account with one script or step by step, and how to upgrade or go back.
 ---
 
 This puts Flarebell on your own Cloudflare account, at `https://flarebell.example.com` (use
-your own hostname). Follow it top to bottom. Run every `pnpm exec wrangler` command from
-`apps/core`.
+your own hostname). The short way is the deploy script, which a coding agent can run for you.
+The steps by hand follow it, for when you want to do each one yourself.
 
 When it works, go to [Connect an app](/flarebell/connect/).
+
+## Deploy with the script
+
+The [flarebell-deploy-example](https://github.com/TAJD/flarebell-deploy-example) repository
+holds one script. It downloads a numbered release, creates the Cloudflare resources, applies
+the database migrations and deploys. It creates only what is missing, so you can run it again.
+Expect about an hour, including Cloudflare's Access setup and email verification.
+
+What you'll do:
+
+1. Check you have a domain on Cloudflare using Cloudflare DNS, R2 turned on, Node 22 or
+   later, the [GitHub CLI](https://cli.github.com/) signed in, and a Cloudflare login
+   (`npx wrangler login`).
+2. In the Cloudflare dashboard, do the three things a script can't: create the Access
+   application for `/admin` ([step 5](#5-protect-the-admin-api-with-access)), verify the
+   addresses that will get alerts, and turn on email sending for your domain
+   ([step 4](#4-set-up-email)).
+3. Copy `settings.example.json` to `settings.json` and fill in your hostname, the sender
+   address, your own address, and the Access team domain and AUD tag.
+4. Run the script.
+5. Its last section checks the email setup and your Access settings, and says what is
+   missing. Fix it and run the script again.
+
+```bash
+git clone https://github.com/TAJD/flarebell-deploy-example
+cd flarebell-deploy-example
+cp settings.example.json settings.json
+npm install
+npm run setup
+```
+
+The repository's README explains each setting, and how to upgrade and remove Flarebell.
+
+### Deploy with an agent
+
+The repository has an `AGENTS.md` written for coding agents. Paste this into yours:
+
+```text wrap
+Deploy Flarebell to my Cloudflare account with https://github.com/TAJD/flarebell-deploy-example. Clone it and follow its AGENTS.md. Ask me for the hostname, the sender address and my own address. Hand me the steps Cloudflare doesn't let a script do, and wait until I've done them. Change the account only through setup.sh. Never commit settings.json or values.json, and keep account IDs, API tokens and the Access AUD tag out of commits.
+```
+
+The agent does the rest, but you still sign in to Cloudflare, create the Access application,
+open each verification email, and onboard the sending domain unless you let the agent do it.
+
+## Deploy by hand
+
+The rest of this page does by hand what the script does, one step at a time. Follow it top
+to bottom. Run every `pnpm exec wrangler` command from `apps/core`.
 
 ## Get the code
 
@@ -266,7 +314,10 @@ Cloudflare's API reference).
 
 ## Upgrade or go back
 
-To upgrade, get the version you want, then apply the migrations and deploy again, in the
+If you deployed with the script, change the tag in its `flarebell.version` file and run
+`npm run setup` again. It applies the migrations before it deploys.
+
+Otherwise, to upgrade, get the version you want, then apply the migrations and deploy again, in the
 same order as [step 6](#6-settings-migrations-and-deploy):
 
 1. Get the version. From a clone, check out the release tag or pull `main`, then run
