@@ -1,7 +1,11 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
-import { BASE, DESCRIPTION, REPO_URL, SITE_ORIGIN } from "./src/site.mjs";
+import { BASE, DESCRIPTION, REPO_URL, SITE_ORIGIN, SITE_URL } from "./src/site.mjs";
+
+const OG_IMAGE = `${SITE_URL}og-image.png`;
+const OG_IMAGE_ALT =
+	"Flarebell: error alerts you host yourself, on your own Cloudflare account. Open source, Workers Free plan, your data stays in your account.";
 
 export default defineConfig({
 	site: SITE_ORIGIN,
@@ -24,6 +28,12 @@ export default defineConfig({
 						crossorigin: "anonymous",
 					},
 				},
+				{ tag: "meta", attrs: { property: "og:image", content: OG_IMAGE } },
+				{ tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+				{ tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+				{ tag: "meta", attrs: { property: "og:image:alt", content: OG_IMAGE_ALT } },
+				{ tag: "meta", attrs: { name: "twitter:image", content: OG_IMAGE } },
+				{ tag: "meta", attrs: { name: "twitter:image:alt", content: OG_IMAGE_ALT } },
 				{
 					tag: "script",
 					content:

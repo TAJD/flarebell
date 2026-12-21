@@ -1,5 +1,5 @@
 export const DESCRIPTION =
-	"Flarebell is open-source error alerting that runs on Cloudflare Workers. It groups errors by fingerprint and emails the owning team once per incident.";
+	"Flarebell is open-source error alerting you host yourself, on your own Cloudflare account. It fits the Workers Free plan, groups errors by fingerprint and emails the owning team once per incident.";
 
 export const SITE_ORIGIN = "https://tajd.github.io";
 
