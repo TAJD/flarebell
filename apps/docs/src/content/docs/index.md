@@ -14,10 +14,17 @@ hero:
       variant: secondary
 ---
 
-## Deploy it in about an hour
+## Let your coding agent install it
 
-One script creates everything in your Cloudflare account. The hour includes Cloudflare's
-Access setup and email verification, which you do by hand.
+Paste this into your coding agent. You sign in to Cloudflare and confirm your email address.
+
+```text wrap
+Deploy Flarebell to my Cloudflare account. Clone https://github.com/TAJD/flarebell-deploy-example and follow its AGENTS.md. Before you change anything in my account outside its setup script, tell me what and wait for my yes.
+```
+
+### Or run the script yourself
+
+It creates the database, storage and queues in your Cloudflare account, then deploys.
 
 ```bash
 git clone https://github.com/TAJD/flarebell-deploy-example
@@ -27,9 +34,8 @@ npm install
 npm run setup
 ```
 
-Fill in `settings.json` before the last line. [Deploy](/flarebell/deploy/) says what goes in it,
-gives you [a prompt for a coding agent](/flarebell/deploy/#deploy-with-an-agent), and has the
-steps by hand.
+Fill in `settings.json` before the last line. [Deploy](/flarebell/deploy/) says what goes in it
+and what to set up in Cloudflare first.
 
 **Status:** Flarebell is deployed and in use, but early. Expect rough edges and changes.
 
