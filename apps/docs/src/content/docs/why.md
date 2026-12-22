@@ -24,9 +24,8 @@ code is open.
 
 ## What you give up
 
-- **You run it.** [Deploying](/flarebell/deploy/) takes about an hour, including Cloudflare's
-  Access setup and email verification. Upgrades are yours to do, and nobody is on call for
-  you.
+- **You run it.** A coding agent can [deploy it](/flarebell/deploy/), but upgrades are yours to
+  do, and nobody is on call for you.
 - **Server errors only.** Browser and mobile app errors aren't supported.
 - **No source maps.** Stack traces from bundled or minified code show the built file names
   and line numbers.

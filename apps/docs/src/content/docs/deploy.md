@@ -4,24 +4,42 @@ description: Put Flarebell on your own Cloudflare account with one script or ste
 ---
 
 This puts Flarebell on your own Cloudflare account, at `https://flarebell.example.com` (use
-your own hostname). The short way is the deploy script, which a coding agent can run for you.
-The steps by hand follow it, for when you want to do each one yourself.
+your own hostname). A coding agent can do it for you, you can run the deploy script yourself, or
+you can do each step by hand.
 
 When it works, go to [Connect an app](/flarebell/connect/).
+
+## Deploy with an agent
+
+Paste this into your coding agent:
+
+```text wrap
+Deploy Flarebell to my Cloudflare account. Clone https://github.com/TAJD/flarebell-deploy-example and follow its AGENTS.md. Before you change anything in my account outside its setup script, tell me what and wait for my yes.
+```
+
+You need a domain on Cloudflare. The agent asks you for a hostname and an email address, and
+runs the script below. Two things always need a person:
+
+- Signing in to Cloudflare and GitHub.
+- Opening the verification email that Cloudflare sends to each address that will get alerts.
+
+The agent can also create the Access application, turn on email sending and add the addresses,
+if it has a Cloudflare connection (such as Cloudflare's MCP server) that may change those
+settings. A `wrangler login` alone can't create the Access application. Without that access, the
+agent tells you what to do in the dashboard.
 
 ## Deploy with the script
 
 The [flarebell-deploy-example](https://github.com/TAJD/flarebell-deploy-example) repository
 holds one script. It downloads a numbered release, creates the Cloudflare resources, applies
 the database migrations and deploys. It creates only what is missing, so you can run it again.
-Expect about an hour, including Cloudflare's Access setup and email verification.
 
 What you'll do:
 
 1. Check you have a domain on Cloudflare using Cloudflare DNS, R2 turned on, Node 22 or
    later, the [GitHub CLI](https://cli.github.com/) signed in, and a Cloudflare login
    (`npx wrangler login`).
-2. In the Cloudflare dashboard, do the three things a script can't: create the Access
+2. In the Cloudflare dashboard, do the three things the script doesn't: create the Access
    application for `/admin` ([step 5](#5-protect-the-admin-api-with-access)), verify the
    addresses that will get alerts, and turn on email sending for your domain
    ([step 4](#4-set-up-email)).
@@ -40,17 +58,6 @@ npm run setup
 ```
 
 The repository's README explains each setting, and how to upgrade and remove Flarebell.
-
-### Deploy with an agent
-
-The repository has an `AGENTS.md` written for coding agents. Paste this into yours:
-
-```text wrap
-Deploy Flarebell to my Cloudflare account with https://github.com/TAJD/flarebell-deploy-example. Clone it and follow its AGENTS.md. Ask me for the hostname, the sender address and my own address. Hand me the steps Cloudflare doesn't let a script do, and wait until I've done them. Change the account only through setup.sh. Never commit settings.json or values.json, and keep account IDs, API tokens and the Access AUD tag out of commits.
-```
-
-The agent does the rest, but you still sign in to Cloudflare, create the Access application,
-open each verification email, and onboard the sending domain unless you let the agent do it.
 
 ## Deploy by hand
 
