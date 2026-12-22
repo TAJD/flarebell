@@ -10,14 +10,25 @@ Read the section for every version between yours and the one you're moving to, t
 
 **What you must do:** nothing. Your `wrangler.production.toml` keeps working.
 
-**What's new:** the release download carries its own settings. Instead of keeping a full copy
-of `wrangler.toml`, you can keep a small values file with your hostname, IDs and addresses.
-`node configure.mjs` fills in the download's settings from it, so a new schedule or retry
-setting in a later release reaches you without copying it by hand. See
-[Deploy from the download](/flarebell/deploy/#deploy-from-the-download). After deploying, the
-optional `node check-live.mjs` checks that the live schedule and queue settings match. An
-optional `name` key in the values file lets a second copy, such as a staging install, run in
-the same account.
+**What's new:**
+
+- The release download carries its own settings. Instead of keeping a full copy of
+  `wrangler.toml`, you can keep a small values file with your hostname, IDs and addresses.
+  `node configure.mjs` fills in the download's settings from it, so a new schedule or retry
+  setting in a later release reaches you without copying it by hand. See
+  [Deploy from the download](/flarebell/deploy/#deploy-from-the-download).
+- After deploying, the optional `node check-live.mjs` checks that the live schedule and queue
+  settings match.
+- An optional `name` key in the values file lets a second copy, such as a staging install, run
+  in the same account.
+- The alerts list shows each alert's state more clearly: acknowledged alerts have a plain
+  background, and "Nobody was emailed" stands out in red.
+- An alert's own page has the alert's title as its heading and browser tab, instead of the
+  number of open alerts.
+- Opening your Flarebell address without a path now goes to the alerts, and an address that
+  doesn't exist shows a page with a link back to them.
+- Emails and the dashboard show the Flarebell bell. Emails load it from your own Flarebell
+  address, so it's missing if your mail app blocks images.
 
 ## v0.2.0
 
