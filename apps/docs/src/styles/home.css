@@ -1,0 +1,138 @@
+.hero {
+	--sl-color-text: #43271c;
+	--sl-color-text-accent: #c4122f;
+	--sl-color-white: #43271c;
+	--sl-color-gray-2: #43271c;
+	margin-top: -1.5rem;
+	padding-block: 3rem;
+	background: #f4d320;
+	box-shadow: 0 0 0 100vmax #f4d320;
+	clip-path: inset(0 -100vmax);
+	color: #43271c;
+}
+
+.hero h1#_top {
+	color: #c4122f;
+	font-size: clamp(2.625rem, 5vw, 4rem);
+	font-weight: 800;
+	line-height: 1;
+}
+
+.hero .stack {
+	text-align: start;
+}
+
+.hero .copy {
+	align-items: flex-start;
+}
+
+.hero .actions {
+	justify-content: flex-start;
+}
+
+.hero > .hero-html {
+	order: 2;
+	width: 100%;
+	margin-top: 1rem;
+}
+
+.hero-html img {
+	width: 100%;
+	height: auto;
+	border: 3px solid #43271c;
+}
+
+.hero .sl-link-button {
+	min-height: 44px;
+	border: 2px solid #c4122f;
+	background: #c4122f;
+	color: #ffffff;
+	font-weight: 700;
+}
+
+.hero .sl-link-button.secondary {
+	border-color: #43271c;
+	background: transparent;
+	color: #43271c;
+}
+
+[data-has-hero] .sl-markdown-content > :is(p, ul, ol) {
+	max-width: 45rem;
+}
+
+.hero + .sl-markdown-content {
+	margin-top: 3rem;
+}
+
+.shot {
+	border: 3px solid var(--sl-color-white);
+}
+
+.flow {
+	width: 100%;
+	height: auto;
+	color: var(--sl-color-white);
+	text-anchor: middle;
+}
+
+.flow .box {
+	fill: #f4d320;
+	stroke: #43271c;
+	stroke-width: 3;
+}
+
+.flow .account {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 3;
+	stroke-dasharray: 10 6;
+}
+
+.flow .line {
+	stroke: currentColor;
+	stroke-width: 3;
+}
+
+.flow .head,
+.flow .where {
+	fill: currentColor;
+}
+
+.flow .where {
+	font-size: 18px;
+	font-weight: 700;
+}
+
+.flow.wide .where {
+	text-anchor: start;
+}
+
+.flow .name {
+	fill: #c4122f;
+	font-size: 22px;
+	font-weight: 800;
+}
+
+.flow .sub {
+	fill: #43271c;
+	font-size: 16px;
+}
+
+.flow.wide {
+	display: none;
+}
+
+@media (min-width: 50rem) {
+	.hero {
+		grid-template-columns: 1fr 1fr;
+		gap: 3rem;
+	}
+
+	.flow.wide {
+		display: block;
+	}
+
+	.flow.tall {
+		display: none;
+	}
+}

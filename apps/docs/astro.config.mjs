@@ -16,7 +16,7 @@ export default defineConfig({
 			description: DESCRIPTION,
 			favicon: "/favicon.svg",
 			logo: { src: "./public/favicon.svg", alt: "" },
-			customCss: ["./src/styles/flarebell.css"],
+			customCss: ["./src/styles/flarebell.css", "./src/styles/home.css"],
 			expressiveCode: {
 				defaultProps: { frame: "none" },
 				styleOverrides: {

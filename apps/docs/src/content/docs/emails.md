@@ -29,6 +29,26 @@ button and then the top of the stack:
 The bell is an image that loads from your `PUBLIC_URL`. If a mail app blocks images, the name
 beside it still shows.
 
+The plain-text version reads like this:
+
+```text
+Subject: my-api: TypeError in GET /orders/:id
+
+TypeError in GET /orders/:id
+New in my-api
+
+Cannot read properties of undefined (reading 'total')
+
+5 errors since 09:41 UTC on 15 Jan 2026.
+First seen 09:41 UTC on 15 Jan 2026 on version v1.2.3 (0f4c9a1e-3b7d-4c52-9a1e-6d2f8b0c7e11).
+
+See the alert: https://flarebell.example.com/admin/alerts/<alert id>
+
+TypeError: Cannot read properties of undefined (reading 'total')
+  at calculateTotal (src/orders.ts:42:18)
+  at handler (src/orders.ts:17:9)
+```
+
 The resolved email has no error message or stack. The
 button opens the alert's page, which shows the state, the counts, the saved error and stack,
 the emails sent and who acknowledged or resolved it.
