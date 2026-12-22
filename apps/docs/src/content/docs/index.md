@@ -11,6 +11,9 @@ Flarebell is error alerting that runs serverless on Cloudflare. Your app reports
 5xx response. Flarebell groups it by fingerprint and emails the owning team once per incident,
 instead of once per error.
 
+[Why Flarebell](/flarebell/why/) says what you get, what you give up and when to use something
+else.
+
 **Status:** it is deployed and in use, but early. Expect rough edges and changes.
 
 ## Get to your first alert
