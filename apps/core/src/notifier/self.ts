@@ -11,7 +11,7 @@ export async function reportSelf(env: Env, where: string, err: unknown): Promise
 	const error = toErrorInfo(err);
 	console.error("flarebell error", { where, err: describeError(err), stack: error.stack });
 	const key = `${where}:${error.name}:${normalize(error.message)}`;
-	await emailOperator(env, key, renderSelfError(where, error));
+	await emailOperator(env, key, renderSelfError(where, error, env.PUBLIC_URL));
 }
 
 export async function emailOperator(env: Env, key: string, content: Content): Promise<void> {

@@ -97,7 +97,13 @@ function blockText(block: Block): string {
 	return block.text;
 }
 
-function toContent(subject: string, header: Header, blocks: Block[], preview?: string): Content {
+function toContent(
+	publicUrl: string,
+	subject: string,
+	header: Header,
+	blocks: Block[],
+	preview?: string
+): Content {
 	const band = header.resolved ? "#eee5d8" : "#f4d320";
 	const headingColor = header.resolved ? INK : "#c4122f";
 	const sub = header.sub
@@ -107,13 +113,14 @@ function toContent(subject: string, header: Header, blocks: Block[], preview?: s
 	const hidden = preview
 		? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(preview)}</div>\n`
 		: "";
+	const mark = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td style="padding:0 8px 0 0"><img src="${escapeHtml(new URL("/mark.png", publicUrl).href)}" alt="" width="20" height="28" style="display:block;border:0"></td><td style="font-family:Arial,sans-serif;font-size:16px;font-weight:bold;color:${INK}">Flarebell</td></tr></table>`;
 	const title = header.sub ? `${header.heading}\n${header.sub}` : header.heading;
 	return {
 		subject: subject.replace(/\s+/g, " ").slice(0, SUBJECT_MAX),
 		text: `${[title, ...blocks.map(blockText)].join("\n\n")}\n`,
 		html: `${hidden}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;font-family:Arial,sans-serif;color:${INK}"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px">
-<tr><td align="left" bgcolor="${band}" style="background:${band};padding:24px 16px;font-family:Arial,sans-serif"><h1 style="margin:0;font-family:'Arial Black',Arial,sans-serif;font-weight:900;font-size:24px;line-height:1.25;color:${headingColor};overflow-wrap:anywhere">${escapeHtml(header.heading)}</h1>${sub}</td></tr>
+<tr><td align="left" bgcolor="${band}" style="background:${band};padding:24px 16px;font-family:Arial,sans-serif">${mark}<h1 style="margin:0;font-family:'Arial Black',Arial,sans-serif;font-weight:900;font-size:24px;line-height:1.25;color:${headingColor};overflow-wrap:anywhere">${escapeHtml(header.heading)}</h1>${sub}</td></tr>
 <tr><td align="left" style="padding:24px 16px;font-family:Arial,sans-serif;color:${INK}">
 ${blocks.map(blockHtml).join("\n")}
 </td></tr>
@@ -234,6 +241,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 	const shortened = headline.endsWith("…");
 
 	return toContent(
+		publicUrl,
 		`${service}: ${incident.title}`,
 		{
 			heading: incident.title,
@@ -275,6 +283,7 @@ export function renderOpenAlerts(team: string, open: CappedAlert[], publicUrl: s
 		one ? "This one" : "These"
 	} started before you joined:`;
 	return toContent(
+		publicUrl,
 		`${already} for ${team}`,
 		{ heading: already },
 		[{ text: intro }, { alerts: alertList(open, publicUrl) }],
@@ -294,6 +303,7 @@ export function renderCatchUp(
 	const intro = `We couldn't email you between ${formatTime(from)} and ${formatTime(to)}. This is how each alert stands now.`;
 	const more = missed.length - CATCH_UP_LIMIT;
 	return toContent(
+		publicUrl,
 		`${heading} while we couldn't email you`,
 		{ heading },
 		[
@@ -314,6 +324,7 @@ export function renderSummary(capped: CappedAlert[], publicUrl: string): Content
 	const intro =
 		"You reached your hourly limit of alert emails, so these came as one email. This is how each alert stands now.";
 	return toContent(
+		publicUrl,
 		`${formatCount(capped.length, "more alert")}, over your hourly limit`,
 		{ heading: "Over your hourly limit" },
 		[{ text: intro }, { alerts: alertList(capped, publicUrl) }],
@@ -322,7 +333,7 @@ export function renderSummary(capped: CappedAlert[], publicUrl: string): Content
 }
 
 export function renderConfirmation(team: string, url: string): Content {
-	return toContent(`Confirm your alerts for ${team}`, { heading: "Confirm your alerts" }, [
+	return toContent(url, `Confirm your alerts for ${team}`, { heading: "Confirm your alerts" }, [
 		{
 			text: `You've been added to ${team} on Flarebell. Once you confirm, you'll get an email when one of the team's apps starts failing.`,
 		},
@@ -334,7 +345,7 @@ export function renderConfirmation(team: string, url: string): Content {
 }
 
 export function renderTest(app: string, url: string): Content {
-	return toContent(`Test alert for ${app}`, { heading: "Test alert", sub: app }, [
+	return toContent(url, `Test alert for ${app}`, { heading: "Test alert", sub: app }, [
 		{ text: `This is a test from Flarebell. Nothing is wrong with ${app}.` },
 		{
 			text: "If you can read this, alert emails can reach you. Real alerts will come from this address.",
@@ -353,6 +364,7 @@ export function renderNobody(
 		? `Nobody on ${team} has confirmed their address yet`
 		: `Nobody is on ${team} yet`;
 	return toContent(
+		publicUrl,
 		`Nobody was emailed about an alert in ${app}`,
 		{ heading: "Nobody was emailed about an alert", sub: app },
 		[
@@ -368,8 +380,9 @@ export function renderNobody(
 	);
 }
 
-export function renderSelfError(where: string, error: ErrorInfo): Content {
+export function renderSelfError(where: string, error: ErrorInfo, publicUrl: string): Content {
 	return toContent(
+		publicUrl,
 		`Flarebell hit an error in ${where}: ${error.name}`,
 		{ heading: "Flarebell hit an error" },
 		[
