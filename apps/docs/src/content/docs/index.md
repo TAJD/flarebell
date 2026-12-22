@@ -1,20 +1,24 @@
 ---
-title: Overview
-description: What Flarebell does, what an alert email looks like, how it works, and its current limits.
+title: Error alerts you host yourself, on your own Cloudflare account
+description: Flarebell is open-source error alerting that you run on your own Cloudflare account. It fits the Workers Free plan, and your data stays in your account.
 ---
 
-Flarebell is open-source error alerting that runs serverless on Cloudflare. Your app reports
-an error or a 5xx response. Flarebell groups it by fingerprint and emails the owning team
-once per incident, instead of once per error.
+- **Open source**, under [Apache-2.0](https://github.com/TAJD/flarebell/blob/main/LICENSE).
+- **Built to fit the Workers Free plan.**
+- **Your data stays in your account.** There is no Flarebell service to sign up to.
 
-It runs in your own Cloudflare account and is built to fit the Workers Free plan. It is
-licensed under [Apache-2.0](https://github.com/TAJD/flarebell/blob/main/LICENSE).
+Flarebell is error alerting that runs serverless on Cloudflare. Your app reports an error or a
+5xx response. Flarebell groups it by fingerprint and emails the owning team once per incident,
+instead of once per error.
 
 **Status:** it is deployed and in use, but early. Expect rough edges and changes.
 
 ## Get to your first alert
 
-1. [Deploy](/flarebell/deploy/) Flarebell to your Cloudflare account.
+1. Deploy Flarebell to your Cloudflare account. The short way is the
+   [one-script deploy](https://github.com/TAJD/flarebell-deploy-example), which a coding agent
+   can run for you. Expect about an hour, including Cloudflare's Access setup and email verification.
+   [Deploy](/flarebell/deploy/) covers it, and the steps by hand.
 2. [Connect an app](/flarebell/connect/) and check that it works.
 3. Read [Alert settings](/flarebell/alert-settings/) to set when it emails you.
 
