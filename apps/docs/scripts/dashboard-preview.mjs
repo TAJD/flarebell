@@ -1,0 +1,72 @@
+// Renders the dashboard's alert list with example data, as a page to screenshot for
+// public/dashboard-light.png and public/dashboard-dark.png. From apps/docs, after a build:
+//   pnpm dlx esbuild scripts/dashboard-preview.mjs --bundle --platform=node --format=esm --outfile=dist/preview.mjs
+//   node dist/preview.mjs > dist/dashboard-preview.html
+// then open it 1100x690 at 2x pixel density and screenshot the viewport in each colour scheme.
+import { renderAlerts } from "../../core/src/admin/alerts.ts";
+
+const at = (hour, minute) => Date.UTC(2026, 0, 15, hour, minute) / 1000;
+
+const alert = (id, title, service, state, count, first, last, emails) => ({
+	id,
+	title,
+	service,
+	service_id: service,
+	environment: "production",
+	state,
+	count,
+	first_seen_at: first,
+	last_seen_at: last,
+	emails,
+	sends: true,
+	confirmed: 1,
+});
+
+const open = [
+	alert("1", "TypeError in GET /orders/:id", "my-api", "open", 5, at(9, 41), at(9, 43), 1),
+	alert("2", "500 from POST /checkout", "my-shop", "regressed", 12, at(8, 2), at(9, 30), 3),
+	alert("3", "TimeoutError in GET /search", "my-api", "acked", 48, at(6, 15), at(9, 38), 2),
+];
+
+const detail = {
+	...open[0],
+	first_seen_version: "v1.2.3",
+	sample: {
+		error: {
+			name: "TypeError",
+			message: "Cannot read properties of undefined (reading 'total')",
+			stack:
+				"TypeError: Cannot read properties of undefined (reading 'total')\n    at calculateTotal (src/orders.ts:42:18)\n    at handler (src/orders.ts:17:9)",
+		},
+	},
+	emails: [
+		{
+			transition: "open",
+			sent_at: at(9, 43),
+			recipient: "you@example.com",
+			status: "sent",
+			error: null,
+			summary_id: null,
+			missed_since: null,
+		},
+	],
+	activity: [],
+};
+
+const page = await renderAlerts({
+	filters: { state: "open", service: null },
+	services: [
+		{ id: "my-api", name: "my-api" },
+		{ id: "my-shop", name: "my-shop" },
+	],
+	list: { open, openTotal: open.length, over: [], overTotal: 0 },
+	detail,
+	view: "list",
+});
+
+process.stdout.write(
+	String(page)
+		.replaceAll('"/fonts/', '"fonts/')
+		.replaceAll('"/favicon.svg', '"favicon.svg')
+		.replace("</head>", "<style>html { overflow: hidden; }</style></head>")
+);

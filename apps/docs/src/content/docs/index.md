@@ -1,68 +1,68 @@
 ---
 title: Error alerts you host yourself, on your own Cloudflare account
 description: Flarebell is open-source error alerting that you run on your own Cloudflare account. It fits the Workers Free plan, and your data stays in your account.
+template: splash
+hero:
+  tagline: When your app breaks, Flarebell groups the errors and emails your team. It is open source, fits the Workers Free plan, and your data stays in your account.
+  image:
+    html: '<img src="/flarebell/alert-email.png" width="1280" height="980" alt="A new alert email from Flarebell for my-api. A yellow header holds the Flarebell bell and name, and the alert''s title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, and the top of the stack trace.">'
+  actions:
+    - text: Deploy it
+      link: /flarebell/deploy/
+    - text: View on GitHub
+      link: https://github.com/TAJD/flarebell
+      variant: secondary
 ---
 
-- **Open source**, under [Apache-2.0](https://github.com/TAJD/flarebell/blob/main/LICENSE).
-- **Built to fit the Workers Free plan.**
-- **Your data stays in your account.** There is no Flarebell service to sign up to.
+## Deploy it in about an hour
 
-Flarebell is error alerting that runs serverless on Cloudflare. Your app reports an error or a
-5xx response. Flarebell groups it by fingerprint and emails the owning team once per incident,
-instead of once per error.
+One script creates everything in your Cloudflare account. The hour includes Cloudflare's
+Access setup and email verification, which you do by hand.
+
+```bash
+git clone https://github.com/TAJD/flarebell-deploy-example
+cd flarebell-deploy-example
+cp settings.example.json settings.json
+npm install
+npm run setup
+```
+
+Fill in `settings.json` before the last line. [Deploy](/flarebell/deploy/) says what goes in it,
+gives you [a prompt for a coding agent](/flarebell/deploy/#deploy-with-an-agent), and has the
+steps by hand.
+
+**Status:** Flarebell is deployed and in use, but early. Expect rough edges and changes.
 
 [Why Flarebell](/flarebell/why/) says what you get, what you give up and when to use something
 else.
 
-**Status:** it is deployed and in use, but early. Expect rough edges and changes.
+## Connect your app
 
-## Get to your first alert
+In a Hono Worker, copy one file and add one line. It reports every unhandled error and every
+5xx response.
 
-1. Deploy Flarebell to your Cloudflare account. The short way is the
-   [one-script deploy](https://github.com/TAJD/flarebell-deploy-example), which a coding agent
-   can run for you. Expect about an hour, including Cloudflare's Access setup and email verification.
-   [Deploy](/flarebell/deploy/) covers it, and the steps by hand.
-2. [Connect an app](/flarebell/connect/) and check that it works.
-3. Read [Alert settings](/flarebell/alert-settings/) to set when it emails you.
+```ts
+import { flarebell } from "./middleware/flarebell";
 
-[Supported languages](/flarebell/languages/) says what can report errors.
-[Troubleshooting](/flarebell/troubleshooting/) covers emails that don't arrive.
-
-## What an alert email looks like
-
-Each alert is an email with a yellow header, the problem as its heading, the error message,
-the counts, a **See the alert** button and the top of the stack:
-
-![A new alert email from Flarebell for my-api. A yellow header holds the alert's title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, and the top of the stack trace.](/flarebell/alert-email.png)
-
-The plain-text version reads like this:
-
-```text
-Subject: my-api: TypeError in GET /orders/:id
-
-TypeError in GET /orders/:id
-New in my-api
-
-Cannot read properties of undefined (reading 'total')
-
-5 errors since 09:41 UTC on 15 Jan 2026.
-First seen 09:41 UTC on 15 Jan 2026 on version v1.2.3 (0f4c9a1e-3b7d-4c52-9a1e-6d2f8b0c7e11).
-
-See the alert: https://flarebell.example.com/admin/alerts/<alert id>
-
-TypeError: Cannot read properties of undefined (reading 'total')
-  at calculateTotal (src/orders.ts:42:18)
-  at handler (src/orders.ts:17:9)
+app.use(flarebell({ service: "my-api" }));
 ```
 
-Later emails say the alert is still failing, back again, or resolved. They are described in
-[The emails](/flarebell/emails/).
+Other TypeScript and JavaScript servers have a ready-made file too, and any other language can
+use the HTTP API. See [Connect an app](/flarebell/connect/) and
+[Supported languages](/flarebell/languages/).
+
+## See what's failing
+
+Each problem is one alert, however many errors it causes. You get [an email](/flarebell/emails/)
+when it starts, reminders while it lasts and one when it's over. The
+[alerts page](/flarebell/alerts/) shows them all.
+
+<img class="shot light:sl-hidden" src="/flarebell/dashboard-dark.png" width="2200" height="1380" loading="lazy" alt="Flarebell's alerts page. A yellow header says 3 alerts open in large red letters. Below it are three alerts, marked open, back again and acknowledged, beside the details of the first one.">
+<img class="shot dark:sl-hidden" src="/flarebell/dashboard-light.png" width="2200" height="1380" loading="lazy" alt="Flarebell's alerts page. A yellow header says 3 alerts open in large red letters. Below it are three alerts, marked open, back again and acknowledged, beside the details of the first one.">
 
 ## How it works
 
-```text
-your Worker ─ middleware ─▶ report() ─▶ Queue ─▶ Incident (Durable Object) ─▶ Queue ─▶ email
-```
+<div class="not-content"><svg class="flow wide" viewBox="0 0 980 190" role="img" aria-label="Your app reports an error. In your Cloudflare account, Flarebell puts it on a queue, groups it with others like it into an incident, opens an alert and queues the email. The email goes to the team."><rect class="account" x="204" y="42" width="570" height="140"/><text class="where" x="204" y="28">Flarebell, in your Cloudflare account</text><rect class="box" x="2" y="64" width="150" height="96"/><text class="name" x="77" y="98">Your app</text><text class="sub" x="77" y="122"><tspan x="77" dy="0">reports an error</tspan></text><rect class="box" x="234" y="64" width="150" height="96"/><text class="name" x="309" y="98">Queue</text><text class="sub" x="309" y="122"><tspan x="309" dy="0">holds the</tspan><tspan x="309" dy="18">error</tspan></text><rect class="box" x="414" y="64" width="150" height="96"/><text class="name" x="489" y="98">Incident</text><text class="sub" x="489" y="122"><tspan x="489" dy="0">groups errors,</tspan><tspan x="489" dy="18">opens the alert</tspan></text><rect class="box" x="594" y="64" width="150" height="96"/><text class="name" x="669" y="98">Queue</text><text class="sub" x="669" y="122"><tspan x="669" dy="0">holds the</tspan><tspan x="669" dy="18">email</tspan></text><rect class="box" x="826" y="64" width="150" height="96"/><text class="name" x="901" y="98">Email</text><text class="sub" x="901" y="122"><tspan x="901" dy="0">to the team</tspan></text><path class="line" d="M152 112H224"/><path class="head" d="M222 104L234 112L222 120Z"/><path class="line" d="M384 112H404"/><path class="head" d="M402 104L414 112L402 120Z"/><path class="line" d="M564 112H584"/><path class="head" d="M582 104L594 112L582 120Z"/><path class="line" d="M744 112H816"/><path class="head" d="M814 104L826 112L814 120Z"/></svg><svg class="flow tall" viewBox="0 0 320 648" role="img" aria-label="Your app reports an error. In your Cloudflare account, Flarebell puts it on a queue, groups it with others like it into an incident, opens an alert and queues the email. The email goes to the team."><rect class="account" x="2" y="126" width="316" height="390"/><text class="where" x="160" y="158">Flarebell, in your account</text><rect class="box" x="40" y="2" width="240" height="84"/><text class="name" x="160" y="38">Your app</text><text class="sub" x="160" y="64">reports an error</text><rect class="box" x="40" y="176" width="240" height="84"/><text class="name" x="160" y="212">Queue</text><text class="sub" x="160" y="238">holds the error</text><rect class="box" x="40" y="296" width="240" height="84"/><text class="name" x="160" y="332">Incident</text><text class="sub" x="160" y="358">groups errors, opens the alert</text><rect class="box" x="40" y="416" width="240" height="84"/><text class="name" x="160" y="452">Queue</text><text class="sub" x="160" y="478">holds the email</text><rect class="box" x="40" y="560" width="240" height="84"/><text class="name" x="160" y="596">Email</text><text class="sub" x="160" y="622">to the team</text><path class="line" d="M160 86V116"/><path class="head" d="M152 114L160 126L168 114Z"/><path class="line" d="M160 260V286"/><path class="head" d="M152 284L160 296L168 284Z"/><path class="line" d="M160 380V406"/><path class="head" d="M152 404L160 416L168 404Z"/><path class="line" d="M160 500V550"/><path class="head" d="M152 548L160 560L168 548Z"/></svg></div>
 
 1. Your app reports an error or a 5xx response. A Hono Worker uses the middleware. Other
    TypeScript and JavaScript apps use the client file. Any other app uses the HTTP API.
@@ -94,3 +94,10 @@ show the error.
 - Apps outside Cloudflare can send up to 1,000 events a minute, 100 events and 256 KB per
   request.
 - Each person gets at most 20 alert emails an hour by default. The rest come as one summary.
+
+## Read next
+
+- [Alert settings](/flarebell/alert-settings/): when it emails you.
+- [Admin API](/flarebell/admin-api/): manage teams, apps and keys with scripts.
+- [Troubleshooting](/flarebell/troubleshooting/): emails that don't arrive.
+- [Upgrade notes](/flarebell/upgrade-notes/): what's new in each version.
