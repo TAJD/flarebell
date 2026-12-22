@@ -24,6 +24,10 @@
 	--sl-color-black: #2a1811;
 
 	--sl-color-bg-inline-code: #3a251b;
+
+	--fb-line: #8a7565;
+	--fb-code: #3a251b;
+	--fb-title: #f4d320;
 }
 
 :root[data-theme="light"] {
@@ -43,6 +47,10 @@
 
 	--sl-color-bg-nav: #f4d320;
 	--sl-color-bg-inline-code: #eee5d8;
+
+	--fb-line: #43271c;
+	--fb-code: #fdf4bd;
+	--fb-title: #c4122f;
 }
 
 :root[data-theme="light"] .header {
@@ -58,4 +66,38 @@
 ::before,
 ::after {
 	border-radius: 0 !important;
+}
+
+.expressive-code .frame {
+	--ec-frm-edBg: var(--fb-code);
+}
+
+.content-panel h1 {
+	color: var(--fb-title);
+	font-weight: 800;
+	line-height: 1;
+}
+
+.content-panel:has(h1) + .content-panel {
+	border-top: 2px solid var(--fb-line);
+}
+
+.sl-markdown-content :is(h2, h3, h4) {
+	font-weight: 800;
+}
+
+.pagination-links a {
+	border: 2px solid var(--fb-line);
+	box-shadow: none;
+	font-weight: 700;
+}
+
+.pagination-links a:hover {
+	border-color: var(--sl-color-white);
+	background: var(--sl-color-white);
+	color: var(--sl-color-black);
+}
+
+.pagination-links a:hover .link-title {
+	color: inherit;
 }

@@ -17,6 +17,13 @@ export default defineConfig({
 			favicon: "/favicon.svg",
 			logo: { src: "./public/favicon.svg", alt: "" },
 			customCss: ["./src/styles/flarebell.css"],
+			expressiveCode: {
+				defaultProps: { frame: "none" },
+				styleOverrides: {
+					borderColor: "var(--fb-line)",
+					borderWidth: "2px",
+				},
+			},
 			social: [{ icon: "github", label: "GitHub", href: REPO_URL }],
 			head: [
 				{
