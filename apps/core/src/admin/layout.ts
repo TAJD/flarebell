@@ -72,7 +72,8 @@ header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-cont
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; flex: 1 0 100%; }
 .bar nav { display: flex; flex-wrap: wrap; gap: 8px; }
 .lead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
-.brand { font-size: 22px; font-weight: 800; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 800; }
+.brand img { display: block; }
 h1 { margin: 0; color: #c4122f; font-weight: 800; font-size: 42px; line-height: 1; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .filters form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
@@ -172,7 +173,7 @@ ${pageCss}
 <div class="wrap">
 <div class="bar">
 <div class="lead">
-<span class="brand">Flarebell</span>
+<span class="brand"><img src="/favicon.svg" alt="" width="32" height="32">Flarebell</span>
 <nav aria-label="Main">
 <a class="ctl" href="/admin/alerts"${current(active, "alerts")}>Alerts</a>
 <a class="ctl" href="/admin/apps"${current(active, "apps")}>Apps</a>

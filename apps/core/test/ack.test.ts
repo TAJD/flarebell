@@ -310,7 +310,7 @@ describe("activity", () => {
 		expect(text).toContain(
 			'<li>Acknowledged by &lt;img src=x onerror=alert(1)&gt;, <time datetime="2026-12-18T14:02:00.000Z">18 Dec 2026, 14:02</time></li>'
 		);
-		expect(text).not.toContain("<img");
+		expect(text).not.toContain("<img src=x");
 	});
 
 	it("is left out when empty, and ignores other actions and other alerts", async () => {
