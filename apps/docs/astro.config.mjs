@@ -47,6 +47,7 @@ export default defineConfig({
 					label: "Start here",
 					items: [
 						{ label: "Overview", link: "/" },
+						{ slug: "why" },
 						{ slug: "deploy" },
 						{ slug: "connect" },
 						{ slug: "languages" },
