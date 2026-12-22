@@ -29,7 +29,10 @@ Flarebell. Use that address in mail rules.
 An alert email shows the error message, how many errors and since when, a **See the alert**
 button and then the top of the stack:
 
-![A new alert email from Flarebell for my-api. A yellow header holds the alert's title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, and the top of the stack trace.](/flarebell/alert-email.png)
+![A new alert email from Flarebell for my-api. A yellow header holds the Flarebell bell and name, and the alert's title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, and the top of the stack trace.](/flarebell/alert-email.png)
+
+The bell is an image that loads from your `PUBLIC_URL`. If a mail app blocks images, the name
+beside it still shows.
 
 The resolved email has no error message or stack. The
 button opens the alert's page, which shows the state, the counts, the saved error and stack,

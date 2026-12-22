@@ -4,7 +4,12 @@ import type { NotificationRow } from "../src/db/schema";
 import type { Env } from "../src/env";
 import type { NotificationMessage, QueuedNotification, Transition } from "../src/incident-types";
 import worker from "../src/index";
-import { renderAlert } from "../src/notifier/render";
+import {
+	renderAlert,
+	renderConfirmation,
+	renderSelfError,
+	renderTest,
+} from "../src/notifier/render";
 import { reportSelf } from "../src/notifier/self";
 import { emails, seedMember, seedService } from "./helpers";
 
@@ -683,6 +688,27 @@ describe("rendering", () => {
 		expect(html).not.toContain("#f4d320");
 	});
 
+	it.each<Transition>(["open", "resolved"])(
+		"puts the mark from the public URL beside the name, above the title, when %s",
+		(transition) => {
+			const { html } = render({}, transition);
+			expect(html).toMatch(
+				/<img src="https:\/\/flarebell\.test\/mark\.png" alt="" width="20" height="28"[^>]*><\/td><td [^>]*>Flarebell<\/td>.*<h1 /
+			);
+		}
+	);
+
+	it("puts the mark in emails that only get a link", () => {
+		const link = "https://alerts.example.com/verify/abc";
+		for (const { html } of [
+			renderConfirmation("web", link),
+			renderTest("my-api", link),
+			renderSelfError("consumer", { name: "Error", message: "m" }, link),
+		]) {
+			expect(html).toContain('<img src="https://alerts.example.com/mark.png" alt=""');
+		}
+	});
+
 	it("shows the environment in the header wording", () => {
 		expect(render({ environment: "staging" }).html).toContain(
 			">New in projektor-api (staging)</p>"
@@ -764,7 +790,7 @@ describe("rendering", () => {
 			error: { name: "Error", message: '<img src=x onerror="alert(1)">' },
 		});
 		expect(subject).toBe("projektor-api: Evil Bcc: x@x.test");
-		expect(html).not.toContain("<img");
+		expect(html).not.toContain("<img src=x");
 		expect(html).toContain("&#60;img src=x onerror=&#34;alert(1)&#34;&#62;");
 	});
 });

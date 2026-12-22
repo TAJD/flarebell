@@ -2,6 +2,7 @@
 // screenshot for public/alert-email.png. Needs Node 22.18 or later, which can import .ts files:
 //   node scripts/email-preview.mjs > dist/email-preview.html
 // then open it 640px wide at 2x pixel density and screenshot the outer table.
+import { readFileSync } from "node:fs";
 import { renderAlert } from "../../core/src/notifier/render.ts";
 
 const since = Date.UTC(2026, 0, 15, 9, 41) / 1000;
@@ -39,6 +40,12 @@ const { html } = renderAlert(
 	"https://flarebell.example.com"
 );
 
+const mark = readFileSync(new URL("../../core/public/mark.png", import.meta.url), "base64");
+const page = html.replace(
+	"https://flarebell.example.com/mark.png",
+	`data:image/png;base64,${mark}`
+);
+
 process.stdout.write(
-	`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Alert email</title><style>body{margin:0}</style></head><body>${html}</body></html>\n`
+	`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Alert email</title><style>body{margin:0}</style></head><body>${page}</body></html>\n`
 );
