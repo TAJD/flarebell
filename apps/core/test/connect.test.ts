@@ -585,7 +585,9 @@ describe("security", () => {
 			expect(csp).not.toContain("script-src");
 			expect(res.headers.get("Cache-Control")).toBe("no-store");
 			expect(text).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
-			expect(text).toContain('<span class="brand">Flarebell</span>');
+			expect(text).toContain(
+				'<img src="/favicon.svg" alt="" width="32" height="32">Flarebell</span>'
+			);
 			expect(text).not.toContain("<script");
 			expect(text.match(/<h1>/g)).toHaveLength(1);
 			const found = ids(text);

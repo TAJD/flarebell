@@ -15,6 +15,7 @@ export default defineConfig({
 			title: "Flarebell",
 			description: DESCRIPTION,
 			favicon: "/favicon.svg",
+			logo: { src: "./public/favicon.svg", alt: "" },
 			customCss: ["./src/styles/flarebell.css"],
 			social: [{ icon: "github", label: "GitHub", href: REPO_URL }],
 			head: [
