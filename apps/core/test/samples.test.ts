@@ -56,11 +56,29 @@ function setup(rule: Partial<RuleConfig> = {}, serviceId = "svc") {
 		key,
 		record,
 		save,
+		inObject,
 		/** An open alert with a stored sample. */
 		opened: async () => {
 			await record(2);
 			await save();
 		},
+		/** Holds the bucket's reads open. `reading` settles once one is waiting. */
+		holdReads: () =>
+			inObject((object) => {
+				let release = () => {};
+				const gate = new Promise<null>((done) => {
+					release = () => done(null);
+				});
+				const reading = new Promise<string>((started) => {
+					vi.spyOn((object as unknown as { env: Env }).env.SAMPLES, "get").mockImplementation(
+						() => {
+							started("waiting for the bucket");
+							return gate;
+						}
+					);
+				});
+				return { reading, release };
+			}),
 		writes: () =>
 			inObject((object) => vi.spyOn((object as unknown as { env: Env }).env.SAMPLES, "put")),
 		saved: () =>
@@ -74,6 +92,7 @@ function setup(rule: Partial<RuleConfig> = {}, serviceId = "svc") {
 				state.storage.kv.put("incident", old);
 			}),
 		alarm: () => runDurableObjectAlarm(stub),
+		alarmAt: () => inObject((_, state) => state.storage.getAlarm()),
 	};
 }
 
@@ -130,6 +149,7 @@ describe("the sample of an open alert", () => {
 	it("is saved anew when the alert comes back", async () => {
 		const { stub, record, opened } = setup();
 		await opened();
+		advance(1);
 		await stub.resolve("sam@example.com");
 		expect(await record()).toMatchObject({ state: "resolved", needsSample: false });
 		advance(1);
@@ -148,7 +168,7 @@ describe("the sample of an open alert", () => {
 	});
 
 	it("is tried again a day after the bucket fails, without holding up the alert", async () => {
-		const { opened, record, writes, alarm, stub } = setup();
+		const { opened, record, writes, alarm, stub, alarmAt } = setup();
 		await opened();
 		const put = await writes();
 		put.mockRejectedValueOnce(new Error("bucket unavailable"));
@@ -156,6 +176,7 @@ describe("the sample of an open alert", () => {
 
 		advance(7 * DAY);
 		await record();
+		await alarm();
 		expect(put).toHaveBeenCalledTimes(1);
 		expect((await notifications.sent()).map((m) => m.transition)).toEqual(["open", "still_firing"]);
 
@@ -167,7 +188,31 @@ describe("the sample of an open alert", () => {
 		expect(put).toHaveBeenCalledTimes(2);
 
 		put.mockRejectedValueOnce(new Error("bucket unavailable"));
+		advance(1);
 		expect(await stub.resolve("sam@example.com")).toBe(true);
+		await alarm();
+		expect(put).toHaveBeenCalledTimes(3);
+		expect(await alarmAt()).toBe((seconds() + DAY * 60) * 1000);
+	});
+});
+
+describe("an answer about an alert", () => {
+	it("does not wait for the sample when a person resolves it", async () => {
+		const { opened, holdReads, stub } = setup();
+		await opened();
+		advance(1);
+		const { reading, release } = await holdReads();
+		expect(await Promise.race([stub.resolve("sam@example.com"), reading])).toBe(true);
+		release();
+	});
+
+	it("does not wait for the sample when an error arrives and it is due", async () => {
+		const { opened, holdReads, record } = setup();
+		await opened();
+		advance(7 * DAY);
+		const { reading, release } = await holdReads();
+		expect(await Promise.race([record(), reading])).toMatchObject({ state: "open" });
+		release();
 	});
 });
 
@@ -192,13 +237,17 @@ describe("the sample of a deleted app's alert", () => {
 
 describe("the sample of a resolved alert", () => {
 	it.each(["a person", "itself"])("is written once more when resolved by %s", async (by) => {
-		const { opened, writes, alarm, stub } = setup({ autoResolve: by === "itself" });
+		const { opened, writes, alarm, stub, saved } = setup({ autoResolve: by === "itself" });
 		await opened();
 		const put = await writes();
 		advance(60);
-		if (by === "itself") await alarm();
-		else await stub.resolve("sam@example.com");
+		if (by === "a person") {
+			await stub.resolve("sam@example.com");
+			advance(1);
+		}
+		await alarm();
 		expect(put).toHaveBeenCalledTimes(1);
+		expect((await saved()).sampleSavedAt).toBe(seconds());
 
 		advance(8 * DAY);
 		await alarm();
@@ -206,36 +255,45 @@ describe("the sample of a resolved alert", () => {
 	});
 
 	it("is written when resolved, for an alert saved before the upgrade", async () => {
-		const { opened, asSavedBefore, writes, stub } = setup();
+		const { opened, asSavedBefore, writes, alarm, stub } = setup();
 		await opened();
 		await asSavedBefore();
 		const put = await writes();
 		advance(1);
 		await stub.resolve();
+		await alarm();
 		expect(put).toHaveBeenCalledTimes(1);
 	});
 
 	it("is left alone when the alert resolved before the upgrade", async () => {
-		const { opened, asSavedBefore, writes, record, stub } = setup();
+		const { opened, asSavedBefore, writes, alarm, stub } = setup();
 		await opened();
+		advance(1);
 		await stub.resolve();
 		await asSavedBefore();
 		const put = await writes();
 		advance(DAY);
-		await record();
+		await alarm();
 		expect(put).not.toHaveBeenCalled();
 	});
 });
 
 describe("an open alert saved before the upgrade", () => {
-	it("has its sample written at its next error", async () => {
-		const { opened, asSavedBefore, writes, record } = setup();
+	it("has its sample written at once after its next error", async () => {
+		const { opened, asSavedBefore, writes, record, inObject } = setup();
 		await opened();
 		await asSavedBefore();
 		const put = await writes();
+		// Already due, so the timer would run by itself: hold it back and run it here.
+		const set = await inObject((_, state) =>
+			vi.spyOn(state.storage, "setAlarm").mockResolvedValue()
+		);
 		await record();
+		expect(put).not.toHaveBeenCalled();
+		expect(set.mock.lastCall?.[0]).toBeLessThanOrEqual(Date.now());
+		await inObject((object) => object.alarm());
 		expect(put).toHaveBeenCalledTimes(1);
-		await record();
+		await inObject((object) => object.alarm());
 		expect(put).toHaveBeenCalledTimes(1);
 	});
 });
@@ -244,6 +302,7 @@ describe("the last error an alert keeps for its emails", () => {
 	it("is dropped 30 days after the alert is resolved", async () => {
 		const { opened, stub, alarm, saved } = setup();
 		await opened();
+		advance(1);
 		await stub.resolve();
 		advance(30 * DAY - 1);
 		await alarm();
