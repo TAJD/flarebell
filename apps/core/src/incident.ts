@@ -97,9 +97,9 @@ export class Incident extends DurableObject<Env> {
 		return true;
 	}
 
-	async resolve(): Promise<boolean> {
+	async resolve(by?: string): Promise<boolean> {
 		const s = this.load();
-		if (!s || !resolve(s, now())) return false;
+		if (!s || !resolve(s, now(), by)) return false;
 		this.clearCounts();
 		this.save(s);
 		await this.flush();
@@ -107,9 +107,18 @@ export class Incident extends DurableObject<Env> {
 	}
 
 	/** As of now, for the alert's page; D1 can be a few minutes behind. */
-	numbers(): { count: number; total: number; lastSeenAt: number } | undefined {
+	numbers():
+		| { count: number; total: number; lastSeenAt: number; autoResolve: boolean }
+		| undefined {
 		const s = this.load();
-		return s && { count: s.count, total: s.total, lastSeenAt: s.lastSeenAt };
+		return (
+			s && {
+				count: s.count,
+				total: s.total,
+				lastSeenAt: s.lastSeenAt,
+				autoResolve: s.rule.autoResolve !== false,
+			}
+		);
 	}
 
 	async alarm(): Promise<void> {
@@ -270,14 +279,18 @@ export class Incident extends DurableObject<Env> {
 
 	private async syncToD1(s: Stored): Promise<boolean> {
 		const at = now();
+		// An alert resolved before this was kept has no resolvedBy, and nothing is guessed about it.
+		const ended = s.state === "resolved" && "resolvedBy" in s;
 		const row = await this.env.DB.prepare(
 			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
-				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, count_since_open)
-			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, count_since_open,
+				resolved_at, resolved_by)
+			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
 			WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?2 AND id = ?3)
 			ON CONFLICT (org_id, service_id, environment, fingerprint) DO UPDATE SET
 				title = excluded.title, state = excluded.state, count = excluded.count,
 				count_since_open = excluded.count_since_open,
+				resolved_at = excluded.resolved_at, resolved_by = excluded.resolved_by,
 				first_seen_at = MIN(first_seen_at, excluded.first_seen_at),
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
 				sample_r2_key = COALESCE(excluded.sample_r2_key, sample_r2_key)
@@ -297,7 +310,9 @@ export class Incident extends DurableObject<Env> {
 				s.firstSeenVersion?.id ?? null,
 				s.sampleKey ?? null,
 				at,
-				s.count
+				s.count,
+				ended ? (s.resolvedAt ?? null) : null,
+				ended ? (s.resolvedBy ?? null) : null
 			)
 			.first<{ id: string }>();
 		if (!row) return false;

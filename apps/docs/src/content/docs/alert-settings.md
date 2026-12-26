@@ -29,6 +29,7 @@ open for longer, but a shorter one doesn't end it until one of those comes round
 | `windowMin` | The period for `count`, in minutes. | 5 | 1 to 1,440 |
 | `cooldownMin` | The time before the first reminder email, in minutes, and the least time between later ones. See [Reminders](/flarebell/alerts/#reminders). | 30 | 1 to 10,080 |
 | `resolveAfterMin` | Minutes without an error before the alert resolves itself. | 30 | 1 to 10,080 |
+| `autoResolve` | Set to `false` to keep alerts open until a person resolves them. `resolveAfterMin` then ends nothing. See [How an alert ends](/flarebell/alerts/#how-an-alert-ends). | `true` | `true` or `false` |
 | `hourlyCap` | The most alert emails one person gets in an hour. Extra alerts are held back and replaced by one summary email. | 20 | 1 to 1,000 |
 | `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. With the app's own rule off, the Apps list and the app's page say alerts are switched off; if a route rule is still on, the page says only some routes alert. | `true` | `true` or `false` |
 | `routePattern` | The routes the rule covers: a path starting with `/`, optionally ending in `*`. `null` means every route. | `null` | Starts with `/` |

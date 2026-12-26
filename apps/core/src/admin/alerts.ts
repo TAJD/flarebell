@@ -51,6 +51,11 @@ const STATE_WORDS: Record<IncidentState, string> = {
 	expired: "Expired",
 };
 
+function stateWords(alert: Pick<AlertRow, "state" | "resolved_at" | "resolved_by">): string {
+	if (alert.state !== "resolved" || alert.resolved_at === null) return STATE_WORDS[alert.state];
+	return alert.resolved_by ? `Resolved by ${alert.resolved_by}` : "Went quiet";
+}
+
 const TRANSITION_WORDS: Record<string, string> = {
 	open: "New",
 	still_firing: "Still failing",
@@ -74,7 +79,7 @@ const css = raw(`
 .row .t { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; }
 .row.over .t { font-size: 18px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
-.state, .nobody { padding: 0 8px; font-weight: 700; }
+.state, .nobody { padding: 0 8px; font-weight: 700; overflow-wrap: anywhere; }
 .state { background: var(--fg); color: var(--row); }
 .nobody { background: #c4122f; color: #fff; }
 .back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
@@ -164,7 +169,7 @@ function row(alert: AlertRow, filters: Filters, chosen: string | undefined): Con
 	}>
 <span class="t">${alert.title}</span>
 <span class="meta">
-<span class="state">${STATE_WORDS[alert.state]}</span>
+<span class="state">${stateWords(alert)}</span>
 <span>${service}</span>
 <span>${plural(alert.count, "error")}</span>
 ${
@@ -281,6 +286,9 @@ function reach(detail: Detail): Content | "" {
 
 function actions(detail: Detail, filters: Filters): Content | "" {
 	const firing = detail.state === "open" || detail.state === "regressed";
+	const byItself = detail.autoResolve
+		? " The alert still resolves by itself when the error stops"
+		: "";
 	if (!firing && detail.state !== "acked") return "";
 	return html`<h3>Actions</h3>
 ${
@@ -291,8 +299,8 @@ ${
 				"ack",
 				"Acknowledge",
 				canEmail(detail)
-					? "Reminder emails come less often, the next one at least an hour from now. The alert still resolves by itself when the error stops, and sends the usual email."
-					: "Records that you've seen it. The alert still resolves by itself when the error stops."
+					? `Reminder emails come less often, the next one at least an hour from now.${byItself && `${byItself}, and sends the usual email.`}`
+					: `Records that you've seen it.${byItself && `${byItself}.`}`
 			)
 		: ""
 }
@@ -345,7 +353,7 @@ ${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>
 ${ownPage ? "" : html`<h2 id="detail-title">${detail.title}</h2>`}
 <dl>
 <dt>Service</dt><dd>${service}</dd>
-<dt>State</dt><dd>${STATE_WORDS[detail.state]}</dd>
+<dt>State</dt><dd>${stateWords(detail)}</dd>
 <dt>Errors</dt><dd>${detail.count.toLocaleString("en-US")}</dd>
 ${detail.total > detail.count ? html`<dt>Errors since first seen</dt><dd>${detail.total.toLocaleString("en-US")}</dd>` : ""}
 <dt>First seen</dt><dd>${time(detail.first_seen_at)}</dd>

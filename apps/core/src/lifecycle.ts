@@ -32,6 +32,8 @@ export interface Alert {
 	/** The D1 copy is out of date. */
 	dirty: boolean;
 	resolvedAt?: number;
+	/** Who resolved it. Present but undefined when it resolved itself. */
+	resolvedBy?: string;
 	openedAt?: number;
 	reminders?: number;
 	ackedAt?: number;
@@ -127,10 +129,11 @@ export function acknowledge(alert: Alert, by: string | undefined, at: number): b
 	return true;
 }
 
-export function resolve(alert: Alert, at: number): boolean {
+export function resolve(alert: Alert, at: number, by?: string): boolean {
 	if (!isActive(alert.state)) return false;
 	setState(alert, "resolved");
 	alert.resolvedAt = at;
+	alert.resolvedBy = by;
 	return true;
 }
 
@@ -151,7 +154,7 @@ const expiryDueAt = ({ state, lastSeenAt }: Alert) =>
 	state === "observing" ? lastSeenAt + OBSERVING_EXPIRY_SEC : undefined;
 
 export function resolveDueAt({ state, rule, lastSeenAt, openedAt }: Alert): number | undefined {
-	if (!isActive(state)) return;
+	if (!isActive(state) || rule.autoResolve === false) return;
 	// A late error can open an alert whose last error is already old.
 	return Math.max(lastSeenAt, openedAt ?? 0) + rule.resolveAfterMin * 60;
 }

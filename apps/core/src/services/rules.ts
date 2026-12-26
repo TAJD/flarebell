@@ -19,6 +19,7 @@ const fields = {
 	resolveAfterMin: z.int().min(1).max(WEEK_MIN),
 	hourlyCap: z.int().min(1).max(1000),
 	enabled: z.boolean(),
+	autoResolve: z.boolean(),
 };
 
 export const RuleId = ServiceId.extend({ ruleId: z.string() });
@@ -30,6 +31,7 @@ export const CreateRule = ServiceId.extend({
 	resolveAfterMin: fields.resolveAfterMin.default(DEFAULT_RULE.resolveAfterMin),
 	hourlyCap: fields.hourlyCap.default(DEFAULT_RULE.hourlyCap),
 	enabled: fields.enabled.default(DEFAULT_RULE.enabled),
+	autoResolve: fields.autoResolve.default(DEFAULT_RULE.autoResolve),
 });
 export const UpdateRule = z.strictObject(fields).partial().extend(RuleId.shape);
 
@@ -47,6 +49,7 @@ const toRule = (row: RuleRow) => {
 		resolveAfterMin: row.resolve_after_min,
 		hourlyCap: row.hourly_cap,
 		enabled: row.enabled === 1,
+		autoResolve: row.auto_resolve === 1,
 		createdAt: row.created_at,
 		updatedAt: row.updated_at,
 	};
@@ -83,8 +86,8 @@ export const ruleStatements = (
 ) => [
 	ctx.env.DB.prepare(
 		`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, cooldown_min,
-			resolve_after_min, hourly_cap, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			resolve_after_min, hourly_cap, enabled, auto_resolve, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	).bind(
 		ruleId,
 		ctx.orgId,
@@ -95,6 +98,7 @@ export const ruleStatements = (
 		input.resolveAfterMin,
 		input.hourlyCap,
 		Number(input.enabled),
+		Number(input.autoResolve),
 		at,
 		at
 	),
@@ -120,7 +124,7 @@ export async function updateRule(
 		ctx.env.DB.batch([
 			ctx.env.DB.prepare(
 				`UPDATE rules SET route_pattern = ?, params_json = ?, cooldown_min = ?,
-					resolve_after_min = ?, hourly_cap = ?, enabled = ?, updated_at = ?
+					resolve_after_min = ?, hourly_cap = ?, enabled = ?, auto_resolve = ?, updated_at = ?
 				WHERE org_id = ? AND id = ?`
 			).bind(
 				next.routePattern,
@@ -129,6 +133,7 @@ export async function updateRule(
 				next.resolveAfterMin,
 				next.hourlyCap,
 				Number(next.enabled),
+				Number(next.autoResolve),
 				now(),
 				ctx.orgId,
 				ruleId

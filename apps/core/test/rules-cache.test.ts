@@ -42,6 +42,7 @@ describe("getServiceConfig", () => {
 				resolveAfterMin: 30,
 				hourlyCap: 20,
 				enabled: true,
+				autoResolve: true,
 				routePattern: null,
 			},
 		]);

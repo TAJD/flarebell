@@ -48,6 +48,8 @@ export interface AlertRow {
 	count: number;
 	first_seen_at: number;
 	last_seen_at: number;
+	resolved_at: number | null;
+	resolved_by: string | null;
 	emails: number;
 	sends: number;
 	confirmed: number;
@@ -82,7 +84,8 @@ export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string |
 	const rows = (states: string) =>
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service,
-				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at, ${REACH},
+				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at,
+				i.resolved_at, i.resolved_by, ${REACH},
 				(SELECT COUNT(*) FROM notifications n
 					WHERE n.org_id = i.org_id AND n.incident_id = i.id
 						AND (n.status = 'sent' OR n.summary_id IS NOT NULL)) AS emails
@@ -131,7 +134,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
 				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
-				i.fingerprint, ${REACH}
+				i.fingerprint, i.resolved_at, i.resolved_by, ${REACH}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
@@ -166,6 +169,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		total: current?.total ?? row.count,
 		last_seen_at: current?.lastSeenAt ?? row.last_seen_at,
 		behind: !current,
+		autoResolve: current?.autoResolve,
 		sample: object ? await object.json<ErrorEvent>() : null,
 		emails: emails.results as unknown as AlertEmail[],
 		activity: activity.results as unknown as AlertActivity[],
@@ -184,7 +188,7 @@ async function changeAlert(ctx: ServiceCtx, id: string, action: "ack" | "resolve
 	const stub = env.INCIDENT.getByName(
 		incidentName(orgId, row.service_id, row.environment, row.fingerprint)
 	);
-	const changed = await (action === "ack" ? stub.ack(ctx.actor) : stub.resolve());
+	const changed = await (action === "ack" ? stub.ack(ctx.actor) : stub.resolve(ctx.actor));
 	if (changed) await audit(ctx, `incident.${action}`, id).run();
 	return changed;
 }

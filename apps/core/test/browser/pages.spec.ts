@@ -79,7 +79,7 @@ test.describe("with apps and alerts", () => {
 	scan([
 		{ name: "alert list", open: at("/admin/alerts"), see: ALERTS.regressed },
 		{ name: "open alerts", open: at("/admin/alerts?state=open"), see: ALERTS.acked },
-		{ name: "resolved alerts", open: at("/admin/alerts?state=resolved"), see: ALERTS.resolved },
+		{ name: "resolved alerts", open: at("/admin/alerts?state=resolved"), see: /Resolved by a-/ },
 		{
 			name: "filters that match nothing",
 			open: at("/admin/alerts?service=quiet-app"),

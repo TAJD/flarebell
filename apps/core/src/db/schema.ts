@@ -44,6 +44,7 @@ export interface RuleRow {
 	resolve_after_min: number;
 	hourly_cap: number;
 	enabled: 0 | 1;
+	auto_resolve: 0 | 1;
 	created_at: number;
 	updated_at: number;
 }
@@ -82,6 +83,10 @@ export interface IncidentRow {
 	first_seen_version: string | null;
 	sample_r2_key: string | null;
 	updated_at: number;
+	/** Set only while resolved. Null on alerts resolved before it was kept. */
+	resolved_at: number | null;
+	/** Null when the alert resolved itself. */
+	resolved_by: string | null;
 }
 
 export interface DeploymentRow {

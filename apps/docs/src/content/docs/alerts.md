@@ -23,12 +23,24 @@ minutes behind.
 
 Open an alert from the alerts page. If it is open or back again, you can:
 
-- **Acknowledge.** Makes [reminders](#reminders) come less often. The alert still resolves by itself when the
-  error stops, and sends the usual resolved email.
+- **Acknowledge.** Makes [reminders](#reminders) come less often. It doesn't change
+  [how the alert ends](#how-an-alert-ends).
 - **Mark as resolved.** Ends the alert now without sending an email. If the error comes
   back and reaches the rule's limit again, a "back again" email is sent.
 
 Marking an acknowledged alert as resolved works too. The page records who did it and when.
+
+## How an alert ends
+
+An alert resolves itself after a time without errors, 30 minutes by default, and sends a
+"resolved" email.
+
+To keep alerts open until a person marks them as resolved, set `autoResolve` to `false` in the
+[rule](/flarebell/alert-settings/). Such an alert stays open however long it is quiet, and sends
+no "resolved" email.
+
+A resolved alert says how it ended: **Resolved by** and the person's name, or **Went quiet**.
+Alerts resolved before this was recorded just say **Resolved**.
 
 ## Reminders
 
