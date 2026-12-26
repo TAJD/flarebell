@@ -33,7 +33,6 @@ export async function getIncident(
 const ALERT_LIMIT = 50;
 const EMAIL_LIMIT = 100;
 const ACTIVITY_LIMIT = 50;
-const OPEN_STATES = "('open', 'acked', 'regressed')";
 // Whether the incident's environment sends email, and whether anyone on the team can get it.
 const REACH = `EXISTS (SELECT 1 FROM json_each(s.alert_environments_json) WHERE value = i.environment) AS sends,
 	EXISTS (SELECT 1 FROM team_members m
@@ -80,8 +79,27 @@ export async function listServiceOptions({ env, orgId }: ServiceCtx) {
 	return results;
 }
 
-export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string | null) {
-	const rows = (states: string) =>
+/** The tabs of the alerts page. Every listed alert is in exactly one. */
+export const ALERT_TABS = [
+	{ id: "review", label: "To review", states: ["open", "regressed"] },
+	{ id: "acked", label: "Acknowledged", states: ["acked"] },
+	{ id: "resolved", label: "Resolved", states: ["resolved"] },
+] as const satisfies readonly { id: string; label: string; states: readonly IncidentState[] }[];
+
+export type AlertTab = (typeof ALERT_TABS)[number]["id"];
+
+export const tabOf = (state: IncidentState): AlertTab =>
+	ALERT_TABS.find((tab) => (tab.states as readonly IncidentState[]).includes(state))?.id ??
+	"review";
+
+const sqlList = (states: readonly IncidentState[]) => `(${states.map((s) => `'${s}'`).join(", ")})`;
+
+export async function listAlerts(
+	{ env, orgId }: ServiceCtx,
+	serviceId: string | null,
+	tab: AlertTab
+) {
+	const [rows, byState] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service,
 				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at,
@@ -91,29 +109,23 @@ export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string |
 						AND (n.status = 'sent' OR n.summary_id IS NOT NULL)) AS emails
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
-			WHERE i.org_id = ?1 AND i.state IN ${states} AND (?2 IS NULL OR i.service_id = ?2)
+			WHERE i.org_id = ?1 AND i.state IN ${sqlList(ALERT_TABS.find((t) => t.id === tab)?.states ?? [])}
+				AND (?2 IS NULL OR i.service_id = ?2)
 			ORDER BY i.last_seen_at DESC
 			LIMIT ${ALERT_LIMIT}`
-		).bind(orgId, serviceId);
-	const [open, over, totals] = await env.DB.batch([
-		rows(OPEN_STATES),
-		rows("('resolved')"),
+		).bind(orgId, serviceId),
 		env.DB.prepare(
-			`SELECT state = 'resolved' AS over, COUNT(*) AS total FROM incidents
-			WHERE org_id = ?1 AND state IN ('open', 'acked', 'regressed', 'resolved')
+			`SELECT state, COUNT(*) AS total FROM incidents
+			WHERE org_id = ?1 AND state IN ${sqlList(ALERT_TABS.flatMap((t) => t.states))}
 				AND (?2 IS NULL OR service_id = ?2)
-			GROUP BY over`
+			GROUP BY state`
 		).bind(orgId, serviceId),
 	]);
-	const total = (isOver: number) =>
-		(totals.results as { over: number; total: number }[]).find((t) => t.over === isOver)?.total ??
-		0;
-	return {
-		open: open.results as unknown as AlertRow[],
-		openTotal: total(0),
-		over: over.results as unknown as AlertRow[],
-		overTotal: total(1),
-	};
+	const counts: Record<AlertTab, number> = { review: 0, acked: 0, resolved: 0 };
+	for (const { state, total } of byState.results as { state: IncidentState; total: number }[]) {
+		counts[tabOf(state)] += total;
+	}
+	return { rows: rows.results as unknown as AlertRow[], counts };
 }
 
 async function currentNumbers(

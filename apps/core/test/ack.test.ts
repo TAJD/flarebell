@@ -217,9 +217,11 @@ describe("buttons", () => {
 		["resolved", false, false],
 	] as const)("for a %s alert", async (state, ack, resolve) => {
 		const id = await seed(state);
-		const { text } = await get(`/admin/alerts/${id}?state=open&service=svc`);
+		const { text } = await get(`/admin/alerts/${id}?service=svc`);
 		const form = (action: string) =>
-			`<form class="act" method="post" action="/admin/alerts/${id}/${action}?state=open&amp;service=svc">`;
+			`<form class="act" method="post" action="/admin/alerts/${id}/${action}?${
+				state === "acked" || state === "resolved" ? `state=${state}&amp;` : ""
+			}service=svc">`;
 		expect(text.includes(form("ack"))).toBe(ack);
 		expect(text.includes(form("resolve"))).toBe(resolve);
 		expect(text.includes('aria-describedby="ack-hint">Acknowledge</button>')).toBe(ack);
@@ -273,9 +275,9 @@ describe("refusals", () => {
 describe("filters and notices", () => {
 	it("keeps the filters through the redirect", async () => {
 		const id = await fire();
-		const { res } = await post(`/admin/alerts/${id}/ack?state=open&service=svc&junk=1`);
+		const { res } = await post(`/admin/alerts/${id}/ack?state=resolved&service=svc&junk=1`);
 		expect(res.headers.get("Location")).toBe(
-			`/admin/alerts/${id}?state=open&service=svc&notice=acked`
+			`/admin/alerts/${id}?state=resolved&service=svc&notice=acked`
 		);
 		const unknown = await post(`/admin/alerts/${id}/resolve?service=nope`);
 		expect(unknown.res.headers.get("Location")).toBe(`/admin/alerts/${id}?notice=resolved`);

@@ -142,6 +142,11 @@ const confirm = () => seedMember("dev@x.test");
 
 const rows = (html: string) =>
 	[...html.matchAll(/<span class="t">(.*?)<\/span>/g)].map((m) => m[1]);
+const tabs = (html: string) =>
+	[
+		...html.matchAll(/<a class="ctl" href="\/admin\/alerts(?:\?[^"]*)?"[^>]*>([^<]* \d+)<\/a>/g),
+	].map((m) => m[1]);
+const selected = (html: string) => html.match(/aria-current="page">([^<]* \d+)<\/a>/)?.[1] ?? "";
 
 describe("access", () => {
 	it("redirects /admin to the list", async () => {
@@ -158,7 +163,7 @@ describe("access", () => {
 });
 
 describe("list", () => {
-	it("groups open and resolved alerts, newest first, with counts and emails", async () => {
+	it("opens on the alerts to review, newest first, with counts and emails", async () => {
 		await confirm();
 		await incident({ title: "Old open", last: T0 });
 		const newest = await incident({ title: "Newest open", state: "regressed", last: T0 + 100 });
@@ -172,30 +177,36 @@ describe("list", () => {
 		const { res, text } = await get("/admin/alerts");
 		expect(res.status).toBe(200);
 		expect(text).toMatch(/^<!doctype html>/i);
-		expect(text).toContain("<h1>3 alerts open</h1>");
-		expect(rows(text)).toEqual(["Newest open", "Acked", "Old open", "Done newer", "Done"]);
-		expect(text.indexOf("<h2>Open</h2>")).toBeLessThan(text.indexOf("<h2>Resolved</h2>"));
+		expect(text).toContain("<h1>2 alerts to review</h1>");
+		expect(rows(text)).toEqual(["Newest open", "Old open"]);
 		expect(text).toContain("Back again");
-		expect(text).toContain("Acknowledged");
 		expect(text).toContain("2 emails sent");
 		expect(text).toContain("0 emails sent");
 		expect(text).toContain('<time datetime="2026-12-18T14:02:00.000Z">18 Dec 2026, 14:02</time>');
 		expect(text).toContain("All times are in UTC.");
-		expect(text).toContain("1 error<");
 		expect(text).toContain("3 errors<");
+		const acked = (await get("/admin/alerts?state=acked")).text;
+		expect(rows(acked)).toEqual(["Acked"]);
+		expect(acked).toContain("1 error<");
+		expect(rows((await get("/admin/alerts?state=resolved")).text)).toEqual(["Done newer", "Done"]);
 	});
 
 	it("labels each card's state and styles acknowledged and resolved cards apart", async () => {
-		const open = await incident({ title: "Firing", last: T0 + 3 });
-		const back = await incident({ title: "Back", state: "regressed", last: T0 + 2 });
-		const acked = await incident({ title: "Seen to", state: "acked", last: T0 + 1 });
+		const open = await incident({ title: "Firing" });
+		const back = await incident({ title: "Back", state: "regressed" });
+		const acked = await incident({ title: "Seen to", state: "acked" });
 		const done = await incident({ title: "Over", state: "resolved" });
-		const { text } = await get("/admin/alerts");
+		const texts = await Promise.all(
+			["", "?state=acked", "?state=resolved"].map(
+				async (q) => (await get(`/admin/alerts${q}`)).text
+			)
+		);
+		const all = texts.join("");
 		const card = (id: string) =>
-			text.match(new RegExp(`<a class="([^"]*)" href="/admin/alerts/${id}"`))?.[1];
+			all.match(new RegExp(`<a class="([^"]*)" href="/admin/alerts/${id}[?"]`))?.[1];
 		expect([open, back, acked, done].map(card)).toEqual(["row", "row", "row quiet", "row over"]);
 		for (const word of ["Open", "Back again", "Acknowledged", "Resolved"]) {
-			expect(text).toContain(`<span class="state">${word}</span>`);
+			expect(all).toContain(`<span class="state">${word}</span>`);
 		}
 	});
 
@@ -216,7 +227,7 @@ describe("list", () => {
 	it("shows the single-alert heading and names a non-production environment", async () => {
 		await incident({ title: "One", environment: "staging" });
 		const { text } = await get("/admin/alerts");
-		expect(text).toContain("<h1>1 alert open</h1>");
+		expect(text).toContain("<h1>1 alert to review</h1>");
 		expect(text).toContain("svc (staging)");
 	});
 
@@ -225,7 +236,7 @@ describe("list", () => {
 		await incident({ title: "Gone", state: "expired" });
 		const { text } = await get("/admin/alerts");
 		expect(rows(text)).toEqual([]);
-		expect(text).toContain("<h1>No alerts open</h1>");
+		expect(text).toContain("<h1>Nothing to review</h1>");
 	});
 
 	it("counts every open alert but lists 50 and says so", async () => {
@@ -239,22 +250,33 @@ describe("list", () => {
 			)
 		);
 		const { text } = await get("/admin/alerts");
-		expect(text).toContain("<h1>52 alerts open</h1>");
+		expect(text).toContain("<h1>52 alerts to review</h1>");
 		expect(rows(text)).toHaveLength(50);
 		expect(rows(text)[0]).toBe("Bulk 51");
 		expect(text).toContain("Showing the 50 most recently seen of 52.");
 	});
 
-	it("filters by state and ignores invalid values", async () => {
-		await incident({ title: "Open one" });
-		await incident({ title: "Resolved one", state: "resolved" });
-		expect(rows((await get("/admin/alerts?state=open")).text)).toEqual(["Open one"]);
-		expect(rows((await get("/admin/alerts?state=resolved")).text)).toEqual(["Resolved one"]);
-		expect(rows((await get("/admin/alerts?state=all")).text)).toHaveLength(2);
-		expect(rows((await get("/admin/alerts?state=bogus")).text)).toHaveLength(2);
-		const resolved = (await get("/admin/alerts?state=resolved")).text;
-		expect(resolved).toContain("<h1>1 alert open</h1>");
-		expect(resolved).toContain('href="/admin/alerts?state=resolved" aria-current="page">Resolved<');
+	it.each([
+		["", "review"],
+		["?state=acked", "acked"],
+		["?state=resolved", "resolved"],
+		["?state=open", "review"],
+		["?state=all", "review"],
+		["?state=bogus", "review"],
+	])("opens %s on the %s tab, and counts every tab", async (query, tab) => {
+		await incident({ title: "review", state: "regressed" });
+		await incident({ title: "acked", state: "acked" });
+		await incident({ title: "acked 2", state: "acked" });
+		await incident({ title: "resolved", state: "resolved" });
+		const { text } = await get(`/admin/alerts${query}`);
+		expect(rows(text).every((title) => title.startsWith(tab))).toBe(true);
+		expect(rows(text)).toHaveLength(tab === "acked" ? 2 : 1);
+		expect(tabs(text)).toEqual(["To review 1", "Acknowledged 2", "Resolved 1"]);
+		expect(selected(text)).toBe(
+			{ review: "To review 1", acked: "Acknowledged 2", resolved: "Resolved 1" }[tab]
+		);
+		expect(text).toContain("<h1>1 alert to review</h1>");
+		expect(text).not.toContain("<h2>Open</h2>");
 	});
 
 	it("filters by service, counts within it, and ignores unknown services", async () => {
@@ -263,7 +285,8 @@ describe("list", () => {
 		await incident({ title: "In svc2 a", service: "svc2", last: T0 + 1 });
 		await incident({ title: "In svc2 b", service: "svc2", last: T0 + 2 });
 		const filtered = (await get("/admin/alerts?service=svc2")).text;
-		expect(filtered).toContain("<h1>2 alerts open</h1>");
+		expect(filtered).toContain("<h1>2 alerts to review</h1>");
+		expect(tabs(filtered)).toEqual(["To review 2", "Acknowledged 0", "Resolved 0"]);
 		expect(rows(filtered)).toEqual(["In svc2 b", "In svc2 a"]);
 		expect(filtered).toContain('<option value="svc2" selected>');
 		for (const bad of ["nope", "other-svc", ""]) {
@@ -273,16 +296,34 @@ describe("list", () => {
 		}
 	});
 
-	it("keeps the filters in every link", async () => {
-		const id = await incident({ title: "Keep" });
-		const { text } = await get("/admin/alerts?state=open&service=svc");
-		expect(text).toContain(`href="/admin/alerts/${id}?state=open&amp;service=svc"`);
+	it("keeps the tab and app in every link", async () => {
+		const id = await incident({ title: "Keep", state: "acked" });
+		const { text } = await get("/admin/alerts?state=acked&service=svc");
+		expect(text).toContain(`href="/admin/alerts/${id}?state=acked&amp;service=svc"`);
 		expect(text).toContain('href="/admin/alerts?state=resolved&amp;service=svc"');
-		expect(text).toContain('<input type="hidden" name="state" value="open">');
-		const detail = (await get(`/admin/alerts/${id}?state=open&service=svc`)).text;
+		expect(text).toContain('href="/admin/alerts?service=svc">To review');
+		expect(text).toContain('<input type="hidden" name="state" value="acked">');
+		expect(text).toContain('<label for="service">App</label>');
+		expect(text).toContain('<option value="">All apps</option>');
+		const detail = (await get(`/admin/alerts/${id}?service=svc`)).text;
 		expect(detail).toContain(
-			'<a class="back" href="/admin/alerts?state=open&amp;service=svc">All alerts</a>'
+			'<a class="back" href="/admin/alerts?state=acked&amp;service=svc">All alerts</a>'
 		);
+	});
+
+	it.each([
+		["open", "To review 1"],
+		["regressed", "To review 1"],
+		["acked", "Acknowledged 1"],
+		["resolved", "Resolved 1"],
+	] as const)("selects its own tab on a %s alert's page", async (state, tab) => {
+		const id = await incident({ state });
+		for (const query of ["", "?state=acked", "?state=resolved"]) {
+			const { text } = await get(`/admin/alerts/${id}${query}`);
+			expect(selected(text)).toBe(tab);
+			expect(rows(text)).toHaveLength(1);
+			expect(text).toContain('<nav class="filters own"');
+		}
 	});
 
 	it("never lists another org's alerts", async () => {
@@ -290,7 +331,7 @@ describe("list", () => {
 		await incident({ title: "Theirs", org: "other", service: "other-svc" });
 		const { text } = await get("/admin/alerts");
 		expect(rows(text)).toEqual(["Mine"]);
-		expect(text).toContain("<h1>1 alert open</h1>");
+		expect(text).toContain("<h1>1 alert to review</h1>");
 		expect(text).not.toContain("other-svc");
 	});
 
@@ -305,13 +346,24 @@ describe("list", () => {
 		expect(anonymous.res.status).toBe(401);
 	});
 
-	it("explains an empty dashboard and an empty filter", async () => {
-		const none = (await get("/admin/alerts")).text;
-		expect(none).toContain("Alerts appear here once a connected app starts failing.");
-		await incident({ state: "resolved" });
-		const filtered = (await get("/admin/alerts?state=open")).text;
-		expect(filtered).toContain("No alerts match these filters.");
-		expect(filtered).toContain('<a href="/admin/alerts">Clear the filters</a>');
+	it("says there are no alerts yet, on every tab", async () => {
+		for (const query of ["", "?state=acked", "?state=resolved"]) {
+			const { text } = await get(`/admin/alerts${query}`);
+			expect(text).toContain("Alerts appear here once a connected app starts failing.");
+		}
+	});
+
+	it.each([
+		["", "Nothing to review.", "Nothing to review for svc."],
+		["?state=acked", "No alerts are acknowledged.", "No alerts for svc are acknowledged."],
+		["?state=resolved", "No alerts are resolved.", "No alerts for svc are resolved."],
+	])("says the tab %s is empty in its own words", async (query, words, forApp) => {
+		await incident({ state: query === "" ? "acked" : "open" });
+		const { text } = await get(`/admin/alerts${query}`);
+		expect(text).toContain(`<p>${words}</p>`);
+		expect(text).not.toContain("Alerts appear here");
+		const app = (await get(`/admin/alerts${query}${query ? "&" : "?"}service=svc`)).text;
+		expect(app).toContain(`<p>${forApp} <a href="/admin/alerts${query}">Show all apps</a></p>`);
 	});
 
 	it("sets a strict CSP and no-store, and has a skip link, a preloaded font and one h1", async () => {
@@ -388,8 +440,9 @@ describe("details", () => {
 	});
 
 	it("still shows an alert that is not in the list", async () => {
-		const id = await incident({ title: "Hidden by filter", state: "resolved" });
-		const { res, text } = await get(`/admin/alerts/${id}?state=open`);
+		const id = await incident({ title: "Hidden by filter", service: "svc" });
+		await seedService("svc2");
+		const { res, text } = await get(`/admin/alerts/${id}?service=svc2`);
 		expect(res.status).toBe(200);
 		expect(rows(text)).toEqual([]);
 		expect(text).toContain("<h1>Hidden by filter</h1>");
@@ -402,8 +455,8 @@ describe("details", () => {
 		expect(text).toContain("<title>TypeError in GET /orders/:id - Flarebell</title>");
 		expect(text).toContain("<h1>TypeError in GET /orders/:id</h1>");
 		expect(text.match(/<h1>/g)).toHaveLength(1);
-		expect(text).not.toContain("alerts open");
-		expect(text).not.toContain('aria-label="Filter alerts"');
+		expect(text).not.toContain("to review</h1>");
+		expect(text).toContain('<nav class="filters own" aria-label="Filter alerts">');
 		expect(text).not.toContain('id="detail-title"');
 		expect(text).toContain('<a class="back" href="/admin/alerts">All alerts</a>');
 		expect(rows(text).sort()).toEqual(["Other", "TypeError in GET /orders/:id"]);
@@ -445,11 +498,11 @@ describe("details", () => {
 		const observing = await incident({ state: "observing" });
 		const expired = await incident({ state: "expired" });
 		for (const id of ["nope", other, observing, expired]) {
-			const { res, text } = await get(`/admin/alerts/${id}?state=open`);
+			const { res, text } = await get(`/admin/alerts/${id}?state=acked`);
 			expect(res.status).toBe(404);
 			expect(res.headers.get("Content-Type")).toContain("text/html");
 			expect(text).toContain("<h1>Alert not found</h1>");
-			expect(text).toContain('<a href="/admin/alerts?state=open">Back to all alerts</a>');
+			expect(text).toContain('<a href="/admin/alerts?state=acked">Back to all alerts</a>');
 		}
 	});
 
@@ -536,9 +589,9 @@ describe("an action's address opened with GET", () => {
 		"goes to the alert from %s, saying nothing changed",
 		async (action) => {
 			const id = await incident();
-			const { res } = await get(`/admin/alerts/${id}/${action}?state=open&service=svc`);
+			const { res } = await get(`/admin/alerts/${id}/${action}?state=resolved&service=svc`);
 			expect(res.status).toBe(303);
-			const to = `/admin/alerts/${id}?state=open&service=svc&notice=signin`;
+			const to = `/admin/alerts/${id}?state=resolved&service=svc&notice=signin`;
 			expect(res.headers.get("Location")).toBe(to);
 			expect((await get(to)).text).toContain("Nothing was changed.");
 			expect(await stored(id)).toBe("open");
@@ -675,7 +728,9 @@ describe("how an alert ended", () => {
 		["it was resolved before the upgrade", null, null, "Resolved"],
 	])("says so when %s", async (_, at, by, words) => {
 		const id = await ended(at, by);
-		expect((await get("/admin/alerts")).text).toContain(`<span class="state">${words}</span>`);
+		expect((await get("/admin/alerts?state=resolved")).text).toContain(
+			`<span class="state">${words}</span>`
+		);
 		expect((await get(`/admin/alerts/${id}`)).text).toContain(`<dt>State</dt><dd>${words}</dd>`);
 	});
 

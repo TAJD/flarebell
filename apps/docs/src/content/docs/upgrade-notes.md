@@ -30,6 +30,8 @@ deploy.
 - An open alert with no new errors now sends a reminder once a day, until it is resolved. An
   alert already open and quiet when you upgrade starts at its next error, or the next time it is
   due to do something.
+- The alerts page now opens on [the alerts to review](/flarebell/alerts/), with tabs for
+  acknowledged and resolved ones.
 - The dashboard says how an alert ended. Alerts resolved before you upgrade just say
   **Resolved**.
 

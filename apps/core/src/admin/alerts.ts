@@ -4,14 +4,17 @@ import { html, raw } from "hono/html";
 import { DEFAULT_ORG_ID, type IncidentState } from "../db/schema";
 import { NotFoundError } from "../services/errors";
 import {
+	ALERT_TABS,
 	type AlertActivity,
 	type AlertEmail,
 	type AlertRow,
+	type AlertTab,
 	acknowledgeAlert,
 	getAlert,
 	listAlerts,
 	listServiceOptions,
 	resolveAlert,
+	tabOf,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
@@ -25,7 +28,7 @@ interface Service {
 }
 
 interface Filters {
-	state: "open" | "resolved" | "all";
+	tab: AlertTab;
 	service: string | null;
 }
 
@@ -64,14 +67,8 @@ const TRANSITION_WORDS: Record<string, string> = {
 	resolved: "Resolved",
 };
 
-const FILTER_LINKS = [
-	["open", "Open"],
-	["resolved", "Resolved"],
-	["all", "All"],
-] as const;
-
 const css = raw(`
-.group { margin-bottom: 32px; }
+.list > p { margin-top: 0; }
 .list li { margin-bottom: 10px; }
 .row { --row: #f4d320; --fg: #43271c; display: block; min-height: 44px; padding: 16px; background: var(--row); color: var(--fg); text-decoration: none; }
 .row.over { --row: #eee5d8; }
@@ -84,6 +81,7 @@ const css = raw(`
 .state { background: var(--fg); color: var(--row); }
 .nobody { background: #c4122f; color: #fff; }
 .back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
+.filters.own { display: none; }
 .detail h2 { font-size: 28px; }
 .detail dl + .notice { margin-top: 16px; }
 .emails li { padding: 8px 0; border-top: 1px solid currentColor; }
@@ -99,15 +97,16 @@ const css = raw(`
 	.detail, [data-view] .detail { display: block; flex: 1 1 460px; min-width: 0; }
 	[data-view="list"] .row[aria-current="true"] { box-shadow: inset 0 0 0 3px var(--row), inset 0 0 0 6px var(--fg); }
 	.back { display: none; }
+	.filters.own { display: flex; }
 }
 `);
 
 const plural = (n: number, noun: string) =>
 	`${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
 
-function query({ state, service }: Filters, notice?: Notice): string {
+function query({ tab, service }: Filters, notice?: Notice): string {
 	const params = new URLSearchParams();
-	if (state !== "all") params.set("state", state);
+	if (tab !== "review") params.set("state", tab);
 	if (service) params.set("service", service);
 	if (notice) params.set("notice", notice);
 	const text = params.toString();
@@ -131,24 +130,27 @@ const frame = (title: string, headerExtra: Content | "", view: string, content: 
 		content,
 	});
 
-function filterControls({ filters, services }: Pick<Page, "filters" | "services">): Content {
-	const links = FILTER_LINKS.map(
-		([state, label]) =>
-			html`<a class="ctl" href="${listHref({ ...filters, state })}"${
-				filters.state === state ? raw(' aria-current="page"') : ""
-			}>${label}</a>`
+function filterControls(
+	{ filters, services, list }: Pick<Page, "filters" | "services" | "list">,
+	ownPage: boolean
+): Content {
+	const tabs = ALERT_TABS.map(
+		({ id, label }) =>
+			html`<a class="ctl" href="${listHref({ ...filters, tab: id })}"${
+				filters.tab === id ? raw(' aria-current="page"') : ""
+			}>${label} ${list.counts[id].toLocaleString("en-US")}</a>`
 	);
 	const options = services.map(
 		({ id, name }) =>
 			html`<option value="${id}"${filters.service === id ? raw(" selected") : ""}>${name}</option>`
 	);
-	return html`<nav class="filters" aria-label="Filter alerts">
-${links}
+	return html`<nav class="filters${ownPage ? " own" : ""}" aria-label="Filter alerts">
+${tabs}
 <form method="get" action="/admin/alerts">
-${filters.state === "all" ? "" : html`<input type="hidden" name="state" value="${filters.state}">`}
-<label for="service">Service</label>
+${filters.tab === "review" ? "" : html`<input type="hidden" name="state" value="${filters.tab}">`}
+<label for="service">App</label>
 <select class="ctl" id="service" name="service">
-<option value="">All services</option>
+<option value="">All apps</option>
 ${options}
 </select>
 <button class="ctl" type="submit">Apply</button>
@@ -156,7 +158,8 @@ ${options}
 </nav>`;
 }
 
-const heading = (open: number) => (open === 0 ? "No alerts open" : `${plural(open, "alert")} open`);
+const heading = (toReview: number) =>
+	toReview === 0 ? "Nothing to review" : `${plural(toReview, "alert")} to review`;
 
 const ROW_CLASS: Partial<Record<IncidentState, string>> = { acked: " quiet", resolved: " over" };
 
@@ -188,35 +191,37 @@ ${
 </a></li>`;
 }
 
-function group(
-	name: string,
-	rows: AlertRow[],
-	total: number,
-	filters: Filters,
-	chosen: string | undefined
-): Content {
-	const more =
-		total > rows.length
-			? html`<p>Showing the ${rows.length} most recently seen of ${total.toLocaleString("en-US")}.</p>`
-			: "";
-	return html`<section class="group" aria-label="${name} alerts">
-<h2>${name}</h2>
-${more}
+function alertList({ filters, list }: Page, chosen: string | undefined): Content {
+	const total = list.counts[filters.tab];
+	return html`${
+		total > list.rows.length
+			? html`<p>Showing the ${list.rows.length} most recently seen of ${total.toLocaleString("en-US")}.</p>`
+			: ""
+	}
 <ul>
-${rows.map((alert) => row(alert, filters, chosen))}
-</ul>
-</section>`;
+${list.rows.map((alert) => row(alert, filters, chosen))}
+</ul>`;
 }
 
-function emptyList({ filters, services }: Page): Content {
-	if (filters.state === "all" && !filters.service) {
+const EMPTY_TAB: Record<AlertTab, (forApp: string) => string> = {
+	review: (forApp) => `Nothing to review${forApp}.`,
+	acked: (forApp) => `No alerts${forApp} are acknowledged.`,
+	resolved: (forApp) => `No alerts${forApp} are resolved.`,
+};
+
+function emptyList({ filters, services, list }: Page): Content {
+	const app = services.find((s) => s.id === filters.service);
+	if (app) {
+		return html`<p>${EMPTY_TAB[filters.tab](` for ${app.name}`)} <a href="${listHref({ ...filters, service: null })}">Show all apps</a></p>`;
+	}
+	if (Object.values(list.counts).every((count) => count === 0)) {
 		return html`<p>There are no alerts yet. Alerts appear here once a connected app starts failing.${
 			services.length === 0
 				? html` <a href="/admin/apps/new">Connect an app</a> to get started.`
 				: ""
 		}</p>`;
 	}
-	return html`<p>No alerts match these filters. <a href="/admin/alerts">Clear the filters</a> to see every alert.</p>`;
+	return html`<p>${EMPTY_TAB[filters.tab]("")}</p>`;
 }
 
 const EMAIL_RESULT = (email: AlertEmail): Content | string => {
@@ -376,28 +381,17 @@ ${activity(detail)}
 export function renderAlerts(page: Page): Content {
 	const { filters, list, detail, view, notice } = page;
 	const chosen = detail?.id;
-	const showOpen = filters.state !== "resolved";
-	const showOver = filters.state !== "open";
-	const groups = [
-		showOpen && list.open.length > 0
-			? group("Open", list.open, list.openTotal, filters, chosen)
-			: "",
-		showOver && list.over.length > 0
-			? group("Resolved", list.over, list.overTotal, filters, chosen)
-			: "",
-	];
-	const empty = groups.every((g) => g === "");
 	const ownPage = view === "detail" && detail !== null;
 	return frame(
-		ownPage ? detail.title : heading(list.openTotal),
-		ownPage ? "" : filterControls(page),
+		ownPage ? detail.title : heading(list.counts.review),
+		filterControls(page, ownPage),
 		view,
 		html`<p class="note">All times are in UTC.${
 			ownPage ? "" : " Counts and last seen times in the list can be a few minutes behind."
 		}</p>
 <div class="cols">
 <div class="list">
-${empty ? emptyList(page) : groups}
+${list.rows.length === 0 ? emptyList(page) : alertList(page, chosen)}
 </div>
 ${detail ? details(detail, filters, notice, ownPage) : ""}
 </div>`
@@ -426,7 +420,7 @@ const ctxOf = (c: Context<AdminEnv>) => ({
 function readFilters(c: Context<AdminEnv>, services: Service[]): Filters {
 	const { state, service } = c.req.query();
 	return {
-		state: state === "open" || state === "resolved" ? state : "all",
+		tab: ALERT_TABS.find((t) => t.id === state)?.id ?? "review",
 		service: services.find((s) => s.id === service)?.id ?? null,
 	};
 }
@@ -437,17 +431,22 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	const filters = readFilters(c, services);
 	const code = c.req.query("notice") ?? "";
 	const notice = NOTICES.includes(code) ? (code as Notice) : undefined;
-	const list = await listAlerts(ctx, filters.service);
-	const first = filters.state === "resolved" ? list.over[0] : (list.open[0] ?? list.over[0]);
-	const target = id ?? (filters.state === "open" ? list.open[0]?.id : first?.id);
-	let detail: Detail | null = null;
-	if (target) {
+	const read = async (alertId: string) => {
 		try {
-			detail = await getAlert(ctx, target);
+			return await getAlert(ctx, alertId);
 		} catch (err) {
 			if (!(err instanceof NotFoundError)) throw err;
-			return c.html(renderNotFound(filters), 404);
+			return null;
 		}
+	};
+	// An alert's own page selects the tab the alert is in, whatever the address says.
+	let detail = id ? await read(id) : null;
+	if (id && !detail) return c.html(renderNotFound(filters), 404);
+	if (detail) filters.tab = tabOf(detail.state);
+	const list = await listAlerts(ctx, filters.service, filters.tab);
+	if (!id && list.rows[0]) {
+		detail = await read(list.rows[0].id);
+		if (!detail) return c.html(renderNotFound(filters), 404);
 	}
 	return c.html(
 		renderAlerts({ filters, services, list, detail, view: id ? "detail" : "list", notice })

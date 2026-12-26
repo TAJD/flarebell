@@ -80,12 +80,12 @@ test.describe("with apps and alerts", () => {
 
 	scan([
 		{ name: "alert list", open: at("/admin/alerts"), see: ALERTS.regressed },
-		{ name: "open alerts", open: at("/admin/alerts?state=open"), see: ALERTS.acked },
+		{ name: "acknowledged alerts", open: at("/admin/alerts?state=acked"), see: ALERTS.acked },
 		{ name: "resolved alerts", open: at("/admin/alerts?state=resolved"), see: /Resolved by a-/ },
 		{
-			name: "filters that match nothing",
+			name: "nothing to review for an app",
 			open: at("/admin/alerts?service=quiet-app"),
-			see: "No alerts match these filters",
+			see: "Nothing to review for quiet-app.",
 		},
 		{ name: "open alert", open: at("/admin/alerts/open"), see: "Waiting to be sent" },
 		{ name: "regressed alert", open: at("/admin/alerts/regressed"), see: "Nobody was emailed:" },

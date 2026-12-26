@@ -12,8 +12,14 @@ Later emails about the same alert, such as reminders and "resolved", join the fi
 single conversation, if your mail app supports it. Two alerts with the same title stay apart.
 This has been tried in Outlook and Gmail. Other mail apps may show each email separately.
 
-All alerts are on `https://flarebell.example.com/admin/alerts`. The page lists open
-alerts first, then resolved ones, and you can filter by app. Times are in UTC.
+All alerts are on `https://flarebell.example.com/admin/alerts`, in three tabs:
+
+- **To review**: alerts that are open or back again, and that nobody has picked up. The page
+  opens here, and its heading counts these.
+- **Acknowledged**: alerts someone has [acknowledged](#acknowledge-and-mark-as-resolved).
+- **Resolved**: alerts that have [ended](#how-an-alert-ends).
+
+You can filter by app, which applies to all three tabs and their counts. Times are in UTC.
 
 An alert's error count starts again each time it opens, as in its emails. Its own page shows the
 current numbers, and the total since it was first seen when that differs. The list can be a few

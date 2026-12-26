@@ -63,8 +63,8 @@ Each problem is one alert, however many errors it causes. You get [an email](/fl
 when it starts, reminders while it lasts and one when it's over. The
 [alerts page](/flarebell/alerts/) shows them all.
 
-<img class="shot light:sl-hidden" src="/flarebell/dashboard-dark.png" width="2200" height="1380" loading="lazy" alt="Flarebell's alerts page. A yellow header says 3 alerts open in large red letters. Below it are three alerts, marked open, back again and acknowledged, beside the details of the first one.">
-<img class="shot dark:sl-hidden" src="/flarebell/dashboard-light.png" width="2200" height="1380" loading="lazy" alt="Flarebell's alerts page. A yellow header says 3 alerts open in large red letters. Below it are three alerts, marked open, back again and acknowledged, beside the details of the first one.">
+<img class="shot light:sl-hidden" src="/flarebell/dashboard-dark.png" width="2200" height="1380" loading="lazy" alt="Flarebell's alerts page. A yellow header says 3 alerts to review in large red letters, above tabs for alerts to review, acknowledged and resolved. Below it are three alerts, marked open or back again, beside the details of the first one.">
+<img class="shot dark:sl-hidden" src="/flarebell/dashboard-light.png" width="2200" height="1380" loading="lazy" alt="Flarebell's alerts page. A yellow header says 3 alerts to review in large red letters, above tabs for alerts to review, acknowledged and resolved. Below it are three alerts, marked open or back again, beside the details of the first one.">
 
 ## How it works
 
