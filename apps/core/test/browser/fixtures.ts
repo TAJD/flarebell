@@ -1,4 +1,4 @@
-import { test as base } from "@playwright/test";
+import { test as base, type Page, type Response as PageResponse } from "@playwright/test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { createTestHarness, type TestHarness } from "wrangler";
 import type { Env } from "../../src/env";
@@ -29,6 +29,13 @@ async function testAccess(): Promise<string> {
 export async function freshData(server: TestHarness): Promise<void> {
 	await server.reset();
 	await server.getWorker<Env>().applyD1Migrations("DB");
+}
+
+/** Presses a button that submits a form, and returns what came back. */
+export async function press(page: Page, button: string): Promise<PageResponse> {
+	const posted = page.waitForResponse((res) => res.request().method() === "POST");
+	await page.getByRole("button", { name: button }).click();
+	return posted;
 }
 
 export const test = base.extend<object, { token: string; server: TestHarness }>({

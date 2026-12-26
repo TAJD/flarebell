@@ -79,9 +79,9 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 	const covered = unsent.filter((u) => theirs.has(u.incident_id));
 	const gone = unsent.filter((u) => !theirs.has(u.incident_id));
 	const ids = (rows: Unsent[]) => JSON.stringify(rows.map((r) => r.id));
-	const IN_IDS = "id IN (SELECT value FROM json_each(?))";
+	const IN_IDS = "org_id = ? AND id IN (SELECT value FROM json_each(?))";
 	if (gone.length > 0) {
-		await env.DB.prepare(`${RELEASE} WHERE ${IN_IDS}`).bind(ids(gone)).run();
+		await env.DB.prepare(`${RELEASE} WHERE ${IN_IDS}`).bind(orgId, ids(gone)).run();
 	}
 	const missed = covered.filter((u) => u.missed_since !== null);
 	if (missed.length === 0) return;
@@ -94,7 +94,7 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 		});
 	} catch (err) {
 		await env.DB.prepare(`UPDATE notifications SET sent_at = ?, error = ? WHERE ${IN_IDS}`)
-			.bind(at, describeError(err), ids(missed))
+			.bind(at, describeError(err), orgId, ids(missed))
 			.run();
 		throw err;
 	}
@@ -102,6 +102,7 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare(`UPDATE notifications SET summary_id = ? WHERE ${IN_IDS}`).bind(
 			messageId,
+			orgId,
 			ids(covered)
 		),
 		log(env.DB, {
