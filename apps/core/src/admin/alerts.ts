@@ -347,10 +347,12 @@ ${ownPage ? "" : html`<h2 id="detail-title">${detail.title}</h2>`}
 <dt>Service</dt><dd>${service}</dd>
 <dt>State</dt><dd>${STATE_WORDS[detail.state]}</dd>
 <dt>Errors</dt><dd>${detail.count.toLocaleString("en-US")}</dd>
+${detail.total > detail.count ? html`<dt>Errors since first seen</dt><dd>${detail.total.toLocaleString("en-US")}</dd>` : ""}
 <dt>First seen</dt><dd>${time(detail.first_seen_at)}</dd>
 <dt>Last seen</dt><dd>${time(detail.last_seen_at)}</dd>
 ${detail.first_seen_version ? html`<dt>First seen on version</dt><dd>${detail.first_seen_version}</dd>` : ""}
 </dl>
+${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}
 ${reach(detail)}
 ${actions(detail, filters)}
 <h3>Error</h3>
@@ -380,7 +382,9 @@ export function renderAlerts(page: Page): Content {
 		ownPage ? detail.title : heading(list.openTotal),
 		ownPage ? "" : filterControls(page),
 		view,
-		html`<p class="note">All times are in UTC.</p>
+		html`<p class="note">All times are in UTC.${
+			ownPage ? "" : " Counts and last seen times in the list can be a few minutes behind."
+		}</p>
 <div class="cols">
 <div class="list">
 ${empty ? emptyList(page) : groups}

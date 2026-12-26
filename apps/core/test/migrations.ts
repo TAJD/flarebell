@@ -5,5 +5,6 @@ import m0004 from "../migrations/0004_integrations.sql?raw";
 import m0005 from "../migrations/0005_audit_log_target.sql?raw";
 import m0006 from "../migrations/0006_app_status.sql?raw";
 import m0007 from "../migrations/0007_notification_missed.sql?raw";
+import m0008 from "../migrations/0008_incident_count_since_open.sql?raw";
 
-export const MIGRATIONS = [m0001, m0002, m0003, m0004, m0005, m0006, m0007];
+export const MIGRATIONS = [m0001, m0002, m0003, m0004, m0005, m0006, m0007, m0008];

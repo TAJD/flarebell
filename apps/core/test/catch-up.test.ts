@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import type { NotificationMessage, QueuedNotification, Transition } from "../src/incident-types";
 import worker from "../src/index";
+import { sendOpenAlerts } from "../src/notifier";
 import { sendCatchUps } from "../src/notifier/catch-up";
 import { emails, seedMember, seedService } from "./helpers";
 
@@ -107,6 +108,40 @@ beforeEach(async () => {
 });
 afterEach(() => {
 	vi.useRealTimers();
+});
+
+describe("an email about how alerts stand", () => {
+	it.each([
+		[
+			"catching up",
+			async (of: Awaited<ReturnType<typeof alert>>) => {
+				await miss(message(of));
+				await sendCatchUps(env);
+			},
+		],
+		[
+			"summing up what the hourly limit held back",
+			async (of: Awaited<ReturnType<typeof alert>>) => {
+				await deliver(message(await alert(of.service), "open", 1));
+				await deliver(message(of, "open", 1));
+				await deliver({ id: "s1", transition: "summary", orgId: "default", recipient: "a@x.test" });
+			},
+		],
+		[
+			"welcoming a new member",
+			async () => {
+				const member = await env.DB.prepare("SELECT id FROM team_members").first<string>("id");
+				await sendOpenAlerts(env, "default", member as string);
+			},
+		],
+	])("counts the errors since each alert last opened when %s", async (_, send) => {
+		const of = await alert(await team("a@x.test"));
+		await env.DB.prepare("UPDATE incidents SET count_since_open = 2 WHERE id = ?")
+			.bind(of.id)
+			.run();
+		await send(of);
+		expect((await to("a@x.test")).at(-1)?.text).toContain("2 errors");
+	});
 });
 
 describe("after an email fault", () => {

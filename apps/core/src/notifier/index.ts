@@ -182,7 +182,8 @@ async function sendSummary(
 	attempts: number
 ): Promise<void> {
 	const { results } = await env.DB.prepare(
-		`SELECT i.id, s.name AS service, i.title, i.environment, i.state, i.count, i.last_seen_at
+		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
+			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at
 		FROM notifications n
 		JOIN incidents i ON i.id = n.incident_id AND i.org_id = n.org_id
 		JOIN services s ON s.id = i.service_id AND s.org_id = n.org_id
@@ -228,7 +229,8 @@ async function sendSummary(
 
 export async function sendOpenAlerts(env: Env, orgId: string, memberId: string): Promise<void> {
 	const { results } = await env.DB.prepare(
-		`SELECT i.id, s.name AS service, i.title, i.environment, i.state, i.count, i.last_seen_at,
+		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
+			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at,
 			m.email, t.name AS team
 		FROM team_members m
 		JOIN teams t ON t.org_id = m.org_id AND t.id = m.team_id

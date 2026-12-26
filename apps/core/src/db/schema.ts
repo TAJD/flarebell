@@ -75,6 +75,8 @@ export interface IncidentRow {
 	title: string;
 	state: IncidentState;
 	count: number;
+	/** Null on rows last written by v0.3.0 and earlier. */
+	count_since_open: number | null;
 	first_seen_at: number;
 	last_seen_at: number;
 	first_seen_version: string | null;
