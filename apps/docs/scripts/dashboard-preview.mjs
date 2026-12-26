@@ -25,12 +25,13 @@ const alert = (id, title, service, state, count, first, last, emails) => ({
 const open = [
 	alert("1", "TypeError in GET /orders/:id", "my-api", "open", 5, at(9, 41), at(9, 43), 1),
 	alert("2", "500 from POST /checkout", "my-shop", "regressed", 12, at(8, 2), at(9, 30), 3),
-	alert("3", "TimeoutError in GET /search", "my-api", "acked", 48, at(6, 15), at(9, 38), 2),
+	alert("3", "TimeoutError in GET /search", "my-api", "open", 48, at(6, 15), at(9, 12), 2),
 ];
 
 const detail = {
 	...open[0],
 	first_seen_version: "v1.2.3",
+	fingerprint: "3f9c2a7b8d1e4f60",
 	sample: {
 		error: {
 			name: "TypeError",
@@ -54,12 +55,12 @@ const detail = {
 };
 
 const page = await renderAlerts({
-	filters: { state: "open", service: null },
+	filters: { tab: "review", service: null },
 	services: [
 		{ id: "my-api", name: "my-api" },
 		{ id: "my-shop", name: "my-shop" },
 	],
-	list: { open, openTotal: open.length, over: [], overTotal: 0 },
+	list: { rows: open, counts: { review: open.length, acked: 1, resolved: 4 } },
 	detail,
 	view: "list",
 });

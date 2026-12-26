@@ -93,7 +93,10 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 		await press(page, "Mark as resolved");
 		await expect(page.getByText("Marked as resolved.")).toBeVisible();
 		await expect(page.getByRole("button", { name: "Mark as resolved" })).toBeHidden();
-		await page.goto("/admin/alerts?state=resolved");
+		await page.goto("/admin/alerts");
+		await expect(page.getByText("Nothing to review.")).toBeVisible();
+		await page.getByRole("link", { name: "Resolved 1" }).focus();
+		await page.keyboard.press("Enter");
 		await expect(page.getByRole("link", { name: ALERT })).toBeVisible();
 	});
 });
