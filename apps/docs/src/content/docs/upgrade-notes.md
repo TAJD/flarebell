@@ -12,6 +12,10 @@ Read the section for every version between yours and the one you're moving to, t
 
 **What's new:**
 
+- The error details of an open alert are now
+  [kept until 30 days after it is resolved](/flarebell/alerts/#how-long-error-details-are-kept).
+  Keep your 30-day storage rule. An alert that resolved before you upgrade keeps its last message
+  and stack trace in Flarebell's own storage, though its sample is still deleted.
 - A rule can keep alerts open until a person resolves them. See
   [How an alert ends](/flarebell/alerts/#how-an-alert-ends). Existing rules don't change.
 - An open alert with no new errors now sends a reminder once a day, until it is resolved. An
@@ -22,6 +26,9 @@ Read the section for every version between yours and the one you're moving to, t
 
 **What's fixed:**
 
+- An alert that came back after 30 days had no error details. It now saves a sample of the error
+  that opened it. For an open alert whose details were already deleted, errors after you upgrade
+  save new ones.
 - A rule for one exact route now always beats a rule ending in `*` for the same route.
 - Pressing **Acknowledge** or **Mark as resolved** after your sign-in has expired no longer ends
   on a "404 Not Found" page. You see the alert, with a note to press the button again.

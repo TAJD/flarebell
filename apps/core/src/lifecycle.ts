@@ -16,6 +16,11 @@ const MAX_AGE_SEC = 7 * 24 * 60 * 60;
 const OPEN_GAPS_MIN = [60, 120, 300];
 const ACKED_GAPS_MIN = [60, 120, 300, 24 * 60];
 const QUIET_GAP_MIN = 24 * 60;
+// The bucket deletes a sample 30 days after it was last written, so writing it again keeps it.
+const SAMPLE_RENEW_SEC = 7 * 24 * 60 * 60;
+const SAMPLE_RETRY_SEC = 24 * 60 * 60;
+/** How long a resolved alert keeps its last error. */
+const ERROR_KEPT_SEC = 30 * 24 * 60 * 60;
 
 /** The part of a stored alert that the decisions read and change. */
 export interface Alert {
@@ -39,6 +44,11 @@ export interface Alert {
 	reminders?: number;
 	ackedAt?: number;
 	ackedBy?: string;
+	/** Where the sample shown on the alert's page is stored. */
+	sampleKey?: string;
+	/** Missing on alerts saved by v0.3.0 and earlier. */
+	sampleSavedAt?: number;
+	sampleRetryAt?: number;
 }
 
 /** A notification without the ids and names that say which alert it is about. */
@@ -113,6 +123,8 @@ export function open(
 	alert.count = count;
 	alert.since = since;
 	alert.openedAt = at;
+	// So that the page shows the error that opened it, not an old or deleted one.
+	forgetSample(alert);
 	setState(alert, transition);
 	return notify(alert, transition, at);
 }
@@ -135,12 +147,36 @@ export function resolve(alert: Alert, at: number, by?: string): boolean {
 	setState(alert, "resolved");
 	alert.resolvedAt = at;
 	alert.resolvedBy = by;
+	// Due once more, so that its 30 days start now.
+	if (alert.sampleKey !== undefined) alert.sampleSavedAt ??= 0;
+	delete alert.sampleRetryAt;
 	return true;
 }
 
+export function sampleSaved(alert: Alert, at: number): void {
+	alert.sampleSavedAt = at;
+	delete alert.sampleRetryAt;
+}
+
+export function sampleNotSaved(alert: Alert, at: number): void {
+	alert.sampleRetryAt = at + SAMPLE_RETRY_SEC;
+}
+
+export function forgetSample(alert: Alert): void {
+	delete alert.sampleKey;
+	delete alert.sampleSavedAt;
+	delete alert.sampleRetryAt;
+}
+
+/** The key of the sample to write again now, if any. */
+export const sampleToRenew = (alert: Alert, at: number) =>
+	reached(sampleDueAt(alert), at) ? alert.sampleKey : undefined;
+
 /** Does whatever has fallen due. A "resolved" email means the alert has just resolved itself. */
 export function tick(alert: Alert, at: number): Email | undefined {
+	if (reached(errorDueAt(alert), at)) delete alert.error;
 	if (reached(expiryDueAt(alert), at)) {
+		delete alert.error;
 		setState(alert, "expired");
 		return;
 	}
@@ -153,6 +189,21 @@ export function tick(alert: Alert, at: number): Email | undefined {
 
 const expiryDueAt = ({ state, lastSeenAt }: Alert) =>
 	state === "observing" ? lastSeenAt + OBSERVING_EXPIRY_SEC : undefined;
+
+const errorDueAt = ({ state, error, resolvedAt = 0 }: Alert) =>
+	state === "resolved" && error ? resolvedAt + ERROR_KEPT_SEC : undefined;
+
+function sampleDueAt(alert: Alert): number | undefined {
+	const { state, sampleKey, sampleSavedAt, sampleRetryAt = 0, resolvedAt = 0 } = alert;
+	if (sampleKey === undefined) return;
+	if (isActive(state)) {
+		return Math.max((sampleSavedAt ?? 0) + SAMPLE_RENEW_SEC, sampleRetryAt);
+	}
+	// Unset on an alert resolved before the upgrade, whose sample must not be kept any longer.
+	if (state === "resolved" && sampleSavedAt !== undefined && sampleSavedAt < resolvedAt) {
+		return Math.max(resolvedAt, sampleRetryAt);
+	}
+}
 
 export function resolveDueAt({ state, rule, lastSeenAt, openedAt }: Alert): number | undefined {
 	if (!isActive(state) || rule.autoResolve === false) return;
@@ -168,9 +219,13 @@ export function reminderDueAt(alert: Alert): number | undefined {
 }
 
 export function nextDueAt(alert: Alert): number | undefined {
-	const due = [expiryDueAt(alert), resolveDueAt(alert), reminderDueAt(alert)].filter(
-		(at) => at !== undefined
-	);
+	const due = [
+		expiryDueAt(alert),
+		resolveDueAt(alert),
+		reminderDueAt(alert),
+		sampleDueAt(alert),
+		errorDueAt(alert),
+	].filter((at) => at !== undefined);
 	return due.length > 0 ? Math.min(...due) : undefined;
 }
 

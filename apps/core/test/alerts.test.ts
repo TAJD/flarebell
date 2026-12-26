@@ -375,7 +375,7 @@ describe("details", () => {
 			.run();
 		for (const target of [id, gone]) {
 			expect((await get(`/admin/alerts/${target}`)).text).toContain(
-				"Samples are kept for 30 days and this one has gone."
+				"There is no sample of this error to show."
 			);
 		}
 	});

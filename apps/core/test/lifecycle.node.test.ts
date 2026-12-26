@@ -12,6 +12,9 @@ import {
 	reminderDueAt,
 	resolve,
 	resolveDueAt,
+	sampleNotSaved,
+	sampleSaved,
+	sampleToRenew,
 	tick,
 } from "../src/lifecycle";
 
@@ -343,5 +346,48 @@ describe("when things are due", () => {
 		expect(reminderDueAt(a)).toBe(T + 30 * MIN);
 		tick(a, T + 30 * MIN);
 		expect(a.reminders).toBe(1);
+	});
+});
+
+describe("an alert's sample", () => {
+	const DAY = 24 * 60 * MIN;
+	const sampled = (state: IncidentState, extra: Partial<Alert> = {}) =>
+		alert(state, { sampleKey: "k", sampleSavedAt: T, ...extra });
+
+	it.each(STATES)("of a %s alert is written again after 7 days only if active", (state) => {
+		const active = state === "open" || state === "acked" || state === "regressed";
+		const a = sampled(state);
+		expect(sampleToRenew(a, T + 7 * DAY - 1)).toBeUndefined();
+		expect(sampleToRenew(a, T + 7 * DAY)).toBe(active ? "k" : undefined);
+	});
+
+	it.each(["open", "acked", "regressed"] as const)(
+		"of an active %s alert is due at once when never written",
+		(state) => {
+			expect(sampleToRenew(alert(state, { sampleKey: "k" }), T)).toBe("k");
+		}
+	);
+
+	it("is due once when the alert resolves", () => {
+		const a = sampled("open", { sampleRetryAt: T + DAY });
+		resolve(a, T + 1);
+		expect(sampleToRenew(a, T + 1)).toBe("k");
+		sampleSaved(a, T + 1);
+		expect(sampleToRenew(a, T + 30 * DAY)).toBeUndefined();
+	});
+
+	it("waits a day after failing", () => {
+		const a = sampled("open");
+		sampleNotSaved(a, T + 7 * DAY);
+		expect(sampleToRenew(a, T + 8 * DAY - 1)).toBeUndefined();
+		expect(sampleToRenew(a, T + 8 * DAY)).toBe("k");
+	});
+
+	it("is forgotten when the alert opens", () => {
+		const a = sampled("resolved", { sampleRetryAt: T });
+		open(a, { since: T, count: 5 }, T + 1);
+		expect(a).not.toHaveProperty("sampleKey");
+		expect(a).not.toHaveProperty("sampleSavedAt");
+		expect(a).not.toHaveProperty("sampleRetryAt");
 	});
 });

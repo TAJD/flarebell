@@ -64,6 +64,22 @@ with no new errors gets one reminder a day.
 - [`hourlyCap`](/flarebell/alert-settings/) still applies, and environments that don't send email
   get no reminders.
 
+## How long error details are kept
+
+Flarebell keeps a sample of some errors: the message, the stack trace and what else the app
+sent. It also keeps each alert's last message and stack trace for its emails. Any of these may
+hold personal data.
+
+- An open or acknowledged alert keeps its details until 30 days after it is resolved. That is
+  the sample on its page and the last message and stack trace.
+- Every other sample is deleted 30 days after it is saved. That includes errors that never
+  became an alert.
+- An alert that never opened loses its last message and stack trace 30 minutes after its last
+  error.
+
+The sample on an alert's page is taken when the alert opens or comes back. If it can't be
+saved then, a later error saves one.
+
 ## When email or the database fails
 
 If an alert email can't be sent for about 15 minutes, Flarebell stops retrying it and sends
