@@ -78,6 +78,13 @@ test.describe("with apps and alerts", () => {
 		await seed(server);
 	});
 
+	test("the first alert starts high up on a phone", async ({ page, viewport }) => {
+		test.skip(viewport?.width !== 390);
+		await page.goto("/admin/alerts");
+		const first = await page.locator(".row").first().boundingBox();
+		expect(first?.y).toBeLessThan(367);
+	});
+
 	scan([
 		{ name: "alert list", open: at("/admin/alerts"), see: ALERTS.regressed },
 		{ name: "acknowledged alerts", open: at("/admin/alerts?state=acked"), see: ALERTS.acked },

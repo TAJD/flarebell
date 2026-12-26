@@ -7,9 +7,11 @@ import { renderAlerts } from "../../core/src/admin/alerts.ts";
 
 const at = (hour, minute) => Date.UTC(2026, 0, 15, hour, minute) / 1000;
 
-const alert = (id, title, service, state, count, first, last, emails) => ({
+const alert = (id, title, message, service, state, count, first, last, emails) => ({
 	id,
 	title,
+	error_message: message,
+	resolve_after_min: 30,
 	service,
 	service_id: service,
 	environment: "production",
@@ -23,9 +25,29 @@ const alert = (id, title, service, state, count, first, last, emails) => ({
 });
 
 const open = [
-	alert("1", "TypeError in GET /orders/:id", "my-api", "open", 5, at(9, 41), at(9, 43), 1),
-	alert("2", "500 from POST /checkout", "my-shop", "regressed", 12, at(8, 2), at(9, 30), 3),
-	alert("3", "TimeoutError in GET /search", "my-api", "open", 48, at(6, 15), at(9, 12), 2),
+	alert(
+		"1",
+		"TypeError in GET /orders/:id",
+		"Cannot read properties of undefined (reading 'total')",
+		"my-api",
+		"open",
+		5,
+		at(9, 41),
+		at(9, 43),
+		1
+	),
+	alert("2", "500 from POST /checkout", null, "my-shop", "regressed", 12, at(8, 2), at(9, 30), 3),
+	alert(
+		"3",
+		"TimeoutError in GET /search",
+		"The search index did not answer in 5000 ms",
+		"my-api",
+		"open",
+		48,
+		at(6, 15),
+		at(9, 12),
+		2
+	),
 ];
 
 const detail = {
@@ -63,6 +85,7 @@ const page = await renderAlerts({
 	list: { rows: open, counts: { review: open.length, acked: 1, resolved: 4 } },
 	detail,
 	view: "list",
+	now: at(9, 45),
 });
 
 process.stdout.write(

@@ -183,7 +183,11 @@ export function isOldAndOver(alert: Alert, time: number): boolean {
 
 /** Does whatever has fallen due. A "resolved" email means the alert has just resolved itself. */
 export function tick(alert: Alert, at: number): Email | undefined {
-	if (reached(errorDueAt(alert), at)) delete alert.error;
+	if (reached(errorDueAt(alert), at)) {
+		delete alert.error;
+		// D1 has a copy of the message.
+		alert.dirty = true;
+	}
 	if (reached(expiryDueAt(alert), at)) {
 		delete alert.error;
 		setState(alert, "expired");

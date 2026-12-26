@@ -70,6 +70,8 @@ export async function seed(server: TestHarness): Promise<void> {
 			sinceOpen = null as number | null,
 			resolvedBy = null as string | null,
 			appFingerprint = null as string | null,
+			message = null as string | null,
+			quietFor = 60,
 		} = {}
 	) =>
 		insert("incidents", {
@@ -86,7 +88,8 @@ export async function seed(server: TestHarness): Promise<void> {
 			resolved_at: resolvedBy && now - 60,
 			resolved_by: resolvedBy,
 			first_seen_at: now - 7200,
-			last_seen_at: now - 60,
+			last_seen_at: now - quietFor,
+			error_message: message,
 			first_seen_version: "v1.2.3",
 			sample_r2_key: sample,
 			updated_at: now,
@@ -133,8 +136,12 @@ export async function seed(server: TestHarness): Promise<void> {
 			dropped: 17,
 		}),
 		// Long and unbroken, so that the page scan proves it wraps.
-		incident("open", { sample: "with-stack", appFingerprint: "checkout".repeat(25) }),
-		incident("regressed", { service: "my-shop", sinceOpen: 12 }),
+		incident("open", {
+			sample: "with-stack",
+			appFingerprint: "checkout".repeat(25),
+			message: `Cannot read ${"properties".repeat(19)}`,
+		}),
+		incident("regressed", { service: "my-shop", sinceOpen: 12, quietFor: 5 * 3600 }),
 		incident("acked", { sample: "status-only", environment: "staging" }),
 		incident("resolved", { resolvedBy: "a-rather-long-name@engineering.example.com" }),
 		incident("observing"),

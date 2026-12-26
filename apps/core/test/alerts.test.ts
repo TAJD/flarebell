@@ -1,6 +1,8 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { failingNow } from "../src/admin/alerts";
+import { ago } from "../src/admin/layout";
 import type { IncidentState } from "../src/db/schema";
 import { incidentName, type RuleConfig } from "../src/incident-types";
 import worker from "../src/index";
@@ -59,6 +61,8 @@ interface Seed {
 	last?: number;
 	version?: string | null;
 	sample?: unknown;
+	message?: string;
+	resolveAfter?: number;
 }
 
 async function incident(seed: Seed = {}): Promise<string> {
@@ -67,8 +71,9 @@ async function incident(seed: Seed = {}): Promise<string> {
 	if (key) await env.SAMPLES.put(key, JSON.stringify(seed.sample));
 	await env.DB.prepare(
 		`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
-			first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+			first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, error_message,
+			resolve_after_min)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
 	)
 		.bind(
 			id,
@@ -82,7 +87,9 @@ async function incident(seed: Seed = {}): Promise<string> {
 			seed.first ?? T0,
 			seed.last ?? T0,
 			seed.version ?? null,
-			key
+			key,
+			seed.message ?? null,
+			seed.resolveAfter ?? null
 		)
 		.run();
 	return id;
@@ -163,7 +170,7 @@ describe("access", () => {
 });
 
 describe("list", () => {
-	it("opens on the alerts to review, newest first, with counts and emails", async () => {
+	it("opens on the alerts to review, newest first, with counts", async () => {
 		await confirm();
 		await incident({ title: "Old open", last: T0 });
 		const newest = await incident({ title: "Newest open", state: "regressed", last: T0 + 100 });
@@ -180,8 +187,6 @@ describe("list", () => {
 		expect(text).toContain("<h1>2 alerts to review</h1>");
 		expect(rows(text)).toEqual(["Newest open", "Old open"]);
 		expect(text).toContain("Back again");
-		expect(text).toContain("2 emails sent");
-		expect(text).toContain("0 emails sent");
 		expect(text).toContain('<time datetime="2026-12-18T14:02:00.000Z">18 Dec 2026, 14:02</time>');
 		expect(text).toContain("All times are in UTC.");
 		expect(text).toContain("3 errors<");
@@ -191,37 +196,69 @@ describe("list", () => {
 		expect(rows((await get("/admin/alerts?state=resolved")).text)).toEqual(["Done newer", "Done"]);
 	});
 
-	it("labels each card's state and styles acknowledged and resolved cards apart", async () => {
-		const open = await incident({ title: "Firing" });
-		const back = await incident({ title: "Back", state: "regressed" });
-		const acked = await incident({ title: "Seen to", state: "acked" });
-		const done = await incident({ title: "Over", state: "resolved" });
-		const texts = await Promise.all(
-			["", "?state=acked", "?state=resolved"].map(
-				async (q) => (await get(`/admin/alerts${q}`)).text
-			)
+	const card = (html: string, title: string) =>
+		html.match(
+			new RegExp(`<a class="([^"]*)"[^>]*>\\s*<span class="t">${title}</span>[\\s\\S]*?</a>`)
+		) ?? ["", "", ""];
+	const words = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+	it("is yellow and says Failing now only while errors are recent", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		await incident({ title: "Firing", last: now - 120 });
+		await incident({ title: "Silent", state: "regressed", last: now - 5 * 3600 });
+		await incident({ title: "Seen to", state: "acked", last: now - 120 });
+		await incident({ title: "Over", state: "resolved", last: now - 120 });
+		const list = (await get("/admin/alerts")).text;
+		const [firing, firingClass] = card(list, "Firing");
+		expect(firingClass).toBe("row");
+		expect(words(firing)).toContain(
+			"Failing now Nobody was emailed svc 3 errors last 2 minutes ago"
 		);
-		const all = texts.join("");
-		const card = (id: string) =>
-			all.match(new RegExp(`<a class="([^"]*)" href="/admin/alerts/${id}[?"]`))?.[1];
-		expect([open, back, acked, done].map(card)).toEqual(["row", "row", "row quiet", "row over"]);
-		for (const word of ["Open", "Back again", "Acknowledged", "Resolved"]) {
-			expect(all).toContain(`<span class="state">${word}</span>`);
-		}
+		const [silent, silentClass] = card(list, "Silent");
+		expect(silentClass).toBe("row pale");
+		expect(words(silent)).toContain("Quiet for 5 hours Back again Nobody was emailed svc");
+		expect(silent).toMatch(/title="[^"]* UTC">5 hours ago<\/time>/);
+		expect(card((await get("/admin/alerts?state=acked")).text, "Seen to")[1]).toBe("row");
+		const [over, overClass] = card((await get("/admin/alerts?state=resolved")).text, "Over");
+		expect(overClass).toBe("row pale");
+		expect(over).not.toContain("Failing now");
 	});
 
-	it("prints one time when an alert was first and last seen in the same minute", async () => {
-		await incident({ title: "Once", first: T0, last: T0 + 30 });
-		await incident({ title: "Twice", first: T0, last: T0 + 60 });
+	it("shows the error message under the title, and nothing when there is none", async () => {
+		await incident({ title: "Told", message: "<b>no customer</b>" });
+		await incident({ title: "Mute" });
 		const { text } = await get("/admin/alerts");
-		const card = (title: string) =>
-			text.match(new RegExp(`<span class="t">${title}</span>[\\s\\S]*?</a>`))?.[0] ?? "";
-		const once = card("Once");
-		const twice = card("Twice");
-		expect(once).toContain('<span>Seen <time datetime="2026-12-18T14:02:00.000Z">');
-		expect(once).not.toContain("First seen");
-		expect(twice).toContain("<span>First seen <time");
-		expect(twice).toContain("<span>Last seen <time");
+		expect(card(text, "Told")[0]).toContain(
+			'<span class="msg">&lt;b&gt;no customer&lt;/b&gt;</span>'
+		);
+		expect(card(text, "Mute")[0]).not.toContain('class="msg"');
+	});
+
+	it.each([
+		["open", 30, 30 * 60 - 1, true],
+		["open", 30, 30 * 60, false],
+		["acked", 60, 59 * 60, true],
+		["regressed", 5, 10 * 60 - 1, true],
+		["open", 5, 10 * 60, false],
+		["open", null, 30 * 60 - 1, true],
+		["open", null, 30 * 60, false],
+		["resolved", 30, 0, false],
+	] as const)(
+		"a %s alert with a resolve time of %s, quiet for %i seconds, is failing now: %s",
+		(state, resolve_after_min, quiet, failing) => {
+			expect(failingNow({ state, resolve_after_min, last_seen_at: T0 }, T0 + quiet)).toBe(failing);
+		}
+	);
+
+	it.each([
+		[59, "just now"],
+		[60, "1 minute ago"],
+		[3599, "59 minutes ago"],
+		[3600, "1 hour ago"],
+		[48 * 3600 - 1, "47 hours ago"],
+		[48 * 3600, "2 days ago"],
+	])("says %i seconds as %s", async (since, said) => {
+		expect(String(await ago(T0, T0 + since))).toContain(`>${said}</time>`);
 	});
 
 	it("shows the single-alert heading and names a non-production environment", async () => {
@@ -543,7 +580,6 @@ describe("alerts nobody was emailed about", () => {
 		expect(text).toContain("no one on this app's team has confirmed");
 		expect(text).toContain('href="/admin/apps/svc"');
 		expect(text).not.toMatch(REMINDERS);
-		expect(text).not.toContain("0 emails sent");
 	});
 
 	it("says an environment without emails is working as set", async () => {
@@ -560,7 +596,6 @@ describe("alerts nobody was emailed about", () => {
 		const id = await incident();
 		const { text } = await get(`/admin/alerts/${id}`);
 		expect(text).toMatch(REMINDERS);
-		expect(text).toContain("0 emails sent");
 		expect(text).not.toContain("Nobody was emailed");
 	});
 
@@ -568,7 +603,6 @@ describe("alerts nobody was emailed about", () => {
 		const id = await incident();
 		await email(id, "sent");
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(text).toContain("1 email sent");
 		expect(text).not.toContain("Nobody was emailed");
 		expect(text).not.toMatch(REMINDERS);
 	});

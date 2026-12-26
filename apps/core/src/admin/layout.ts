@@ -18,6 +18,21 @@ const formatTime = (sec: number) => {
 export const time = (sec: number) =>
 	html`<time datetime="${new Date(sec * 1000).toISOString()}">${formatTime(sec)}</time>`;
 
+const counted = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+/** A length of time in its largest whole unit, with hours up to two days. */
+export function duration(sec: number): string {
+	const min = Math.floor(sec / 60);
+	if (min < 60) return counted(min, "minute");
+	const hours = Math.floor(min / 60);
+	return hours < 48 ? counted(hours, "hour") : counted(Math.floor(hours / 24), "day");
+}
+
+export const ago = (sec: number, now: number) =>
+	html`<time datetime="${new Date(sec * 1000).toISOString()}" title="${formatTime(sec)} UTC">${
+		now - sec < 60 ? "just now" : `${duration(now - sec)} ago`
+	}</time>`;
+
 export const FONT = "/fonts/gabarito-latin-wght-normal.woff2";
 
 export const pageHeaders: MiddlewareHandler[] = [
