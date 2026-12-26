@@ -103,6 +103,11 @@ test.describe("with apps and alerts", () => {
 			see: "Nothing changed",
 		},
 		{
+			name: "action lost to signing in",
+			open: at("/admin/alerts/open/ack"),
+			see: "Nothing was changed",
+		},
+		{
 			name: "observing alert",
 			open: at("/admin/alerts/observing"),
 			see: "This alert doesn't exist",
