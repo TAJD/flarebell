@@ -8,14 +8,21 @@ Read the section for every version between yours and the one you're moving to, t
 
 ## Next version
 
-**What you must do:** nothing beyond the usual upgrade, which includes a database migration.
+**What you must do:** the usual upgrade, which includes a database migration. Old records
+start to be deleted after it. An alert that resolved before you upgrade is deleted by when
+its error was last seen. To keep alerts for more than 180 days, or the audit log for more
+than 365, set [the retention settings](/flarebell/alerts/#how-long-alerts-are-kept) before you
+deploy.
 
 **What's new:**
 
+- Old alerts and audit log entries are now deleted each night. See
+  [How long alerts are kept](/flarebell/alerts/#how-long-alerts-are-kept).
 - The error details of an open alert are now
   [kept until 30 days after it is resolved](/flarebell/alerts/#how-long-error-details-are-kept).
   Keep your 30-day storage rule. An alert that resolved before you upgrade keeps its last message
-  and stack trace in Flarebell's own storage, though its sample is still deleted.
+  and stack trace in Flarebell's own storage until the alert is deleted, though its sample goes
+  after 30 days.
 - A rule can keep alerts open until a person resolves them. See
   [How an alert ends](/flarebell/alerts/#how-an-alert-ends). Existing rules don't change.
 - An open alert with no new errors now sends a reminder once a day, until it is resolved. An

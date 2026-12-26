@@ -14,6 +14,7 @@ import { consumeNotifications } from "./notifier";
 import { sendCatchUps } from "./notifier/catch-up";
 import { reportSelf } from "./notifier/self";
 import { ServiceError } from "./services/errors";
+import { cleanUp } from "./services/retention";
 
 export { ReportEntrypoint } from "./entrypoint";
 export { Incident } from "./incident";
@@ -59,7 +60,11 @@ export default {
 		}
 		throw new Error(`No consumer for queue ${batch.queue}`);
 	},
-	async scheduled(_controller, env) {
-		await sendCatchUps(env);
+	async scheduled({ scheduledTime }, env) {
+		try {
+			await sendCatchUps(env);
+		} finally {
+			await cleanUp(env, scheduledTime);
+		}
 	},
 } satisfies ExportedHandler<Env>;

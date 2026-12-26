@@ -172,6 +172,15 @@ export function forgetSample(alert: Alert): void {
 export const sampleToRenew = (alert: Alert, at: number) =>
 	reached(sampleDueAt(alert), at) ? alert.sampleKey : undefined;
 
+/** Whether an alert is over, and was last seen and resolved before `time`, so it can be deleted. */
+export function isOldAndOver(alert: Alert, time: number): boolean {
+	const { state, lastSeenAt, resolvedAt = 0 } = alert;
+	if (state !== "resolved" && state !== "expired") return false;
+	// D1 has no resolve time for an alert resolved before the upgrade, which has no resolvedBy.
+	// Refusing on a time D1 can't show would have the same row picked on every run.
+	return lastSeenAt < time && (!("resolvedBy" in alert) || resolvedAt < time);
+}
+
 /** Does whatever has fallen due. A "resolved" email means the alert has just resolved itself. */
 export function tick(alert: Alert, at: number): Email | undefined {
 	if (reached(errorDueAt(alert), at)) delete alert.error;
