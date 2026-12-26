@@ -3,6 +3,7 @@ dist/
 .wrangler/
 .turbo/
 coverage/
+test-results/
 *.local
 .env
 .env.*

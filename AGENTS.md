@@ -42,6 +42,7 @@ pnpm lint && pnpm type-check
 pnpm --filter @flarebell/shared test
 pnpm --filter @flarebell/middleware test
 pnpm --filter @flarebell/core test:coverage
+pnpm --filter @flarebell/core test:browser   # first: pnpm --filter @flarebell/core exec playwright install chromium
 pnpm --filter @flarebell/core build
 pnpm --filter @flarebell/docs build
 ```
