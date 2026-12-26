@@ -260,11 +260,17 @@ export class Incident extends DurableObject<Env> {
 
 	private async renewSample(): Promise<void> {
 		const s = this.load();
+		if (!s) return;
 		const at = now();
-		const key = s && sampleToRenew(s, at);
+		const key = sampleToRenew(s, at);
 		if (key === undefined) return;
 		let change: (latest: Stored) => void;
 		try {
+			// Deleting an app leaves its alerts here. Nothing of theirs is to be kept.
+			const app = await this.env.DB.prepare("SELECT 1 FROM services WHERE org_id = ? AND id = ?")
+				.bind(s.incident.orgId, s.incident.serviceId)
+				.first();
+			if (!app) return this.forget();
 			const object = await this.env.SAMPLES.get(key);
 			if (object) {
 				await this.env.SAMPLES.put(key, await object.arrayBuffer(), {

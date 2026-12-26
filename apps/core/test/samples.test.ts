@@ -25,14 +25,14 @@ const advance = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_
 
 let nextId = 0;
 
-function setup(rule: Partial<RuleConfig> = {}) {
+function setup(rule: Partial<RuleConfig> = {}, serviceId = "svc") {
 	const fingerprint = `sample-${nextId++}`;
 	const key = `samples/${fingerprint}.json`;
 	const stub = env.INCIDENT.getByName(`svc:${fingerprint}`);
 	const input = (count: number): RecordInput => ({
 		incident: {
 			orgId: "default",
-			serviceId: "svc",
+			serviceId,
 			serviceName: "api",
 			environment: "production",
 			fingerprint,
@@ -168,6 +168,25 @@ describe("the sample of an open alert", () => {
 
 		put.mockRejectedValueOnce(new Error("bucket unavailable"));
 		expect(await stub.resolve("sam@example.com")).toBe(true);
+	});
+});
+
+describe("the sample of a deleted app's alert", () => {
+	it("is left to expire, and the alert forgotten", async () => {
+		await seedService("doomed");
+		const { opened, writes, alarm, saved } = setup({}, "doomed");
+		await opened();
+		const put = await writes();
+		await env.DB.batch([
+			env.DB.prepare("DELETE FROM incidents WHERE service_id = 'doomed'"),
+			env.DB.prepare("DELETE FROM services WHERE id = 'doomed'"),
+		]);
+
+		advance(7 * DAY);
+		await alarm();
+		expect(put).not.toHaveBeenCalled();
+		expect(await saved()).toEqual({});
+		expect(await alarm()).toBe(false);
 	});
 });
 
