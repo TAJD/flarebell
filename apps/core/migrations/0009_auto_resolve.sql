@@ -1,0 +1,3 @@
+ALTER TABLE rules ADD COLUMN auto_resolve INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE incidents ADD COLUMN resolved_at INTEGER;
+ALTER TABLE incidents ADD COLUMN resolved_by TEXT;

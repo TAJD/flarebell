@@ -10,6 +10,13 @@ Read the section for every version between yours and the one you're moving to, t
 
 **What you must do:** nothing beyond the usual upgrade, which includes a database migration.
 
+**What's new:**
+
+- A rule can keep alerts open until a person resolves them. See
+  [How an alert ends](/flarebell/alerts/#how-an-alert-ends). Existing rules don't change.
+- The dashboard says how an alert ended. Alerts resolved before you upgrade just say
+  **Resolved**.
+
 **What's fixed:**
 
 - A rule for one exact route now always beats a rule ending in `*` for the same route.

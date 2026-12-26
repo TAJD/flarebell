@@ -13,6 +13,8 @@ export interface RuleConfig {
 	windowMin: number;
 	cooldownMin: number;
 	resolveAfterMin: number;
+	/** Missing on alerts and cached settings from before it existed, which means on. */
+	autoResolve?: boolean;
 	hourlyCap: number;
 	enabled: boolean;
 }

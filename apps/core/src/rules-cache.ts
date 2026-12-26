@@ -4,14 +4,15 @@ import type { RuleConfig } from "./incident-types";
 
 const CACHE_TTL_SEC = 60;
 
-export const DEFAULT_RULE: RuleConfig = {
+export const DEFAULT_RULE = {
 	count: 5,
 	windowMin: 5,
 	cooldownMin: 30,
 	resolveAfterMin: 30,
 	hourlyCap: 20,
 	enabled: true,
-};
+	autoResolve: true,
+} satisfies RuleConfig;
 
 export interface ServiceConfig {
 	id: string;
@@ -78,6 +79,7 @@ async function loadServiceConfig(
 			resolveAfterMin: row.resolve_after_min,
 			hourlyCap: row.hourly_cap,
 			enabled: row.enabled === 1,
+			autoResolve: row.auto_resolve === 1,
 		})),
 	};
 }

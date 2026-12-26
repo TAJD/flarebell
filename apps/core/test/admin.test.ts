@@ -461,6 +461,18 @@ describe("services and rules", () => {
 		expect((await api("GET", rules)).body.rules).toEqual([updated]);
 	});
 
+	it("resolves automatically unless the rule says otherwise", async () => {
+		const rules = `/services/${(await createService()).id}/rules`;
+		const { body: rule } = await api("POST", rules, {});
+		expect(rule).toMatchObject({ autoResolve: true });
+		const { body: off } = await api("PATCH", `${rules}/${rule.id}`, { autoResolve: false });
+		expect(off).toMatchObject({ autoResolve: false });
+		const { body: kept } = await api("PATCH", `${rules}/${rule.id}`, { windowMin: 10 });
+		expect(kept).toMatchObject({ autoResolve: false });
+		const created = await api("POST", rules, { routePattern: "/x", autoResolve: false });
+		expect(created.body).toMatchObject({ autoResolve: false });
+	});
+
 	it.each([
 		{ count: 0 },
 		{ windowMin: 1.5 },

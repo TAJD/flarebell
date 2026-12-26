@@ -2,7 +2,7 @@ import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentState } from "../src/db/schema";
-import { incidentName } from "../src/incident-types";
+import { incidentName, type RuleConfig } from "../src/incident-types";
 import worker from "../src/index";
 import { DEFAULT_RULE } from "../src/rules-cache";
 import { getAlert } from "../src/services/incidents";
@@ -26,6 +26,25 @@ async function get(
 	);
 	await waitOnExecutionContext(ctx);
 	return { res, text: await res.text() };
+}
+
+async function post(path: string) {
+	const ctx = createExecutionContext();
+	const res = await worker.fetch(
+		new Request(`https://flarebell.test${path}`, {
+			method: "POST",
+			headers: {
+				"Cf-Access-Jwt-Assertion": token,
+				Origin: "https://flarebell.test",
+				"Content-Type": "application/x-www-form-urlencoded",
+			},
+			redirect: "manual",
+		}),
+		env,
+		ctx
+	);
+	await waitOnExecutionContext(ctx);
+	expect(res.status).toBe(303);
 }
 
 interface Seed {
@@ -616,3 +635,68 @@ describe("error counts", () => {
 		expect((await get("/admin/alerts")).text).toContain("<span>3 errors</span>");
 	});
 });
+
+describe("how an alert ended", () => {
+	const ended = async (at: number | null, by: string | null) => {
+		const id = await incident({ state: "resolved" });
+		await env.DB.prepare("UPDATE incidents SET resolved_at = ?, resolved_by = ? WHERE id = ?")
+			.bind(at, by, id)
+			.run();
+		return id;
+	};
+
+	it.each([
+		["a person resolved it", T0, "sam@x.test", "Resolved by sam@x.test"],
+		["it went quiet", T0, null, "Went quiet"],
+		["it was resolved before the upgrade", null, null, "Resolved"],
+	])("says so when %s", async (_, at, by, words) => {
+		const id = await ended(at, by);
+		expect((await get("/admin/alerts")).text).toContain(`<span class="state">${words}</span>`);
+		expect((await get(`/admin/alerts/${id}`)).text).toContain(`<dt>State</dt><dd>${words}</dd>`);
+	});
+
+	it("names the person who pressed the button", async () => {
+		const { id } = await alive();
+		await post(`/admin/alerts/${id}/resolve`);
+		expect((await get(`/admin/alerts/${id}`)).text).toContain(
+			"<dt>State</dt><dd>Resolved by admin@x.test</dd>"
+		);
+	});
+});
+
+describe("the hint under Acknowledge", () => {
+	const BY_ITSELF = "still resolves by itself";
+
+	it.each([true, false])("with automatic resolving %s", async (autoResolve) => {
+		const { id } = await alive({ autoResolve });
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain('id="ack-hint"');
+		expect(text.includes(BY_ITSELF)).toBe(autoResolve);
+	});
+
+	it("promises nothing when the alert can't be asked", async () => {
+		const id = await incident();
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain('id="ack-hint"');
+		expect(text).not.toContain(BY_ITSELF);
+	});
+});
+
+async function alive(rule: Partial<RuleConfig> = {}) {
+	const fingerprint = `alive-${nextId++}`;
+	const stub = env.INCIDENT.getByName(incidentName("default", "svc", "production", fingerprint));
+	const { incidentId } = await stub.record({
+		incident: {
+			orgId: "default",
+			serviceId: "svc",
+			serviceName: "svc",
+			environment: "production",
+			fingerprint,
+			title: "Boom",
+		},
+		rule: { ...DEFAULT_RULE, count: 1, ...rule },
+		muted: false,
+		events: [{ count: 1, timestamp: Math.floor(Date.now() / 1000) }],
+	});
+	return { id: incidentId, stub };
+}

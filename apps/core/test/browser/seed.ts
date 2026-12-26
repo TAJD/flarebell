@@ -68,6 +68,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			environment = "production",
 			sample = null as string | null,
 			sinceOpen = null as number | null,
+			resolvedBy = null as string | null,
 		} = {}
 	) =>
 		insert("incidents", {
@@ -80,6 +81,8 @@ export async function seed(server: TestHarness): Promise<void> {
 			state,
 			count: 1234,
 			count_since_open: sinceOpen,
+			resolved_at: resolvedBy && now - 60,
+			resolved_by: resolvedBy,
 			first_seen_at: now - 7200,
 			last_seen_at: now - 60,
 			first_seen_version: "v1.2.3",
@@ -130,7 +133,7 @@ export async function seed(server: TestHarness): Promise<void> {
 		incident("open", { sample: "with-stack" }),
 		incident("regressed", { service: "my-shop", sinceOpen: 12 }),
 		incident("acked", { sample: "status-only", environment: "staging" }),
-		incident("resolved"),
+		incident("resolved", { resolvedBy: "a-rather-long-name@engineering.example.com" }),
 		incident("observing"),
 		incident("expired"),
 		email("sent", "open", "sent"),

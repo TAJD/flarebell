@@ -246,6 +246,14 @@ describe("when things are due", () => {
 		expect(resolveDueAt(alert("open", { openedAt: T + 100 }))).toBe(T + 100 + 3600);
 	});
 
+	it.each(STATES)("never resolves a %s alert with automatic resolving off", (state) => {
+		const a = alert(state, { rule: { ...lasting, autoResolve: false } });
+		expect(resolveDueAt(a)).toBeUndefined();
+		if (state === "observing") return;
+		expect(tick(a, T + 365 * 24 * 60 * MIN)?.transition).not.toBe("resolved");
+		expect(a.state).toBe(state);
+	});
+
 	it.each([
 		["no new errors", { notifiedCount: 10 }],
 		["the rule off", { rule: { ...RULE, enabled: false } }],
