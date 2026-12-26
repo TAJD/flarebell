@@ -25,6 +25,8 @@ export interface IncidentIdentity {
 	serviceName: string;
 	environment: string;
 	fingerprint: string;
+	/** The app's own, as sent. `fingerprint` is a hash, which the app can't look up. */
+	appFingerprint?: string;
 	title: string;
 }
 

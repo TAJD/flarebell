@@ -16,6 +16,8 @@ deploy.
 
 **What's new:**
 
+- An alert's page now shows its fingerprint, so you can
+  [find the error in your own app](/flarebell/alerts/#find-an-error-in-your-own-app).
 - Old alerts and audit log entries are now deleted each night. See
   [How long alerts are kept](/flarebell/alerts/#how-long-alerts-are-kept).
 - The error details of an open alert are now

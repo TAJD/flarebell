@@ -108,6 +108,7 @@ async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null
 			serviceName: config.name,
 			environment: group.environment,
 			fingerprint: group.fingerprint,
+			appFingerprint: first.fingerprint,
 			title: `${first.error?.name ?? first.status} in ${first.method} ${route}`,
 		},
 		route,

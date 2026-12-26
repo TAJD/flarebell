@@ -407,3 +407,14 @@ describe("object identity", () => {
 		expect(stored).toBeDefined();
 	});
 });
+
+describe("the app's own fingerprint", () => {
+	it.each([
+		["as sent", "checkout:card declined/42", "checkout:card declined/42"],
+		["or nothing when it sends none", undefined, null],
+	])("is kept %s", async (_, sent, kept) => {
+		const e = event(newRoute(), { fingerprint: sent });
+		await consume([e]);
+		expect(await incident(e)).toMatchObject({ app_fingerprint: kept });
+	});
+});

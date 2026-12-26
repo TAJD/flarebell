@@ -34,6 +34,8 @@ function scan(cases: Case[]) {
 			const html = (await response?.text()) ?? "";
 			expect(html).not.toContain("<script");
 			expect(Buffer.byteLength(html)).toBeLessThan(MAX_BYTES);
+			const overflow = await page.evaluate("document.documentElement.scrollWidth - innerWidth");
+			expect(overflow, "scrolls sideways").toBeLessThanOrEqual(0);
 
 			for (const colorScheme of ["light", "dark"] as const) {
 				await page.emulateMedia({ colorScheme });
