@@ -98,6 +98,13 @@ describe("pickRule", () => {
 		expect(pickRule(all, route)).toEqual({ ...DEFAULT_RULE, count });
 	});
 
+	it.each(["/a/b*", "/a/bc*"])("picks an exact rule over %s, listed either way round", (wild) => {
+		const rules = [rule(wild, 1), rule("/a/bc", 2)];
+		for (const listed of [rules, [...rules].reverse()]) {
+			expect(pickRule(config(...listed), "/a/bc")).toEqual({ ...DEFAULT_RULE, count: 2 });
+		}
+	});
+
 	it("uses the defaults when nothing matches", () => {
 		expect(pickRule(config(), "/x")).toEqual(DEFAULT_RULE);
 		expect(pickRule(config(rule("/api/import", 3)), "/x")).toEqual(DEFAULT_RULE);

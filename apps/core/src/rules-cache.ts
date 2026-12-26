@@ -87,7 +87,8 @@ function matches(pattern: string, route: string): boolean {
 }
 
 export function pickRule(config: ServiceConfig, route: string): RuleConfig {
-	const specificity = (pattern: string | null) => pattern?.length ?? -1;
+	const specificity = (pattern: string | null) =>
+		pattern === route ? Infinity : (pattern?.length ?? -1);
 	const [best] = config.rules
 		.filter((rule) => rule.routePattern === null || matches(rule.routePattern, route))
 		.sort((a, b) => specificity(b.routePattern) - specificity(a.routePattern));

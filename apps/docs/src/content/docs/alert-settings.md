@@ -33,7 +33,8 @@ The rules go by when errors happened, not when they arrived, so errors sent late
 an alert. Such an alert stays open for `resolveAfterMin` from when it opened.
 
 A service can have one rule per `routePattern`. When several rules match a route, the most
-specific one wins: the longest pattern, and a rule with no pattern last. A route that no
+specific one wins: a pattern that is exactly the route, then the longest pattern ending in `*`,
+and a rule with no pattern last. A route that no
 rule matches uses the default rule.
 
 Only the `production` environment sends emails unless the app lists others. An error in
