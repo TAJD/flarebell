@@ -6,6 +6,14 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
+## Next version
+
+**What you must do:** nothing.
+
+**What's fixed:**
+
+- A rule for one exact route now always beats a rule ending in `*` for the same route.
+
 ## v0.3.0
 
 **What you must do:** nothing. Your `wrangler.production.toml` keeps working.
