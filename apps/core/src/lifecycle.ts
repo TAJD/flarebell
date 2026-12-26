@@ -1,0 +1,215 @@
+// What happens to an alert, as plain functions of the alert and the time. They change the alert
+// they are given and return what to email; incident.ts stores, sends and sets timers.
+
+import type { IncidentState } from "./db/schema";
+import type {
+	IncidentIdentity,
+	NotificationMessage,
+	RecordInput,
+	RuleConfig,
+	Transition,
+} from "./incident-types";
+
+const OBSERVING_EXPIRY_SEC = 30 * 60;
+const MAX_AGE_SEC = 7 * 24 * 60 * 60;
+// Gaps after the first reminder of an open alert, and after each reminder once acknowledged.
+const OPEN_GAPS_MIN = [60, 120, 300];
+const ACKED_GAPS_MIN = [60, 120, 300, 24 * 60];
+
+/** The part of a stored alert that the decisions read and change. */
+export interface Alert {
+	rule: RuleConfig;
+	state: IncidentState;
+	total: number;
+	count: number;
+	since: number;
+	firstSeenAt: number;
+	lastSeenAt: number;
+	firstSeenVersion?: NotificationMessage["incident"]["firstSeenVersion"];
+	error?: NotificationMessage["incident"]["error"];
+	notifiedAt: number;
+	notifiedCount: number;
+	/** The D1 copy is out of date. */
+	dirty: boolean;
+	resolvedAt?: number;
+	openedAt?: number;
+	reminders?: number;
+	ackedAt?: number;
+	ackedBy?: string;
+}
+
+/** A notification without the ids and names that say which alert it is about. */
+export type Email = Pick<NotificationMessage, "transition" | "at" | "hourlyCap" | "reminder"> & {
+	incident: Omit<NotificationMessage["incident"], keyof IncidentIdentity | "id">;
+};
+
+export interface Received {
+	/** Errors that still have to be counted towards the rule. */
+	uncounted: { second: number; count: number }[];
+	email?: Email;
+}
+
+const isFiring = (state: IncidentState) => state === "open" || state === "regressed";
+export const isActive = (state: IncidentState) => isFiring(state) || state === "acked";
+
+export const newAlert = (rule: RuleConfig, at: number): Alert => ({
+	rule,
+	state: "observing",
+	total: 0,
+	count: 0,
+	since: at,
+	firstSeenAt: at,
+	lastSeenAt: 0,
+	notifiedAt: 0,
+	notifiedCount: 0,
+	dirty: true,
+});
+
+export function receive(
+	alert: Alert,
+	{ rule, events }: Pick<RecordInput, "rule" | "events">,
+	at: number
+): Received {
+	alert.rule = rule;
+	if (alert.state === "expired") setState(alert, "observing");
+
+	let added = 0;
+	const uncounted: Received["uncounted"] = [];
+	for (const event of events) {
+		// A time this far out means a wrong clock, so the error must still be able to alert.
+		const wrong = event.timestamp > at || event.timestamp < at - MAX_AGE_SEC;
+		const second = wrong ? at : event.timestamp;
+		const resolvedSince = alert.resolvedAt !== undefined && second < alert.resolvedAt;
+		if (!isActive(alert.state) && !resolvedSince) {
+			uncounted.push({ second, count: event.count });
+		}
+		added += event.count;
+		alert.firstSeenAt = Math.min(alert.firstSeenAt, second);
+		alert.lastSeenAt = Math.max(alert.lastSeenAt, second);
+		alert.firstSeenVersion ??= event.version;
+		alert.error = event.error ?? alert.error;
+	}
+	alert.total += added;
+
+	if (!isActive(alert.state)) return { uncounted };
+	alert.count += added;
+	return { uncounted, email: remind(alert, at) };
+}
+
+/** Counts older than this can't open an alert. */
+export const oldestCounted = (at: number) => at - MAX_AGE_SEC;
+
+/** The rule has been met by `count` errors since `since`. */
+export function open(
+	alert: Alert,
+	{ since, count }: { since: number; count: number },
+	at: number
+): Email | undefined {
+	if (isActive(alert.state)) return;
+	const transition = alert.state === "resolved" ? "regressed" : "open";
+	alert.count = count;
+	alert.since = since;
+	alert.openedAt = at;
+	setState(alert, transition);
+	return notify(alert, transition, at);
+}
+
+export function acknowledge(alert: Alert, by: string | undefined, at: number): boolean {
+	if (!isFiring(alert.state)) return false;
+	setState(alert, "acked");
+	Object.assign(alert, {
+		ackedAt: at,
+		ackedBy: by,
+		reminders: 0,
+		notifiedAt: at,
+		notifiedCount: alert.count,
+	});
+	return true;
+}
+
+export function resolve(alert: Alert, at: number): boolean {
+	if (!isActive(alert.state)) return false;
+	setState(alert, "resolved");
+	alert.resolvedAt = at;
+	return true;
+}
+
+/** Does whatever has fallen due. A "resolved" email means the alert has just resolved itself. */
+export function tick(alert: Alert, at: number): Email | undefined {
+	if (reached(expiryDueAt(alert), at)) {
+		setState(alert, "expired");
+		return;
+	}
+	if (reached(resolveDueAt(alert), at)) {
+		resolve(alert, at);
+		return notify(alert, "resolved", at);
+	}
+	return remind(alert, at);
+}
+
+const expiryDueAt = ({ state, lastSeenAt }: Alert) =>
+	state === "observing" ? lastSeenAt + OBSERVING_EXPIRY_SEC : undefined;
+
+export function resolveDueAt({ state, rule, lastSeenAt, openedAt }: Alert): number | undefined {
+	if (!isActive(state)) return;
+	// A late error can open an alert whose last error is already old.
+	return Math.max(lastSeenAt, openedAt ?? 0) + rule.resolveAfterMin * 60;
+}
+
+export function reminderDueAt(alert: Alert): number | undefined {
+	const { state, rule, count, notifiedAt, notifiedCount } = alert;
+	if (!isActive(state) || !rule.enabled || count <= notifiedCount) return;
+	return notifiedAt + reminderGapMin(alert) * 60;
+}
+
+export function nextDueAt(alert: Alert): number | undefined {
+	const due = [expiryDueAt(alert), resolveDueAt(alert), reminderDueAt(alert)].filter(
+		(at) => at !== undefined
+	);
+	return due.length > 0 ? Math.min(...due) : undefined;
+}
+
+const reached = (due: number | undefined, at: number) => due !== undefined && at >= due;
+
+function reminderGapMin({ state, rule, reminders = 0 }: Alert): number {
+	if (state === "acked") {
+		return Math.max(rule.cooldownMin, ACKED_GAPS_MIN[Math.min(reminders, 3)]);
+	}
+	if (reminders === 0) return rule.cooldownMin;
+	return Math.max(rule.cooldownMin, OPEN_GAPS_MIN[Math.min(reminders, 3) - 1]);
+}
+
+function setState(alert: Alert, state: IncidentState): void {
+	alert.state = state;
+	alert.dirty = true;
+}
+
+function remind(alert: Alert, at: number): Email | undefined {
+	if (reached(reminderDueAt(alert), at)) return notify(alert, "still_firing", at);
+}
+
+function notify(alert: Alert, transition: Transition, at: number): Email {
+	alert.notifiedAt = at;
+	alert.notifiedCount = alert.count;
+	alert.reminders = transition === "still_firing" ? (alert.reminders ?? 0) + 1 : 0;
+	return {
+		transition,
+		at,
+		incident: {
+			count: alert.count,
+			since: alert.since,
+			firstSeenAt: alert.firstSeenAt,
+			lastSeenAt: alert.lastSeenAt,
+			firstSeenVersion: alert.firstSeenVersion,
+			error: alert.error,
+		},
+		hourlyCap: alert.rule.hourlyCap,
+		reminder:
+			transition === "still_firing"
+				? {
+						nextInMin: reminderGapMin(alert),
+						acked: alert.state === "acked" ? { by: alert.ackedBy, at: alert.ackedAt } : undefined,
+					}
+				: undefined,
+	};
+}

@@ -44,6 +44,8 @@ goes in `exceptions.ts` with its reason.
 - `in-chunking`: a variable-length `IN (...)` is bound in chunks of 90 or passed to `json_each`.
 - `dependent-rows`: a delete takes the dependent rows with it.
 - `sql-placement`: SQL only where the rule above allows it.
+- `lifecycle-purity`: `lifecycle.ts`, which decides what happens to an alert, can't use the
+  clock, storage or `env`. `incident.ts` only stores, sends and sets timers.
 
 In `apps/core/test/browser/`, run by `test:browser` at 390px and 1280px in a real browser:
 

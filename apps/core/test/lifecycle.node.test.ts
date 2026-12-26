@@ -1,0 +1,300 @@
+import { describe, expect, it } from "vitest";
+import type { IncidentState } from "../src/db/schema";
+import type { IncidentEvent, RuleConfig } from "../src/incident-types";
+import {
+	type Alert,
+	acknowledge,
+	newAlert,
+	nextDueAt,
+	oldestCounted,
+	open,
+	receive,
+	reminderDueAt,
+	resolve,
+	resolveDueAt,
+	tick,
+} from "../src/lifecycle";
+
+const T = 1_800_000_000;
+const MIN = 60;
+const RULE: RuleConfig = {
+	count: 5,
+	windowMin: 5,
+	cooldownMin: 30,
+	resolveAfterMin: 60,
+	hourlyCap: 20,
+	enabled: true,
+};
+
+const STATES: IncidentState[] = ["observing", "open", "acked", "resolved", "regressed", "expired"];
+
+/** An alert with 10 errors, 3 of them since the last email, everything having happened at T. */
+const alert = (state: IncidentState, extra: Partial<Alert> = {}): Alert => ({
+	...newAlert(RULE, T),
+	state,
+	total: 10,
+	count: 10,
+	lastSeenAt: T,
+	notifiedAt: T,
+	notifiedCount: 7,
+	dirty: false,
+	reminders: 0,
+	...(state === "resolved" && { resolvedAt: T }),
+	...extra,
+});
+
+const errors = (timestamp: number, count = 1, extra: Partial<IncidentEvent> = {}) => ({
+	rule: RULE,
+	events: [{ count, timestamp, ...extra }],
+});
+
+describe("a new alert", () => {
+	it("is observing, has nothing counted and needs copying to D1", () => {
+		expect(newAlert(RULE, T)).toEqual({
+			rule: RULE,
+			state: "observing",
+			total: 0,
+			count: 0,
+			since: T,
+			firstSeenAt: T,
+			lastSeenAt: 0,
+			notifiedAt: 0,
+			notifiedCount: 0,
+			dirty: true,
+		});
+	});
+});
+
+describe("receive", () => {
+	it.each([
+		["observing", "observing", true, undefined],
+		["open", "open", false, "still_firing"],
+		["acked", "acked", false, "still_firing"],
+		["resolved", "resolved", true, undefined],
+		["regressed", "regressed", false, "still_firing"],
+		["expired", "observing", true, undefined],
+	] as const)("on a %s alert", (state, after, counts, email) => {
+		const a = alert(state);
+		const at = T + 24 * 60 * MIN;
+		const got = receive(a, errors(at, 2), at);
+		expect(a.state).toBe(after);
+		expect(a.total).toBe(12);
+		expect(a.lastSeenAt).toBe(at);
+		expect(a.count).toBe(counts ? 10 : 12);
+		expect(got.uncounted).toEqual(counts ? [{ second: at, count: 2 }] : []);
+		expect(got.email?.transition).toBe(email);
+		expect(a.dirty).toBe(state === "expired");
+	});
+
+	it("takes the new rule before deciding", () => {
+		const a = alert("open");
+		const rule = { ...RULE, enabled: false };
+		expect(receive(a, { ...errors(T + 3600), rule }, T + 3600).email).toBeUndefined();
+		expect(a.rule).toBe(rule);
+	});
+
+	it.each([
+		["in the future", T + 1],
+		["over 7 days old", oldestCounted(T) - 1],
+	])("uses the arrival time for an error %s", (_, timestamp) => {
+		const a = newAlert(RULE, T);
+		expect(receive(a, errors(timestamp), T).uncounted).toEqual([{ second: T, count: 1 }]);
+		expect(a.lastSeenAt).toBe(T);
+	});
+
+	it("keeps the time of an error exactly 7 days old, and moves first seen back", () => {
+		const a = newAlert(RULE, T);
+		receive(a, errors(oldestCounted(T)), T);
+		expect(a).toMatchObject({ firstSeenAt: oldestCounted(T), lastSeenAt: oldestCounted(T) });
+	});
+
+	it("leaves out errors from before a resolve, but not from the same second", () => {
+		const a = alert("resolved");
+		const events = [T - 1, T].map((timestamp) => ({ count: 1, timestamp }));
+		expect(receive(a, { rule: RULE, events }, T + 5).uncounted).toEqual([{ second: T, count: 1 }]);
+		expect(a.total).toBe(12);
+	});
+
+	it("keeps the first version and the latest error", () => {
+		const a = newAlert(RULE, T);
+		const first = { name: "Error", message: "first" };
+		receive(a, errors(T, 1, { version: { id: "v1" }, error: first }), T);
+		receive(a, errors(T, 1, { version: { id: "v2" } }), T);
+		expect(a).toMatchObject({ firstSeenVersion: { id: "v1" }, error: first });
+	});
+});
+
+describe("open", () => {
+	const crossing = { since: T - 100, count: 6 };
+
+	it.each([
+		["observing", "open"],
+		["resolved", "regressed"],
+		["expired", "open"],
+	] as const)("opens a %s alert as %s", (state, transition) => {
+		const a = alert(state, { reminders: 3 });
+		expect(open(a, crossing, T + 1)).toEqual({
+			transition,
+			at: T + 1,
+			incident: {
+				count: 6,
+				since: T - 100,
+				firstSeenAt: T,
+				lastSeenAt: T,
+				firstSeenVersion: undefined,
+				error: undefined,
+			},
+			hourlyCap: 20,
+			reminder: undefined,
+		});
+		expect(a).toMatchObject({
+			state: transition,
+			openedAt: T + 1,
+			dirty: true,
+			notifiedAt: T + 1,
+			notifiedCount: 6,
+			reminders: 0,
+		});
+	});
+
+	it.each(["open", "acked", "regressed"] as const)("leaves a %s alert alone", (state) => {
+		const a = alert(state);
+		expect(open(a, crossing, T + 1)).toBeUndefined();
+		expect(a).toEqual(alert(state));
+	});
+});
+
+describe.each(STATES)("a person's actions on a %s alert", (state) => {
+	const firing = state === "open" || state === "regressed";
+	const active = firing || state === "acked";
+
+	it("acknowledge", () => {
+		const a = alert(state, { reminders: 2 });
+		expect(acknowledge(a, "sam@example.com", T + 1)).toBe(firing);
+		expect(a).toEqual(
+			firing
+				? {
+						...alert(state),
+						state: "acked",
+						dirty: true,
+						ackedAt: T + 1,
+						ackedBy: "sam@example.com",
+						reminders: 0,
+						notifiedAt: T + 1,
+						notifiedCount: 10,
+					}
+				: alert(state, { reminders: 2 })
+		);
+	});
+
+	it("resolve", () => {
+		const a = alert(state);
+		expect(resolve(a, T + 1)).toBe(active);
+		expect(a).toEqual(
+			active ? { ...alert(state), state: "resolved", resolvedAt: T + 1, dirty: true } : alert(state)
+		);
+	});
+});
+
+describe("tick", () => {
+	it.each([
+		["observing", 30, "expired", undefined],
+		["open", 60, "resolved", "resolved"],
+		["acked", 60, "resolved", "resolved"],
+		["regressed", 60, "resolved", "resolved"],
+		["resolved", 10_000, "resolved", undefined],
+		["expired", 10_000, "expired", undefined],
+	] as const)("ends a %s alert after %i quiet minutes", (state, minutes, after, email) => {
+		const early = alert(state, { notifiedCount: 10 });
+		expect(tick(early, T + minutes * MIN - 1)).toBeUndefined();
+		expect(early.state).toBe(state);
+
+		const due = alert(state, { notifiedCount: 10 });
+		expect(tick(due, T + minutes * MIN)?.transition).toBe(email);
+		expect(due.state).toBe(after);
+		expect(due.dirty).toBe(after !== state);
+	});
+
+	it("resolves rather than reminds when both are due", () => {
+		const a = alert("open");
+		expect(tick(a, T + 3600)).toMatchObject({ transition: "resolved", reminder: undefined });
+		expect(a).toMatchObject({ resolvedAt: T + 3600, reminders: 0, notifiedCount: 10 });
+	});
+
+	it.each(STATES)("reminds only an active %s alert", (state) => {
+		const a = alert(state, { rule: { ...RULE, resolveAfterMin: 10_000 }, lastSeenAt: T + 3600 });
+		const email = tick(a, T + 3600);
+		const active = state === "open" || state === "acked" || state === "regressed";
+		expect(email?.transition).toBe(active ? "still_firing" : undefined);
+	});
+});
+
+describe("when things are due", () => {
+	const lasting = { ...RULE, resolveAfterMin: 10_000 };
+
+	it.each(STATES)("for a %s alert", (state) => {
+		const a = alert(state);
+		const active = state === "open" || state === "acked" || state === "regressed";
+		const gap = state === "acked" ? 60 : 30;
+		expect(resolveDueAt(a)).toBe(active ? T + 3600 : undefined);
+		expect(reminderDueAt(a)).toBe(active ? T + gap * MIN : undefined);
+		const next = state === "observing" ? T + 30 * MIN : active ? T + gap * MIN : undefined;
+		expect(nextDueAt(a)).toBe(next);
+	});
+
+	it("counts the resolve time from the opening when the last error is older", () => {
+		expect(resolveDueAt(alert("open", { openedAt: T + 100 }))).toBe(T + 100 + 3600);
+	});
+
+	it.each([
+		["no new errors", { notifiedCount: 10 }],
+		["the rule off", { rule: { ...RULE, enabled: false } }],
+	])("has no reminder with %s", (_, extra) => {
+		expect(reminderDueAt(alert("open", extra))).toBeUndefined();
+		expect(nextDueAt(alert("open", extra))).toBe(T + 3600);
+	});
+
+	it.each([
+		["open", 30, [30, 60, 120, 300, 300, 300]],
+		["acked", 30, [60, 120, 300, 1440, 1440, 1440]],
+		["regressed", 30, [30, 60, 120, 300, 300, 300]],
+		["open", 10, [10, 60, 120, 300, 300, 300]],
+		["acked", 10, [60, 120, 300, 1440, 1440, 1440]],
+		["open", 360, [360, 360, 360, 360, 360, 360]],
+		["acked", 360, [360, 360, 360, 1440, 1440, 1440]],
+	] as const)(
+		"spaces a %s alert's reminders with a %i minute cooldown",
+		(state, cooldownMin, gaps) => {
+			const a = alert(state, { rule: { ...lasting, cooldownMin } });
+			const seen: number[] = [];
+			for (const _ of gaps) {
+				const due = reminderDueAt(a) as number;
+				expect(tick(a, due - 1)).toBeUndefined();
+				const from = a.notifiedAt;
+				a.count += 1;
+				const email = tick(a, due);
+				seen.push((due - from) / MIN);
+				a.count += 1;
+				expect(email?.reminder?.nextInMin).toBe(((reminderDueAt(a) as number) - due) / MIN);
+				a.count -= 1;
+				a.notifiedCount = a.count - 1;
+			}
+			expect(seen).toEqual(gaps);
+		}
+	);
+
+	it("says who acknowledged in an acknowledged alert's reminder", () => {
+		const a = alert("acked", { rule: lasting, ackedBy: "sam@example.com", ackedAt: T });
+		expect(tick(a, T + 3600)?.reminder).toEqual({
+			nextInMin: 120,
+			acked: { by: "sam@example.com", at: T },
+		});
+	});
+
+	it("starts an alert stored without a reminder count at the first gap", () => {
+		const a = alert("open", { reminders: undefined });
+		expect(reminderDueAt(a)).toBe(T + 30 * MIN);
+		tick(a, T + 30 * MIN);
+		expect(a.reminders).toBe(1);
+	});
+});
