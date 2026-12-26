@@ -1,0 +1,99 @@
+import type { Page } from "@playwright/test";
+import type { TestHarness } from "wrangler";
+import type { Env } from "../../src/env";
+import { expect, freshData, press, test } from "./fixtures";
+
+const ALERT = "TypeError in GET /orders/:id";
+
+/** The confirmation link in the email sent to an address, as the local email store holds it. */
+async function confirmationLink(server: TestHarness, to: string): Promise<string> {
+	const { url } = await server.listen();
+	const emails = new URL("/cdn-cgi/local/explorer/api/local/email/sending", url);
+	const read = async <T>(query = "") =>
+		((await (await fetch(`${emails}${query}`)).json()) as { result: T }).result;
+	const sent = await read<{ messageId: string; to: string[] }[]>();
+	const id = sent.find((email) => email.to.includes(to))?.messageId ?? "";
+	const { text } = await read<{ text: string }>(`?email_id=${encodeURIComponent(id)}`);
+	const [link] = /\/verify\/[0-9a-f]{64}/.exec(text) ?? [];
+	expect(link, `a confirmation link sent to ${to}`).toBeDefined();
+	return link as string;
+}
+
+async function connectApp(page: Page) {
+	await page.goto("/admin/apps");
+	await page.getByRole("link", { name: "Connect your first app" }).click();
+	await page.getByLabel("App name").fill("checkout");
+	await page.getByLabel("A Cloudflare Worker in this account").check();
+	await page.getByLabel("New team name").fill("Payments");
+	await page.getByLabel("First email address").fill("first@example.com");
+	await page.getByLabel("On the first error").check();
+	await press(page, "Connect app");
+	await expect(page.getByRole("heading", { name: "checkout" })).toBeVisible();
+	await expect(page.getByText("first@example.com: Waiting for them to confirm")).toBeVisible();
+}
+
+// No page adds a member to a team that exists; the app's page sends the admin to the API.
+async function addMember(page: Page, email: string) {
+	const { teams } = await (await page.request.get("/admin/teams")).json();
+	const added = await page.request.post(`/admin/teams/${teams[0].id}/members`, {
+		data: { email },
+	});
+	expect(added.status()).toBe(201);
+}
+
+test.beforeAll(({ server }) => freshData(server));
+
+test("connect an app, add a team member, then handle its first alert", async ({ page, server }) => {
+	await test.step("connect an app", () => connectApp(page));
+
+	await test.step("add a team member, who confirms their address", async () => {
+		const setup = page.url().split("?")[0];
+		await addMember(page, "second@example.com");
+		await page.goto(await confirmationLink(server, "second@example.com"));
+		await press(page, "Confirm my address");
+		await expect(page.getByText("You're confirmed")).toBeVisible();
+		await page.goto(setup);
+		await expect(page.getByText("second@example.com: Confirmed")).toBeVisible();
+	});
+
+	await test.step("open the alert its first error raises", async () => {
+		await server
+			.getWorker<Env>()
+			.getEnv()
+			.then((env) =>
+				env.ERROR_EVENTS.send({
+					service: "checkout",
+					environment: "production",
+					method: "GET",
+					route: "/orders/:id",
+					status: 500,
+					error: { name: "TypeError", message: "Order has no customer" },
+					count: 1,
+					timestamp: Math.floor(Date.now() / 1000),
+				})
+			);
+		await page.goto("/admin/alerts");
+		const alert = page.getByRole("link", { name: ALERT });
+		// The queue holds the event for a moment, so reload until the alert is listed.
+		await expect(async () => {
+			await page.reload();
+			expect(await alert.count()).toBe(1);
+		}).toPass();
+		await alert.click();
+		await expect(page.getByRole("heading", { name: ALERT })).toBeVisible();
+	});
+
+	await test.step("acknowledge it", async () => {
+		await press(page, "Acknowledge");
+		await expect(page.getByText("Acknowledged. Reminder emails")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Acknowledge" })).toBeHidden();
+	});
+
+	await test.step("resolve it", async () => {
+		await press(page, "Mark as resolved");
+		await expect(page.getByText("Marked as resolved.")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Mark as resolved" })).toBeHidden();
+		await page.goto("/admin/alerts?state=resolved");
+		await expect(page.getByRole("link", { name: ALERT })).toBeVisible();
+	});
+});

@@ -21,8 +21,10 @@ normalize rules from `packages/shared`. Change them together.
 - **Every behaviour gets a test.** A failing or slow test is a bug in the test or the code.
   Don't raise a timeout, add a retry or rerun until it passes.
 - **Service layer:** each admin operation is declared once, with its Zod schema, in
-  `admin/operations.ts`. Logic and SQL live in `services/`; routes are thin adapters. Services throw typed
+  `admin/operations.ts`. Logic lives in `services/`; routes are thin adapters. Services throw typed
   `ServiceError`s, and raw error strings never reach a client.
+- **SQL lives in `services/` and in the alert, ingest and email code** (`incident.ts`,
+  `rules-cache.ts`, `ingest/`, `notifier/`), never in pages or routes.
 - **Scope every query by `org_id`.** A missing scope is a cross-tenant leak.
 - **D1 allows 100 bound parameters per query.** The tests run on SQLite and won't catch it,
   so split a variable-length `IN (...)` into chunks of 90.
@@ -32,6 +34,22 @@ normalize rules from `packages/shared`. Change them together.
   migrations before the new code, so each must also work with the version already running.
 - **Conventions:** unix-second timestamps, `crypto.randomUUID()` ids, camelCase at the API
   boundary, snake_case in the database, JSON columns stored as strings.
+
+## Tests that hold the rules
+
+In `apps/core/test/architecture/`, run by `test:coverage`. They read the source. An exception
+goes in `exceptions.ts` with its reason.
+
+- `org-scope`: every query is scoped by `org_id`.
+- `in-chunking`: a variable-length `IN (...)` is bound in chunks of 90 or passed to `json_each`.
+- `dependent-rows`: a delete takes the dependent rows with it.
+- `sql-placement`: SQL only where the rule above allows it.
+
+In `apps/core/test/browser/`, run by `test:browser` at 390px and 1280px in a real browser:
+
+- `pages.spec.ts`: every page passes an accessibility scan in light and dark, and stays small.
+- `journeys.spec.ts`: connect an app, add a team member, then open, acknowledge and resolve
+  an alert.
 
 ## Before opening a PR
 
@@ -49,3 +67,7 @@ pnpm --filter @flarebell/docs build
 
 User-facing instructions live in `apps/docs`, each in one place. The README is only an
 introduction. Keep the docs true to the code when you change behaviour they describe.
+
+When a pictured screen or email changes, run the script that draws it and commit the pictures:
+`apps/docs/scripts/dashboard-preview.mjs` (the alert list) or
+`apps/docs/scripts/email-preview.mjs` (the alert email). Each says how to run it at the top.

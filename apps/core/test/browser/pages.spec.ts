@@ -1,6 +1,6 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
-import { expect, freshData, test } from "./fixtures";
+import { expect, freshData, press, test } from "./fixtures";
 import { ALERTS, seed, VERIFY } from "./seed";
 
 const MAX_BYTES = 24_000;
@@ -15,12 +15,6 @@ interface Case {
 }
 
 const at = (path: string) => (page: Page) => page.goto(path);
-
-async function press(page: Page, button: string): Promise<Response> {
-	const posted = page.waitForResponse((res) => res.request().method() === "POST");
-	await page.getByRole("button", { name: button }).click();
-	return posted;
-}
 
 const submit = (path: string, button: string, fill?: (page: Page) => Promise<void>) => {
 	return async (page: Page) => {
