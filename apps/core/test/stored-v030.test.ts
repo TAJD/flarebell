@@ -182,6 +182,7 @@ describe("an alert saved by v0.3.0", () => {
 		const fingerprint = "new";
 		await stub.record({
 			incident: identity(fingerprint),
+			route: "/issues/:id",
 			rule: { ...RULE, count: 1 },
 			muted: false,
 			events: [{ count: 1, timestamp: T }],
@@ -191,7 +192,7 @@ describe("an alert saved by v0.3.0", () => {
 		);
 		const { firstSeenVersion, error, ...shape } = opened(fingerprint);
 		expect(Object.keys(saved ?? {}).sort()).toEqual(
-			[...Object.keys(shape), "firstSeenVersion", "error", "retryAt"].sort()
+			[...Object.keys(shape), "firstSeenVersion", "error", "retryAt", "route"].sort()
 		);
 	});
 });

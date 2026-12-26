@@ -15,6 +15,8 @@ Read the section for every version between yours and the one you're moving to, t
 - A rule for one exact route now always beats a rule ending in `*` for the same route.
 - Pressing **Acknowledge** or **Mark as resolved** after your sign-in has expired no longer ends
   on a "404 Not Found" page. You see the alert, with a note to press the button again.
+- A changed rule, or a change to which environments send email, now also applies to alerts that
+  are already open. An alert that opened before you upgrade takes it at its next error.
 
 ## v0.3.0
 
