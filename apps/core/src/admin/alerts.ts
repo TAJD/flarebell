@@ -29,9 +29,9 @@ interface Filters {
 	service: string | null;
 }
 
-type Notice = "acked" | "resolved" | "unchanged";
+type Notice = "acked" | "resolved" | "unchanged" | "signin";
 
-const NOTICES: readonly string[] = ["acked", "resolved", "unchanged"];
+const NOTICES: readonly string[] = ["acked", "resolved", "unchanged", "signin"];
 
 interface Page {
 	filters: Filters;
@@ -247,6 +247,9 @@ function noticeText(detail: Detail, notice: Notice | undefined): string | undefi
 			: "Acknowledged.";
 	}
 	if (notice === "resolved" && detail.state === "resolved") return "Marked as resolved.";
+	if (notice === "signin") {
+		return "Nothing was changed. If you pressed a button and then had to sign in again, press it again if it's still here.";
+	}
 	if (notice === "unchanged" && (detail.state === "acked" || detail.state === "resolved")) {
 		return `Nothing changed. This alert was already ${STATE_WORDS[detail.state].toLowerCase()}.`;
 	}
@@ -456,5 +459,13 @@ async function press(c: Context<AdminEnv>, action: "ack" | "resolve") {
 	}
 }
 
+// Access drops the POST when it sends someone to sign in, then brings them back here with GET.
+async function lost(c: Context<AdminEnv>) {
+	const filters = readFilters(c, await listServiceOptions(ctxOf(c)));
+	return c.redirect(alertHref(c.req.param("id") ?? "", filters, "signin"), 303);
+}
+
+alertPages.get("/:id/ack", lost);
+alertPages.get("/:id/resolve", lost);
 alertPages.post("/:id/ack", (c) => press(c, "ack"));
 alertPages.post("/:id/resolve", (c) => press(c, "resolve"));

@@ -505,3 +505,28 @@ describe("alerts nobody was emailed about", () => {
 		expect(text).not.toMatch(REMINDERS);
 	});
 });
+
+describe("an action's address opened with GET", () => {
+	const stored = (id: string) =>
+		env.DB.prepare("SELECT state FROM incidents WHERE id = ?").bind(id).first("state");
+
+	it.each(["ack", "resolve"])(
+		"goes to the alert from %s, saying nothing changed",
+		async (action) => {
+			const id = await incident();
+			const { res } = await get(`/admin/alerts/${id}/${action}?state=open&service=svc`);
+			expect(res.status).toBe(303);
+			const to = `/admin/alerts/${id}?state=open&service=svc&notice=signin`;
+			expect(res.headers.get("Location")).toBe(to);
+			expect((await get(to)).text).toContain("Nothing was changed.");
+			expect(await stored(id)).toBe("open");
+		}
+	);
+
+	it("says an unknown alert isn't found", async () => {
+		const { res } = await get("/admin/alerts/gone/ack");
+		const followed = await get(res.headers.get("Location") ?? "");
+		expect(followed.res.status).toBe(404);
+		expect(followed.text).toContain("Alert not found");
+	});
+});
