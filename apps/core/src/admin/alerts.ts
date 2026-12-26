@@ -231,7 +231,7 @@ const EMAIL_RESULT = (email: AlertEmail): Content | string => {
 
 function sampleBlock(sample: Detail["sample"]): Content {
 	if (!sample) {
-		return html`<p>Samples are kept for 30 days and this one has gone.</p>`;
+		return html`<p>There is no sample of this error to show. It was deleted or couldn't be saved.</p>`;
 	}
 	if (!sample.error) {
 		const where = sample.route ?? sample.path;

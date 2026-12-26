@@ -15,7 +15,7 @@ can't keep one secret.
 | **a. Ready-made file** | Hono on Cloudflare Workers | Copy `middleware/hono.ts` into the app. It reports every unhandled error and every response with status 500 or above, on its own. | Yes |
 | **b. Ready-made file** | JavaScript and TypeScript servers: Node, Bun, Deno, serverless functions, and Workers without Hono | Copy `middleware/client.ts` into the app and call `report` where it catches an error. It signs in, groups repeats and sends the events. | Yes |
 | **c. HTTP API, stack shown** | Languages that print frames as `at ...` lines, such as Java and .NET. Python. Ruby. Go. PHP. Rust. Elixir. | Your code catches the error and sends an event to `/v1/events` with a short-lived token. | Yes |
-| **d. HTTP API, no stack shown** | Anything else that can make HTTPS requests and sign a token with Ed25519. | The same as (c). | No. The email shows the error name and message. The alert page still shows the stack from a saved sample, which is kept for 30 days. |
+| **d. HTTP API, no stack shown** | Anything else that can make HTTPS requests and sign a token with Ed25519. | The same as (c). | No. The email shows the error name and message. The alert page still shows the stack from a saved sample, [kept for a limited time](/flarebell/alerts/#how-long-error-details-are-kept). |
 
 How to set up each one is on [Connect an app](/flarebell/connect/).
 

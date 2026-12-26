@@ -83,8 +83,8 @@ when it starts, reminders while it lasts and one when it's over. The
 
 One Worker does all of it. It stores its data in Cloudflare D1, KV, R2, Queues and Durable
 Objects, sends mail with Cloudflare Email Service, and keeps the admin pages behind
-Cloudflare Access. Flarebell keeps a sample of some events for 30 days, so the alert page can
-show the error.
+Cloudflare Access. Flarebell keeps a sample of some events, so the alert page can show the
+error. See [how long](/flarebell/alerts/#how-long-error-details-are-kept).
 
 ## Current limits
 

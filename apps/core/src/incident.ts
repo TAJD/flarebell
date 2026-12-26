@@ -10,6 +10,7 @@ import {
 	type Alert,
 	acknowledge,
 	type Email,
+	forgetSample,
 	isActive,
 	newAlert,
 	nextDueAt,
@@ -17,6 +18,9 @@ import {
 	open,
 	receive,
 	resolve,
+	sampleNotSaved,
+	sampleSaved,
+	sampleToRenew,
 	tick,
 } from "./lifecycle";
 import { reportSelf } from "./notifier/self";
@@ -34,7 +38,6 @@ interface Stored extends Alert {
 	muted: boolean;
 	/** Missing on alerts saved by v0.3.0 and earlier. */
 	route?: string;
-	sampleKey?: string;
 	syncedAt: number;
 	syncedTotal: number;
 	retries: number;
@@ -84,6 +87,7 @@ export class Incident extends DurableObject<Env> {
 		const s = this.load();
 		if (!s || s.sampleKey !== undefined) return;
 		s.sampleKey = key;
+		sampleSaved(s, now());
 		s.dirty = true;
 		this.save(s);
 		await this.flush();
@@ -250,7 +254,32 @@ export class Incident extends DurableObject<Env> {
 					now() + Math.min(RETRY_BASE_SEC * 2 ** (latest.retries - 1), RETRY_MAX_SEC);
 			});
 		}
+		await this.renewSample();
 		await this.scheduleAlarm();
+	}
+
+	private async renewSample(): Promise<void> {
+		const s = this.load();
+		const at = now();
+		const key = s && sampleToRenew(s, at);
+		if (key === undefined) return;
+		let change: (latest: Stored) => void;
+		try {
+			const object = await this.env.SAMPLES.get(key);
+			if (object) {
+				await this.env.SAMPLES.put(key, await object.arrayBuffer(), {
+					httpMetadata: object.httpMetadata,
+				});
+			}
+			change = object ? (latest) => sampleSaved(latest, at) : forgetSample;
+		} catch (err) {
+			console.error("keeping an alert's sample failed", { err: String(err) });
+			change = (latest) => sampleNotSaved(latest, at);
+		}
+		// The alert may have opened again, with another sample, while the bucket was busy.
+		this.settle((latest) => {
+			if (latest.sampleKey === key) change(latest);
+		});
 	}
 
 	private async forget(): Promise<void> {

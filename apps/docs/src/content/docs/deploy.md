@@ -240,6 +240,10 @@ pnpm exec wrangler r2 bucket lifecycle add flarebell-samples expire-samples --ex
 
 `pnpm exec wrangler r2 bucket lifecycle list flarebell-samples` shows the rule.
 
+The rule doesn't delete the sample of an alert that is still open, because Flarebell saves that
+sample again every 7 days, which starts the 30 days again. See
+[How long error details are kept](/flarebell/alerts/#how-long-error-details-are-kept).
+
 ## 8. Optional: let apps outside Cloudflare send errors
 
 Skip this if all your apps run on Cloudflare Workers; they use the middleware and need

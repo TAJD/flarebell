@@ -31,7 +31,7 @@ code is open.
   and line numbers.
 - **Email only.** There are no chat messages, phone calls or on-call rotas.
 - **Alerts, not analysis.** There are no performance traces, log search or charts. Samples of
-  errors are kept for 30 days.
+  errors are [not kept for long](/flarebell/alerts/#how-long-error-details-are-kept).
 - **Verified addresses only, on the free plan.** Cloudflare delivers email only to addresses
   you have verified in your account. The Workers Paid plan removes this limit.
 - **It shares Cloudflare's fate.** If a Cloudflare outage takes down your app, it can take
