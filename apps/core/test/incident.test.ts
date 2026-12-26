@@ -603,3 +603,16 @@ describe("reminders", () => {
 		expect(await last()).toMatchObject({ reminder: { nextInMin: 120, acked: {} } });
 	});
 });
+
+describe("an alert saved before the app's fingerprint was kept", () => {
+	it("gets it with its next saved change", async () => {
+		const { stub, input, record, row } = setup({ rule: { count: 1 } });
+		await record(1);
+		expect(await row()).toMatchObject({ app_fingerprint: null });
+		const next = input([{ count: 1, timestamp: seconds() }]);
+		next.incident.appFingerprint = "card-declined";
+		advance(10);
+		await stub.record(next);
+		expect(await row()).toMatchObject({ app_fingerprint: "card-declined" });
+	});
+});

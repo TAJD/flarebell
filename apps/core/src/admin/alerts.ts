@@ -360,6 +360,7 @@ ${detail.total > detail.count ? html`<dt>Errors since first seen</dt><dd>${detai
 <dt>First seen</dt><dd>${time(detail.first_seen_at)}</dd>
 <dt>Last seen</dt><dd>${time(detail.last_seen_at)}</dd>
 ${detail.first_seen_version ? html`<dt>First seen on version</dt><dd>${detail.first_seen_version}</dd>` : ""}
+<dt>Fingerprint</dt><dd>${detail.app_fingerprint ?? detail.fingerprint}</dd>
 </dl>
 ${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}
 ${reach(detail)}

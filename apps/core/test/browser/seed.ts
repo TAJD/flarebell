@@ -69,6 +69,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			sample = null as string | null,
 			sinceOpen = null as number | null,
 			resolvedBy = null as string | null,
+			appFingerprint = null as string | null,
 		} = {}
 	) =>
 		insert("incidents", {
@@ -77,6 +78,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			service_id: service,
 			environment,
 			fingerprint: state,
+			app_fingerprint: appFingerprint,
 			title: ALERTS[state],
 			state,
 			count: 1234,
@@ -130,7 +132,8 @@ export async function seed(server: TestHarness): Promise<void> {
 			last_seen_at: now - 300,
 			dropped: 17,
 		}),
-		incident("open", { sample: "with-stack" }),
+		// Long and unbroken, so that the page scan proves it wraps.
+		incident("open", { sample: "with-stack", appFingerprint: "checkout".repeat(25) }),
 		incident("regressed", { service: "my-shop", sinceOpen: 12 }),
 		incident("acked", { sample: "status-only", environment: "staging" }),
 		incident("resolved", { resolvedBy: "a-rather-long-name@engineering.example.com" }),

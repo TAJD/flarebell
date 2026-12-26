@@ -19,6 +19,15 @@ An alert's error count starts again each time it opens, as in its emails. Its ow
 current numbers, and the total since it was first seen when that differs. The list can be a few
 minutes behind.
 
+## Find an error in your own app
+
+An alert's page shows its **Fingerprint**. If your app sends its own
+[`fingerprint`](/flarebell/send-typescript/), this is your value, exactly as sent, so you can
+search your app's logs or database for it. Keep personal data out of it, because it is stored as
+sent. Otherwise it is the fingerprint Flarebell made for the alert.
+
+An alert from before you upgraded shows Flarebell's until its error happens again.
+
 ## Acknowledge and mark as resolved
 
 Open an alert from the alerts page. If it is open or back again, you can:

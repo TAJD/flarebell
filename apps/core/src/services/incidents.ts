@@ -134,7 +134,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
 				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
-				i.fingerprint, i.resolved_at, i.resolved_by, ${REACH}
+				i.fingerprint, i.app_fingerprint, i.resolved_at, i.resolved_by, ${REACH}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
@@ -156,6 +156,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 				count_since_open: number | null;
 				service_id: string;
 				fingerprint: string;
+				app_fingerprint: string | null;
 				first_seen_version: string | null;
 				sample_r2_key: string | null;
 		  })

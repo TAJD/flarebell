@@ -601,6 +601,22 @@ describe("error counts", () => {
 		expect((await get("/admin/alerts")).text).toContain("<span>2 errors</span>");
 	});
 
+	it("shows Flarebell's fingerprint when the app sends none", async () => {
+		const id = await incident();
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(value(text, "Fingerprint")).toBe(id);
+	});
+
+	it("shows the app's own fingerprint in place of Flarebell's", async () => {
+		const id = await incident();
+		await env.DB.prepare("UPDATE incidents SET app_fingerprint = '<card>' WHERE id = ?")
+			.bind(id)
+			.run();
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(value(text, "Fingerprint")).toBe("&lt;card&gt;");
+		expect(text).not.toContain(`<dd>${id}</dd>`);
+	});
+
 	it("shows the current numbers before the database has them", async () => {
 		const { id, record } = await cameBack();
 		vi.setSystemTime((T0 + 180) * 1000);

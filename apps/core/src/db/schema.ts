@@ -73,6 +73,8 @@ export interface IncidentRow {
 	service_id: string;
 	environment: string;
 	fingerprint: string;
+	/** Null when the app sends none, and on rows last written before it was kept. */
+	app_fingerprint: string | null;
 	title: string;
 	state: IncidentState;
 	count: number;
