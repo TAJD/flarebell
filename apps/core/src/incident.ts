@@ -32,6 +32,7 @@ const RETRY_BASE_SEC = 30;
 const RETRY_MAX_SEC = 60 * 60;
 // About a day, at up to an hour apart.
 const MAX_RETRIES = 30;
+const LIST_MESSAGE_CHARS = 200;
 
 interface Stored extends Alert {
 	id: string;
@@ -337,14 +338,16 @@ export class Incident extends DurableObject<Env> {
 		const row = await this.env.DB.prepare(
 			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
 				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, count_since_open,
-				resolved_at, resolved_by, app_fingerprint)
-			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17
+				resolved_at, resolved_by, app_fingerprint, error_message, resolve_after_min)
+			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19
 			WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?2 AND id = ?3)
 			ON CONFLICT (org_id, service_id, environment, fingerprint) DO UPDATE SET
 				title = excluded.title, state = excluded.state, count = excluded.count,
 				count_since_open = excluded.count_since_open,
 				resolved_at = excluded.resolved_at, resolved_by = excluded.resolved_by,
 				app_fingerprint = excluded.app_fingerprint,
+				error_message = excluded.error_message,
+				resolve_after_min = excluded.resolve_after_min,
 				first_seen_at = MIN(first_seen_at, excluded.first_seen_at),
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
 				sample_r2_key = COALESCE(excluded.sample_r2_key, sample_r2_key)
@@ -367,7 +370,10 @@ export class Incident extends DurableObject<Env> {
 				s.count,
 				ended ? (s.resolvedAt ?? null) : null,
 				ended ? (s.resolvedBy ?? null) : null,
-				s.incident.appFingerprint ?? null
+				s.incident.appFingerprint ?? null,
+				// Half of a two-part character is no use.
+				s.error?.message.slice(0, LIST_MESSAGE_CHARS).replace(/[\uD800-\uDBFF]$/, "") ?? null,
+				s.rule.resolveAfterMin
 			)
 			.first<{ id: string }>();
 		if (!row) return false;
@@ -375,7 +381,11 @@ export class Incident extends DurableObject<Env> {
 			latest.id = row.id;
 			latest.syncedAt = at;
 			latest.syncedTotal = s.total;
-			latest.dirty = latest.state !== s.state || latest.sampleKey !== s.sampleKey;
+			latest.dirty =
+				latest.state !== s.state ||
+				latest.sampleKey !== s.sampleKey ||
+				// Deleted during the write, so D1 still holds it.
+				(s.error !== undefined && latest.error === undefined);
 		});
 		return true;
 	}

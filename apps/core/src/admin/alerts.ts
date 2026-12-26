@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import { DEFAULT_ORG_ID, type IncidentState } from "../db/schema";
+import { DEFAULT_RULE } from "../rules-cache";
 import { NotFoundError } from "../services/errors";
 import {
 	ALERT_TABS,
@@ -17,7 +18,7 @@ import {
 	tabOf,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
-import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
+import { ago, type Content, duration, formGuards, pageHeaders, shell, time } from "./layout";
 
 type Detail = Awaited<ReturnType<typeof getAlert>>;
 type Listing = Awaited<ReturnType<typeof listAlerts>>;
@@ -43,6 +44,7 @@ interface Page {
 	detail: Detail | null;
 	view: "list" | "detail";
 	notice?: Notice;
+	now: number;
 }
 
 const STATE_WORDS: Record<IncidentState, string> = {
@@ -71,17 +73,25 @@ const css = raw(`
 .list > p { margin-top: 0; }
 .list li { margin-bottom: 10px; }
 .row { --row: #f4d320; --fg: #43271c; display: block; min-height: 44px; padding: 16px; background: var(--row); color: var(--fg); text-decoration: none; }
-.row.over { --row: #eee5d8; }
-.row.quiet { --row: var(--page); --fg: var(--ink); border: 3px solid var(--ink); padding: 13px; }
+.row.pale { --row: #eee5d8; }
 .row[aria-current="true"] { box-shadow: inset 0 0 0 3px var(--row), inset 0 0 0 6px var(--fg); }
 .row .t { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; }
-.row.over .t { font-size: 18px; }
+.row .msg { display: block; margin-top: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
 .state, .nobody { padding: 0 8px; font-weight: 700; overflow-wrap: anywhere; }
 .state { background: var(--fg); color: var(--row); }
 .nobody { background: #c4122f; color: #fff; }
 .back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
 .filters.own { display: none; }
+/* The first alert should start high up on a phone. */
+@media (max-width: 899px) {
+	header .wrap { gap: 10px; padding-top: 8px; padding-bottom: 12px; }
+	h1 { font-size: 34px; }
+	.filters .ctl { padding: 0 10px; }
+	main.wrap { padding-top: 12px; }
+	main[data-view="list"] { display: flex; flex-direction: column; }
+	main[data-view="list"] .note { order: 1; margin: 16px 0 0; }
+}
 .detail h2 { font-size: 28px; }
 .detail dl + .notice { margin-top: 16px; }
 .emails li { padding: 8px 0; border-top: 1px solid currentColor; }
@@ -91,7 +101,6 @@ const css = raw(`
 [data-view="list"] .row[aria-current="true"] { box-shadow: none; }
 @media (min-width: 900px) {
 	.row .t { font-size: 24px; }
-	.row.over .t { font-size: 18px; }
 	.cols { display: flex; align-items: flex-start; gap: 32px; }
 	.list, [data-view] .list { display: block; flex: 1 1 560px; min-width: 0; }
 	.detail, [data-view] .detail { display: block; flex: 1 1 460px; min-width: 0; }
@@ -161,37 +170,48 @@ ${options}
 const heading = (toReview: number) =>
 	toReview === 0 ? "Nothing to review" : `${plural(toReview, "alert")} to review`;
 
-const ROW_CLASS: Partial<Record<IncidentState, string>> = { acked: " quiet", resolved: " over" };
+// The list's last seen times can be this far behind, so a shorter resolve time can't be judged.
+const LIST_LAG_MIN = 10;
 
-const sameMinute = (a: number, b: number) => Math.floor(a / 60) === Math.floor(b / 60);
+export function failingNow(
+	alert: Pick<AlertRow, "state" | "last_seen_at" | "resolve_after_min">,
+	now: number
+): boolean {
+	const within = Math.max(alert.resolve_after_min ?? DEFAULT_RULE.resolveAfterMin, LIST_LAG_MIN);
+	return tabOf(alert.state) !== "resolved" && now - alert.last_seen_at < within * 60;
+}
 
-function row(alert: AlertRow, filters: Filters, chosen: string | undefined): Content {
+function row(alert: AlertRow, filters: Filters, chosen: string | undefined, now: number): Content {
 	const service =
 		alert.environment === "production" ? alert.service : `${alert.service} (${alert.environment})`;
-	return html`<li><a class="row${ROW_CLASS[alert.state] ?? ""}" href="${alertHref(alert.id, filters)}"${
+	const failing = failingNow(alert, now);
+	const status =
+		alert.state === "resolved"
+			? html`<span class="state">${stateWords(alert)}</span>`
+			: failing
+				? html`<span class="state">Failing now</span>`
+				: html`<span>Quiet for ${duration(now - alert.last_seen_at)}</span>`;
+	return html`<li><a class="row${failing ? "" : " pale"}" href="${alertHref(alert.id, filters)}"${
 		alert.id === chosen ? raw(' aria-current="true"') : ""
 	}>
 <span class="t">${alert.title}</span>
+${alert.error_message ? html`<span class="msg">${alert.error_message}</span>` : ""}
 <span class="meta">
-<span class="state">${stateWords(alert)}</span>
-<span>${service}</span>
-<span>${plural(alert.count, "error")}</span>
-${
-	sameMinute(alert.first_seen_at, alert.last_seen_at)
-		? html`<span>Seen ${time(alert.first_seen_at)}</span>`
-		: html`<span>First seen ${time(alert.first_seen_at)}</span>
-<span>Last seen ${time(alert.last_seen_at)}</span>`
-}
+${status}
+${alert.state === "regressed" ? html`<span class="state">${STATE_WORDS.regressed}</span>` : ""}
 ${
 	alert.emails === 0 && alert.sends && !alert.confirmed
 		? html`<strong class="nobody">Nobody was emailed</strong>`
-		: html`<span>${plural(alert.emails, "email")} sent</span>`
+		: ""
 }
+<span>${service}</span>
+<span>${plural(alert.count, "error")}</span>
+<span>last ${ago(alert.last_seen_at, now)}</span>
 </span>
 </a></li>`;
 }
 
-function alertList({ filters, list }: Page, chosen: string | undefined): Content {
+function alertList({ filters, list, now }: Page, chosen: string | undefined): Content {
 	const total = list.counts[filters.tab];
 	return html`${
 		total > list.rows.length
@@ -199,7 +219,7 @@ function alertList({ filters, list }: Page, chosen: string | undefined): Content
 			: ""
 	}
 <ul>
-${list.rows.map((alert) => row(alert, filters, chosen))}
+${list.rows.map((alert) => row(alert, filters, chosen, now))}
 </ul>`;
 }
 
@@ -449,7 +469,15 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 		if (!detail) return c.html(renderNotFound(filters), 404);
 	}
 	return c.html(
-		renderAlerts({ filters, services, list, detail, view: id ? "detail" : "list", notice })
+		renderAlerts({
+			filters,
+			services,
+			list,
+			detail,
+			view: id ? "detail" : "list",
+			notice,
+			now: Math.floor(Date.now() / 1000),
+		})
 	);
 }
 

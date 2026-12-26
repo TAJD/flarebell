@@ -49,6 +49,8 @@ export interface AlertRow {
 	last_seen_at: number;
 	resolved_at: number | null;
 	resolved_by: string | null;
+	error_message: string | null;
+	resolve_after_min: number | null;
 	emails: number;
 	sends: number;
 	confirmed: number;
@@ -103,7 +105,7 @@ export async function listAlerts(
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service,
 				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at,
-				i.resolved_at, i.resolved_by, ${REACH},
+				i.resolved_at, i.resolved_by, i.error_message, i.resolve_after_min, ${REACH},
 				(SELECT COUNT(*) FROM notifications n
 					WHERE n.org_id = i.org_id AND n.incident_id = i.id
 						AND (n.status = 'sent' OR n.summary_id IS NOT NULL)) AS emails
@@ -164,7 +166,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		).bind(orgId, id),
 	]);
 	const row = found.results[0] as
-		| (Omit<AlertRow, "emails"> & {
+		| (Omit<AlertRow, "emails" | "error_message" | "resolve_after_min"> & {
 				count_since_open: number | null;
 				service_id: string;
 				fingerprint: string;

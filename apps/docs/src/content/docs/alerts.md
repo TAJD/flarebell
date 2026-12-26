@@ -19,7 +19,16 @@ All alerts are on `https://flarebell.example.com/admin/alerts`, in three tabs:
 - **Acknowledged**: alerts someone has [acknowledged](#acknowledge-and-mark-as-resolved).
 - **Resolved**: alerts that have [ended](#how-an-alert-ends).
 
-You can filter by app, which applies to all three tabs and their counts. Times are in UTC.
+You can filter by app, which applies to all three tabs and their counts.
+
+Each row in the list shows the last error message, and how long ago the alert's last error was.
+
+- A **yellow** row is failing now: its last error is within the rule's resolve time,
+  `resolveAfterMin`, 30 minutes by default. It says **Failing now**.
+- A **pale** row is quiet, and says for how long, or is resolved.
+
+The list can be a few minutes behind, so it counts a resolve time under 10 minutes as 10. An
+alert's page shows full times, in UTC.
 
 An alert's error count starts again each time it opens, as in its emails. Its own page shows the
 current numbers, and the total since it was first seen when that differs. The list can be a few
@@ -86,11 +95,13 @@ sent. It also keeps each alert's last message and stack trace for its emails. An
 hold personal data.
 
 - An open or acknowledged alert keeps its details until 30 days after it is resolved. That is
-  the sample on its page and the last message and stack trace.
+  the sample on its page, the last message and stack trace, and the message in the list, which
+  holds its first 200 characters.
 - Every other sample is deleted 30 days after it is saved. That includes errors that never
   became an alert.
 - An alert that never opened loses its last message and stack trace 30 minutes after its last
   error.
+- An alert from before you upgraded shows no message in the list until it is next saved.
 
 The sample on an alert's page is taken when the alert opens or comes back. If it can't be
 saved then, a later error saves one.

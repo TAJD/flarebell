@@ -31,7 +31,9 @@ deploy.
   alert already open and quiet when you upgrade starts at its next error, or the next time it is
   due to do something.
 - The alerts page now opens on [the alerts to review](/flarebell/alerts/), with tabs for
-  acknowledged and resolved ones.
+  acknowledged and resolved ones. Each row shows what is failing now, the error message and how
+  long ago. The first 200 characters of each message are now kept in the database, for
+  [as long as the alert's other error details](/flarebell/alerts/#how-long-error-details-are-kept).
 - The dashboard says how an alert ended. Alerts resolved before you upgrade just say
   **Resolved**.
 

@@ -84,6 +84,10 @@ export interface IncidentRow {
 	last_seen_at: number;
 	first_seen_version: string | null;
 	sample_r2_key: string | null;
+	/** The last error's, cut short. Null once the alert's error details are deleted. */
+	error_message: string | null;
+	/** From the alert's own rule. Null on rows last written before it was kept. */
+	resolve_after_min: number | null;
 	updated_at: number;
 	/** Set only while resolved. Null on alerts resolved before it was kept. */
 	resolved_at: number | null;
