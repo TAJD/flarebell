@@ -119,6 +119,18 @@ describe("old alerts", () => {
 		expect(await ids("notifications")).toEqual(kept.map((id) => `email-${id}`));
 	});
 
+	it.each([
+		["yesterday", NIGHT - DAY, ["r"]],
+		["on the cut-off", ALERT_CUT, ["r"]],
+		["before the cut-off", ALERT_CUT - 1, []],
+	])("count from a resolve %s, however long ago last seen", async (_, resolvedAt, left) => {
+		await alert("r", { lastSeenAt: 1 });
+		await env.DB.prepare("UPDATE incidents SET resolved_at = ?").bind(resolvedAt).run();
+		await run();
+		expect(await ids("incidents")).toEqual(left);
+		expect(await ids("notifications")).toEqual(left.map((id) => `email-${id}`));
+	});
+
 	it("go 25 a run, oldest first", async () => {
 		for (let i = 10; i < 36; i++) await alert(`a${i}`, { lastSeenAt: ALERT_CUT - 100 + i });
 		await run();
@@ -224,6 +236,34 @@ describe("an alert whose object knows better", () => {
 		await env.DB.prepare("UPDATE incidents SET state = 'resolved'").run();
 		await run();
 		expect((await row(print))?.state).toBe(state);
+	});
+
+	it("is kept when resolved since the cut-off, and D1 learns when", async () => {
+		const { stub } = await seen("resolved-since", ALERT_CUT - DAY);
+		vi.setSystemTime((NIGHT - DAY) * 1000);
+		await stub.resolve();
+		await env.DB.prepare("UPDATE incidents SET resolved_at = NULL").run();
+		await run();
+		expect(
+			await env.DB.prepare("SELECT resolved_at FROM incidents WHERE fingerprint = ?")
+				.bind("resolved-since")
+				.first()
+		).toEqual({ resolved_at: NIGHT - DAY });
+	});
+
+	it("goes by last seen when resolved before the upgrade", async () => {
+		const { stub } = await seen("resolved-before", ALERT_CUT - DAY);
+		vi.setSystemTime((NIGHT - DAY) * 1000);
+		await stub.resolve();
+		await runInDurableObject(stub, (_, state) => {
+			const { resolvedBy, ...old } = state.storage.kv.get<Record<string, unknown>>(
+				"incident"
+			) as Record<string, unknown>;
+			state.storage.kv.put("incident", old);
+		});
+		await env.DB.prepare("UPDATE incidents SET resolved_at = NULL").run();
+		await run();
+		expect(await row("resolved-before")).toBeNull();
 	});
 
 	it("goes when it holds nothing", async () => {

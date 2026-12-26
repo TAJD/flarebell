@@ -357,8 +357,9 @@ To go back to an earlier version, deploy its code or its download. Migrations ar
 undone when you go back.
 
 When you upgrade to a version after v0.3.0, old records start to be deleted: by default,
-alerts that ended and were last seen over 180 days ago, and audit log entries over 365 days
-old. To keep them for longer, set
+alerts that are over and were last seen and resolved more than 180 days ago, and audit log
+entries over 365 days old. An alert resolved before this upgrade goes by when it was last
+seen. To keep them for longer, set
 [the retention settings](/flarebell/alerts/#how-long-alerts-are-kept) **before** you deploy.
 In your `wrangler.production.toml`, add them under `[vars]`. In a values file, add
 `incidentRetentionDays` and `auditRetentionDays`.

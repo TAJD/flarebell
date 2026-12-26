@@ -86,13 +86,15 @@ Each night Flarebell permanently deletes its old records. Two settings in `[vars
 
 | Setting | Default | What is deleted |
 | --- | --- | --- |
-| `INCIDENT_RETENTION_DAYS` | 180 | Alerts that are resolved, or never opened, whose error was last seen longer ago than this, with the record of their emails. The record of other emails, such as summaries and tests, goes at the same age. |
+| `INCIDENT_RETENTION_DAYS` | 180 | Alerts that are resolved, or never opened, with the record of their emails. An alert's age is counted from when its error was last seen or when it was resolved, whichever is later. The record of other emails, such as summaries and tests, goes at the same age. |
 | `AUDIT_RETENTION_DAYS` | 365 | The audit log: who changed what, and who acknowledged or resolved an alert. |
 
 - Each is a whole number of days from 30 to 3653 (10 years). Left out or empty means the
   default. If either is anything else, nothing is deleted and the operator is emailed once a
   night.
 - An open or acknowledged alert is never deleted, however old.
+- An alert resolved before you upgraded from v0.3.0 or earlier is counted only from when its
+  error was last seen.
 - **Lowering a setting permanently deletes the older records that night.**
 - If an error returns after its alert was deleted, it opens as a new alert.
 - The clean-up runs from 03:00 to 04:00 UTC and deletes up to 300 alerts a night. What is left
