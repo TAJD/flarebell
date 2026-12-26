@@ -157,7 +157,8 @@ export class Incident extends DurableObject<Env> {
 		if (email?.transition === "resolved") this.clearCounts();
 		this.queue(s, email);
 		this.save(s);
-		await this.flush();
+		// Only here: a person or a new error must not wait for the bucket.
+		await this.flush(true);
 	}
 
 	private async currentConfig(s: Stored): Promise<ServiceConfig | undefined> {
@@ -237,12 +238,12 @@ export class Incident extends DurableObject<Env> {
 		this.ctx.storage.sql.exec("INSERT INTO outbox (message) VALUES (?)", JSON.stringify(message));
 	}
 
-	private flush(): Promise<void> {
-		this.flushing = this.flushing.catch(() => {}).then(() => this.syncAndSend());
+	private flush(renew = false): Promise<void> {
+		this.flushing = this.flushing.catch(() => {}).then(() => this.syncAndSend(renew));
 		return this.flushing;
 	}
 
-	private async syncAndSend(): Promise<void> {
+	private async syncAndSend(renew: boolean): Promise<void> {
 		try {
 			const s = this.load();
 			if (s && (s.dirty || this.syncIsDue(s)) && !(await this.syncToD1(s))) {
@@ -271,7 +272,7 @@ export class Incident extends DurableObject<Env> {
 					now() + Math.min(RETRY_BASE_SEC * 2 ** (latest.retries - 1), RETRY_MAX_SEC);
 			});
 		}
-		await this.renewSample();
+		if (renew) await this.renewSample();
 		await this.scheduleAlarm();
 	}
 

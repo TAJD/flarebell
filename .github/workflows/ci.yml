@@ -49,6 +49,13 @@ jobs:
         run: pnpm --filter @flarebell/core exec playwright install --with-deps chromium
       - name: Accessibility and page weight
         run: pnpm --filter @flarebell/core test:browser
+      - name: Keep the traces of failed browser tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: apps/core/test-results/
+          if-no-files-found: ignore
 
   docs:
     name: Build the docs
