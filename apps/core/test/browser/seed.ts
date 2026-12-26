@@ -137,6 +137,7 @@ export async function seed(server: TestHarness): Promise<void> {
 		incident("observing"),
 		incident("expired"),
 		email("sent", "open", "sent"),
+		email("quiet", "open", "sent", { transition: "still_open" }),
 		email("failed", "open", "failed", { error: "E_RECIPIENT_NOT_ALLOWED" }),
 		email("capped", "open", "capped"),
 		email("waiting", "open", "failed", { missed_since: now - 3600 }),

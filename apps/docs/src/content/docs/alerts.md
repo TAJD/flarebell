@@ -44,20 +44,23 @@ Alerts resolved before this was recorded just say **Resolved**.
 
 ## Reminders
 
-While errors keep arriving, Flarebell emails the team again, less and less often.
+While errors keep arriving, Flarebell emails the team again, less and less often. An open alert
+with no new errors gets one reminder a day.
 
 | Alert | Time before each reminder |
 | --- | --- |
 | Not acknowledged | 30 minutes, then 1, 2 and 5 hours, then every 5 hours |
 | Acknowledged | 1 hour after acknowledging, then 2, 5 and 24 hours, then every 24 hours |
 
-- A reminder is only sent if new errors arrived since the last email, or since the alert was
+- The times above are for alerts with new errors since the last email, or since the alert was
   acknowledged.
+- Without new errors, a reminder is sent 24 hours after the last email or acknowledgement,
+  acknowledged or not, until the alert is resolved.
 - If the errors stopped for longer than the current gap, the next one sends a reminder straight
   away.
 - The gaps start again when an alert comes back or is acknowledged.
 - A rule's `cooldownMin` (30 by default) is the time before the first reminder of an alert that
-  isn't acknowledged. No later gap is shorter than it.
+  isn't acknowledged. No later gap is shorter than it, the daily one included.
 - [`hourlyCap`](/flarebell/alert-settings/) still applies, and environments that don't send email
   get no reminders.
 

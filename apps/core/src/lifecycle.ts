@@ -15,6 +15,7 @@ const MAX_AGE_SEC = 7 * 24 * 60 * 60;
 // Gaps after the first reminder of an open alert, and after each reminder once acknowledged.
 const OPEN_GAPS_MIN = [60, 120, 300];
 const ACKED_GAPS_MIN = [60, 120, 300, 24 * 60];
+const QUIET_GAP_MIN = 24 * 60;
 
 /** The part of a stored alert that the decisions read and change. */
 export interface Alert {
@@ -160,9 +161,10 @@ export function resolveDueAt({ state, rule, lastSeenAt, openedAt }: Alert): numb
 }
 
 export function reminderDueAt(alert: Alert): number | undefined {
-	const { state, rule, count, notifiedAt, notifiedCount } = alert;
-	if (!isActive(state) || !rule.enabled || count <= notifiedCount) return;
-	return notifiedAt + reminderGapMin(alert) * 60;
+	const { state, rule, notifiedAt } = alert;
+	if (!isActive(state) || !rule.enabled) return;
+	const gap = hasNewErrors(alert) ? reminderGapMin(alert) : quietGapMin(rule);
+	return notifiedAt + gap * 60;
 }
 
 export function nextDueAt(alert: Alert): number | undefined {
@@ -182,19 +184,27 @@ function reminderGapMin({ state, rule, reminders = 0 }: Alert): number {
 	return Math.max(rule.cooldownMin, OPEN_GAPS_MIN[Math.min(reminders, 3) - 1]);
 }
 
+const hasNewErrors = ({ count, notifiedCount }: Alert) => count > notifiedCount;
+
+// No gap is shorter than the rule's cooldown.
+const quietGapMin = (rule: RuleConfig) => Math.max(rule.cooldownMin, QUIET_GAP_MIN);
+
 function setState(alert: Alert, state: IncidentState): void {
 	alert.state = state;
 	alert.dirty = true;
 }
 
 function remind(alert: Alert, at: number): Email | undefined {
-	if (reached(reminderDueAt(alert), at)) return notify(alert, "still_firing", at);
+	if (!reached(reminderDueAt(alert), at)) return;
+	return notify(alert, hasNewErrors(alert) ? "still_firing" : "still_open", at);
 }
 
 function notify(alert: Alert, transition: Transition, at: number): Email {
 	alert.notifiedAt = at;
 	alert.notifiedCount = alert.count;
-	alert.reminders = transition === "still_firing" ? (alert.reminders ?? 0) + 1 : 0;
+	// A quiet reminder leaves the gaps for new errors where they were.
+	if (transition === "still_firing") alert.reminders = (alert.reminders ?? 0) + 1;
+	else if (transition !== "still_open") alert.reminders = 0;
 	return {
 		transition,
 		at,
@@ -208,9 +218,10 @@ function notify(alert: Alert, transition: Transition, at: number): Email {
 		},
 		hourlyCap: alert.rule.hourlyCap,
 		reminder:
-			transition === "still_firing"
+			transition === "still_firing" || transition === "still_open"
 				? {
-						nextInMin: reminderGapMin(alert),
+						nextInMin:
+							transition === "still_open" ? quietGapMin(alert.rule) : reminderGapMin(alert),
 						acked: alert.state === "acked" ? { by: alert.ackedBy, at: alert.ackedAt } : undefined,
 					}
 				: undefined,

@@ -59,6 +59,7 @@ function stateWords(alert: Pick<AlertRow, "state" | "resolved_at" | "resolved_by
 const TRANSITION_WORDS: Record<string, string> = {
 	open: "New",
 	still_firing: "Still failing",
+	still_open: "Still open",
 	regressed: "Back again",
 	resolved: "Resolved",
 };

@@ -254,12 +254,51 @@ describe("when things are due", () => {
 		expect(a.state).toBe(state);
 	});
 
+	it.each([{ notifiedCount: 10 }, {}])("has no reminder with the rule off", (extra) => {
+		const a = alert("open", { ...extra, rule: { ...RULE, enabled: false } });
+		expect(reminderDueAt(a)).toBeUndefined();
+		expect(nextDueAt(a)).toBe(T + 3600);
+	});
+
 	it.each([
-		["no new errors", { notifiedCount: 10 }],
-		["the rule off", { rule: { ...RULE, enabled: false } }],
-	])("has no reminder with %s", (_, extra) => {
-		expect(reminderDueAt(alert("open", extra))).toBeUndefined();
-		expect(nextDueAt(alert("open", extra))).toBe(T + 3600);
+		["open", 30, 1440],
+		["acked", 30, 1440],
+		["regressed", 30, 1440],
+		["open", 2000, 2000],
+	] as const)(
+		"reminds a quiet %s alert with a %i minute cooldown after %i minutes",
+		(state, cooldownMin, gap) => {
+			const a = alert(state, {
+				rule: { ...lasting, cooldownMin },
+				notifiedCount: 10,
+				reminders: 2,
+			});
+			expect(tick(a, T + gap * MIN - 1)).toBeUndefined();
+			expect(tick(a, T + gap * MIN)).toMatchObject({
+				transition: "still_open",
+				reminder: { nextInMin: gap },
+			});
+			expect(a).toMatchObject({ reminders: 2, notifiedAt: T + gap * MIN });
+			expect(reminderDueAt(a)).toBe(T + 2 * gap * MIN);
+		}
+	);
+
+	it("goes back to the gaps for new errors, where they were", () => {
+		const a = alert("open", { rule: lasting, notifiedCount: 10, reminders: 2 });
+		const at = T + 24 * 60 * MIN;
+		tick(a, at);
+		const email = receive(
+			a,
+			{ rule: lasting, events: [{ count: 1, timestamp: at + 60 }] },
+			at + 60
+		);
+		expect(email.email).toBeUndefined();
+		expect(reminderDueAt(a)).toBe(at + 120 * MIN);
+	});
+
+	it("resolves rather than reminds a quiet alert when both are due", () => {
+		const a = alert("open", { rule: { ...RULE, resolveAfterMin: 1440 }, notifiedCount: 10 });
+		expect(tick(a, T + 24 * 60 * MIN)?.transition).toBe("resolved");
 	});
 
 	it.each([
