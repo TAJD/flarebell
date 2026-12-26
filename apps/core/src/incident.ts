@@ -20,6 +20,7 @@ import {
 	tick,
 } from "./lifecycle";
 import { reportSelf } from "./notifier/self";
+import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 
 const SYNC_INTERVAL_SEC = 5 * 60;
 const RETRY_BASE_SEC = 30;
@@ -31,6 +32,8 @@ interface Stored extends Alert {
 	id: string;
 	incident: IncidentIdentity;
 	muted: boolean;
+	/** Missing on alerts saved by v0.3.0 and earlier. */
+	route?: string;
 	sampleKey?: string;
 	syncedAt: number;
 	syncedTotal: number;
@@ -57,6 +60,7 @@ export class Incident extends DurableObject<Env> {
 		const at = now();
 		const s = this.load() ?? this.create(input, at);
 		Object.assign(s, { incident: input.incident, muted: input.muted });
+		if (input.route !== undefined) s.route = input.route;
 		const { uncounted, email } = receive(s, input, at);
 		for (const { second, count } of uncounted) {
 			this.ctx.storage.sql.exec(
@@ -103,13 +107,33 @@ export class Incident extends DurableObject<Env> {
 	}
 
 	async alarm(): Promise<void> {
+		const before = this.load();
+		if (!before) return;
+		const config = await this.currentConfig(before);
+		// Errors and button presses can arrive during that read.
 		const s = this.load();
 		if (!s) return;
+		if (config && s.route !== undefined) {
+			s.rule = pickRule(config, s.route);
+			s.muted = !config.alertEnvironments.includes(s.incident.environment);
+		}
 		const email = tick(s, now());
 		if (email?.transition === "resolved") this.clearCounts();
 		this.queue(s, email);
 		this.save(s);
 		await this.flush();
+	}
+
+	private async currentConfig(s: Stored): Promise<ServiceConfig | undefined> {
+		if (!isActive(s.state) || s.route === undefined) return;
+		const { serviceName, serviceId, orgId } = s.incident;
+		try {
+			const config = await getServiceConfig(this.env, serviceName, orgId);
+			if (config?.id === serviceId) return config;
+			console.warn("keeping an alert's saved rule: its app wasn't found", { service: serviceName });
+		} catch (err) {
+			console.error("keeping an alert's saved rule: it couldn't be read", { err: String(err) });
+		}
 	}
 
 	private load(): Stored | undefined {

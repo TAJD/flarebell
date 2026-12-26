@@ -17,6 +17,10 @@ The form's **When to alert** setting chooses between the default and a rule that
 the first error. Anything else needs the [admin API](/flarebell/admin-api/).
 Services and rules are cached, so a change takes a minute or two.
 
+A change also applies to alerts that are already open, at their next error or the next time
+they are due to send a reminder or resolve. So a longer `resolveAfterMin` keeps an open alert
+open for longer, but a shorter one doesn't end it until one of those comes round.
+
 ### Rule settings
 
 | Setting | What it does | Default | Allowed |

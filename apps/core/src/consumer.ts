@@ -110,6 +110,7 @@ async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null
 			fingerprint: group.fingerprint,
 			title: `${first.error?.name ?? first.status} in ${first.method} ${route}`,
 		},
+		route,
 		rule: pickRule(config, route),
 		muted: !config.alertEnvironments.includes(group.environment),
 		events: group.events.map(({ count, timestamp, version, error }) => ({

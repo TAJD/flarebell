@@ -40,6 +40,8 @@ export interface IncidentEvent {
 
 export interface RecordInput {
 	incident: IncidentIdentity;
+	/** Picks the rule again while the alert is open. */
+	route?: string;
 	rule: RuleConfig;
 	muted: boolean;
 	events: IncidentEvent[];
