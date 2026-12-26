@@ -46,7 +46,6 @@ function setup(rule: Partial<RuleConfig> = {}) {
 			env.DB.prepare("SELECT * FROM incidents WHERE fingerprint = ?")
 				.bind(fingerprint)
 				.first<IncidentRow>(),
-		alarmAt: () => runInDurableObject(stub, (_, state) => state.storage.getAlarm()),
 	};
 }
 
@@ -62,13 +61,17 @@ afterEach(async () => {
 });
 
 describe("with automatic resolving off", () => {
-	it("keeps a quiet alert open and sends nothing", async () => {
-		const { stub, record, row, alarmAt } = setup({ autoResolve: false });
+	it("keeps a quiet alert open and sends no resolved email", async () => {
+		await env.DB.prepare(
+			`INSERT INTO rules (id, org_id, service_id, params_json, auto_resolve, created_at, updated_at)
+			VALUES ('off', 'default', 'svc', '{"count":1,"windowMin":5}', 0, 1, 1)`
+		).run();
+		await clearServiceConfig(env, "svc");
+		const { stub, record, row } = setup({ autoResolve: false });
 		await record();
-		expect(await alarmAt()).toBeNull();
 		advance(30 * 24 * 60);
 		await runDurableObjectAlarm(stub);
-		expect(await transitions()).toEqual(["open"]);
+		expect(await transitions()).toEqual(["open", "still_open"]);
 		expect(await row()).toMatchObject({ state: "open", resolved_at: null, resolved_by: null });
 	});
 

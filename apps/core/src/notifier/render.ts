@@ -202,12 +202,16 @@ function formatGap(min: number): string {
 		.join(" ");
 }
 
-function reminderText({ nextInMin, acked }: NonNullable<NotificationMessage["reminder"]>): string {
+function reminderText(
+	{ nextInMin, acked }: NonNullable<NotificationMessage["reminder"]>,
+	quiet: boolean
+): string {
 	const when = acked?.at ? ` at ${formatTime(acked.at)}` : "";
 	const who = acked
 		? `${acked.by ?? "Someone"} acknowledged this${when}.`
 		: "Nobody has acknowledged this yet.";
-	return `${who} If errors keep arriving, the next reminder is in ${formatGap(nextInMin)}.`;
+	const condition = quiet ? "If it stays quiet" : "If errors keep arriving";
+	return `${who} ${condition}, the next reminder is in ${formatGap(nextInMin)}.`;
 }
 
 export function renderAlert(message: NotificationMessage, publicUrl: string): Content {
@@ -220,6 +224,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 	const summary = {
 		open: late ?? `${errors} since ${since}.`,
 		still_firing: `${errors} since ${since}, the last one at ${formatTime(incident.lastSeenAt)}.`,
+		still_open: `No new errors in the last 24 hours. ${errors} since ${since}, the last one at ${formatTime(incident.lastSeenAt)}.`,
 		resolved: `${span}, none since.`,
 		regressed: `This was resolved and is failing again: ${late ?? `${errors} since ${since}.`}`,
 	}[transition];
@@ -233,6 +238,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 	const state = {
 		open: "New",
 		still_firing: "Still failing",
+		still_open: "Still open",
 		regressed: "Back again",
 		resolved: "Resolved",
 	}[transition];
@@ -251,7 +257,9 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		[
 			...(headline ? [{ text: headline, strong: true }] : []),
 			{ text: `${summary}\n${firstSeen}` },
-			...(message.reminder ? [{ text: reminderText(message.reminder) }] : []),
+			...(message.reminder
+				? [{ text: reminderText(message.reminder, transition === "still_open") }]
+				: []),
 			{
 				button: "See the alert",
 				url: new URL(`/admin/alerts/${incident.id}`, publicUrl).href,

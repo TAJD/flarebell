@@ -55,7 +55,7 @@ export interface RecordResult {
 	needsSample: boolean;
 }
 
-export type Transition = "open" | "still_firing" | "resolved" | "regressed";
+export type Transition = "open" | "still_firing" | "still_open" | "resolved" | "regressed";
 
 export interface NotificationMessage {
 	id: string;

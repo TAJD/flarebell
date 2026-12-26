@@ -14,6 +14,9 @@ Read the section for every version between yours and the one you're moving to, t
 
 - A rule can keep alerts open until a person resolves them. See
   [How an alert ends](/flarebell/alerts/#how-an-alert-ends). Existing rules don't change.
+- An open alert with no new errors now sends a reminder once a day, until it is resolved. An
+  alert already open and quiet when you upgrade starts at its next error, or the next time it is
+  due to do something.
 - The dashboard says how an alert ended. Alerts resolved before you upgrade just say
   **Resolved**.
 

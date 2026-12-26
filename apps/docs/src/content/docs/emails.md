@@ -5,7 +5,7 @@ description: What each email from Flarebell means.
 
 Every email about one alert has the same subject, such as
 `my-api: TypeError in GET /orders/:id`, so that mail apps can group them. The preview text
-beside the subject starts with what happened: New, Still failing, Back again or Resolved. For
+beside the subject starts with what happened: New, Still failing, Still open, Back again or Resolved. For
 an environment other than `production`, the app name is followed by the environment in
 parentheses.
 
@@ -18,6 +18,7 @@ Flarebell. Use that address in mail rules.
 | --- | --- |
 | New alert | The rule's limit was reached. |
 | Still failing | The alert is open or acknowledged, more errors arrived, and the [reminder gap](/flarebell/alerts/#reminders) has passed. It says who acknowledged it and when the next one can come. |
+| Still open | The alert is open or acknowledged and no new errors have arrived, a day after the last email or acknowledgement. It says when the last error was and who acknowledged it, if anyone did. See [Reminders](/flarebell/alerts/#reminders). |
 | Back again | The alert was resolved and the error is failing again. |
 | Resolved | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
 

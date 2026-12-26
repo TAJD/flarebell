@@ -636,6 +636,14 @@ describe("error counts", () => {
 	});
 });
 
+describe("a reminder for a quiet alert", () => {
+	it("is listed as still open", async () => {
+		const id = await incident();
+		await email(id, "sent", { transition: "still_open" });
+		expect((await get(`/admin/alerts/${id}`)).text).toContain("<strong>Still open</strong>");
+	});
+});
+
 describe("how an alert ended", () => {
 	const ended = async (at: number | null, by: string | null) => {
 		const id = await incident({ state: "resolved" });

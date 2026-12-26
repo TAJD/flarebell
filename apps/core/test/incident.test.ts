@@ -227,7 +227,9 @@ describe("when a dependency fails", () => {
 	});
 
 	it("gives up retrying after 30 failures, then sends with the next event", async () => {
-		const { stub, record, alarmAt } = setup({ rule: { resolveAfterMin: 10_000 } });
+		// Both of the alert's own timers are past the retries.
+		const rule = { resolveAfterMin: 10_000, cooldownMin: 10_000 };
+		const { stub, record, alarmAt } = setup({ rule });
 		await notifications.fail(true);
 		await record(5);
 		const delays: number[] = [];

@@ -19,7 +19,9 @@ Services and rules are cached, so a change takes a minute or two.
 
 A change also applies to alerts that are already open, at their next error or the next time
 they are due to send a reminder or resolve. So a longer `resolveAfterMin` keeps an open alert
-open for longer, but a shorter one doesn't end it until one of those comes round.
+open for longer, but a shorter one doesn't end it until one of those comes round. A quiet alert
+gets a [daily reminder](/flarebell/alerts/#reminders), so setting `autoResolve` back to `true`
+reaches it within a day, unless `cooldownMin` is longer or the rule is switched off.
 
 ### Rule settings
 

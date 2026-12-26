@@ -210,6 +210,30 @@ describe("reminder emails", () => {
 	});
 });
 
+describe("the reminder for a quiet alert", () => {
+	it.each([
+		[{ nextInMin: 1440 }, "Nobody has acknowledged this yet."],
+		[
+			{ nextInMin: 1440, acked: { by: "sam@example.com", at: START + 60 } },
+			"sam@example.com acknowledged this at 14:03 UTC on 18 Dec 2026.",
+		],
+	])(
+		"says nothing new has arrived, when the last error was and who has it",
+		async (reminder, who) => {
+			const service = await setup("still@x.test");
+			await deliver([{ ...message(service, {}, { transition: "still_open" }), reminder }]);
+			const [email] = await emails.sent();
+			expect(email.text).toContain(`Still open in ${service}`);
+			expect(email.text).toContain(
+				"No new errors in the last 24 hours. 312 errors since 14:02 UTC on 18 Dec 2026, the last one at 14:04 UTC on 18 Dec 2026."
+			);
+			expect(email.text).toContain(`${who} If it stays quiet, the next reminder is in 24 hours.`);
+			expect(email.text).not.toContain("Still failing");
+			expect(email.html).toContain('bgcolor="#f4d320"');
+		}
+	);
+});
+
 describe("failures", () => {
 	it("retries with backoff, and never emails the same person twice", async () => {
 		const service = await setup("bad@x.test", "good@x.test");
