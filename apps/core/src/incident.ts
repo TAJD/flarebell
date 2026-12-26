@@ -381,7 +381,11 @@ export class Incident extends DurableObject<Env> {
 			latest.id = row.id;
 			latest.syncedAt = at;
 			latest.syncedTotal = s.total;
-			latest.dirty = latest.state !== s.state || latest.sampleKey !== s.sampleKey;
+			latest.dirty =
+				latest.state !== s.state ||
+				latest.sampleKey !== s.sampleKey ||
+				// Deleted during the write, so D1 still holds it.
+				(s.error !== undefined && latest.error === undefined);
 		});
 		return true;
 	}

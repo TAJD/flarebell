@@ -360,6 +360,51 @@ describe("the error message the alerts list shows", () => {
 		expect(await row(key)).toMatchObject({ error_message: null });
 	});
 
+	it("is deleted when the time comes while an earlier save waits for the database", async () => {
+		const { record, save, stub, alarm, key, inObject, saved } = setup();
+		await record(2);
+		advance(1);
+		await stub.resolve();
+		await alarm();
+		advance(30 * DAY - 1);
+		const { writing, release } = await inObject((object) => {
+			const db = (object as unknown as { env: Env }).env.DB;
+			const prepare = db.prepare.bind(db);
+			let release = () => {};
+			const gate = new Promise<void>((done) => {
+				release = done;
+			});
+			const writing = new Promise<void>((started) => {
+				let held = false;
+				vi.spyOn(db, "prepare").mockImplementation((sql) => {
+					const statement = prepare(sql);
+					if (held || !sql.includes("INSERT INTO incidents")) return statement;
+					held = true;
+					return {
+						bind: (...values: unknown[]) => ({
+							first: async () => {
+								started();
+								await gate;
+								return statement.bind(...values).first();
+							},
+						}),
+					} as unknown as D1PreparedStatement;
+				});
+			});
+			return { writing, release };
+		});
+		// Its sample arrives late, which saves the alert again.
+		const late = save();
+		await writing;
+		advance(1);
+		const timer = alarm();
+		await vi.waitFor(async () => expect(await saved()).not.toHaveProperty("error"));
+		// Workers only lets the object's own code wake what is waiting in it.
+		await inObject(() => release());
+		await Promise.all([late, timer]);
+		expect(await row(key)).toMatchObject({ error_message: null });
+	});
+
 	it("is cut to 200 characters, without splitting one", async () => {
 		const { stub, key, input } = setup();
 		const long = input(1);
