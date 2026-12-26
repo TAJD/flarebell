@@ -1,0 +1,167 @@
+import type { TestHarness } from "wrangler";
+import type { IncidentState } from "../../src/db/schema";
+import type { Env } from "../../src/env";
+
+export const VERIFY = { pending: "a".repeat(64), confirmed: "b".repeat(64) };
+
+/** One incident for every state, so that a new state can't be added without appearing here. */
+export const ALERTS: Record<IncidentState, string> = {
+	open: "TypeError in GET /orders/:id",
+	regressed: "500 from POST /checkout",
+	acked: "TimeoutError in GET /search",
+	resolved: "RangeError in GET /reports",
+	observing: "Error in GET /observing",
+	expired: "Error in GET /expired",
+};
+
+async function sha256(value: string): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function seed(server: TestHarness): Promise<void> {
+	const { DB, SAMPLES } = await server.getWorker<Env>().getEnv();
+	const now = Math.floor(Date.now() / 1000);
+	const insert = (table: string, row: Record<string, string | number | null>) => {
+		const columns = Object.keys(row);
+		return DB.prepare(
+			`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+		).bind(...Object.values(row));
+	};
+	const stamps = { org_id: "default", created_at: now - 9000, updated_at: now - 9000 };
+
+	const team = (id: string, name: string) => insert("teams", { id, name, ...stamps });
+	const member = async (
+		id: string,
+		teamId: string,
+		email: string,
+		verified: boolean,
+		token?: string
+	) =>
+		insert("team_members", {
+			id,
+			org_id: "default",
+			team_id: teamId,
+			email,
+			verified_at: verified ? now - 8000 : null,
+			created_at: now - 9000,
+			verify_token_hash: token ? await sha256(token) : null,
+			verify_expires_at: token ? now + 3600 : null,
+		});
+	const app = (id: string, teamId: string, heard: number | null = null) =>
+		insert("services", { id, team_id: teamId, name: id, last_heard_at: heard, ...stamps });
+	const integration = (id: string, serviceId: string) =>
+		insert("integrations", { id, service_id: serviceId, environment: "production", ...stamps });
+	const key = (id: string, integrationId: string) =>
+		insert("integration_keys", {
+			id,
+			org_id: "default",
+			integration_id: integrationId,
+			public_key: id,
+			created_at: now - 8000,
+		});
+
+	const incident = (
+		state: IncidentState,
+		{ service = "my-api", environment = "production", sample = null as string | null } = {}
+	) =>
+		insert("incidents", {
+			id: state,
+			org_id: "default",
+			service_id: service,
+			environment,
+			fingerprint: state,
+			title: ALERTS[state],
+			state,
+			count: 1234,
+			first_seen_at: now - 7200,
+			last_seen_at: now - 60,
+			first_seen_version: "v1.2.3",
+			sample_r2_key: sample,
+			updated_at: now,
+		});
+
+	const email = (
+		id: string,
+		incidentId: string | null,
+		status: "sent" | "failed" | "capped",
+		extra: Record<string, string | number> = {}
+	) =>
+		insert("notifications", {
+			id,
+			org_id: "default",
+			incident_id: incidentId,
+			message_id: id,
+			recipient: "oncall@example.com",
+			transition: "open",
+			status,
+			sent_at: now - 3600,
+			...extra,
+		});
+
+	await DB.batch([
+		team("platform", "Platform"),
+		team("shop", "Shop"),
+		await member("m1", "platform", "oncall@example.com", true, VERIFY.confirmed),
+		await member("m2", "platform", "new-starter@example.com", false, VERIFY.pending),
+		await member("m3", "shop", "shop-owner@example.com", false),
+		app("my-api", "platform", now - 120),
+		app("my-shop", "shop"),
+		app("quiet-app", "platform"),
+		app("outside-new", "platform"),
+		app("outside-full", "platform", now - 120),
+		integration("int-new", "outside-new"),
+		integration("int-full", "outside-full"),
+		key("key-1", "int-full"),
+		key("key-2", "int-full"),
+		insert("rules", { id: "off", service_id: "quiet-app", enabled: 0, ...stamps }),
+		insert("unregistered_services", {
+			org_id: "default",
+			name: "forgotten-worker",
+			last_seen_at: now - 300,
+			dropped: 17,
+		}),
+		incident("open", { sample: "with-stack" }),
+		incident("regressed", { service: "my-shop" }),
+		incident("acked", { sample: "status-only", environment: "staging" }),
+		incident("resolved"),
+		incident("observing"),
+		incident("expired"),
+		email("sent", "open", "sent"),
+		email("failed", "open", "failed", { error: "E_RECIPIENT_NOT_ALLOWED" }),
+		email("capped", "open", "capped"),
+		email("waiting", "open", "failed", { missed_since: now - 3600 }),
+		email("caught-up", "open", "failed", { summary_id: "catchup:1" }),
+		email("over", "resolved", "sent", { transition: "resolved" }),
+		email("test:my-api:1", null, "sent", { message_id: "test:my-api:1", transition: "test" }),
+		email("test-failed", null, "failed", {
+			message_id: "test:my-api:1",
+			recipient: "second@example.com",
+			transition: "test",
+			error: "The mail server said no",
+		}),
+		insert("audit_log", {
+			id: "a1",
+			org_id: "default",
+			actor: "admin@example.com",
+			action: "incident.ack",
+			target: "acked",
+			at: now - 1800,
+		}),
+	]);
+
+	await SAMPLES.put(
+		"with-stack",
+		JSON.stringify({
+			error: {
+				name: "TypeError",
+				message: "Cannot read properties of undefined (reading 'total')",
+				stack: "TypeError: Cannot read properties of undefined\n    at total (src/orders.ts:42:18)",
+			},
+		})
+	);
+	await SAMPLES.put(
+		"status-only",
+		JSON.stringify({ method: "GET", route: "/search", status: 500 })
+	);
+}
