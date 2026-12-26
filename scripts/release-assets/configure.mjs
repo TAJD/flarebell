@@ -10,6 +10,11 @@ const KEYS = [
 	"accessTeamDomain",
 	"accessAud",
 ];
+// Left out, the release's own default applies.
+const OPTIONAL = {
+	incidentRetentionDays: "INCIDENT_RETENTION_DAYS",
+	auditRetentionDays: "AUDIT_RETENTION_DAYS",
+};
 const MAY_BE_EMPTY = ["emailFrom", "operatorEmail"];
 const DEFAULT_NAME = "flarebell";
 const NAME_RULE =
@@ -35,7 +40,12 @@ if (values === null || typeof values !== "object" || Array.isArray(values)) {
 
 const problems = [];
 for (const key of Object.keys(values)) {
-	if (!KEYS.includes(key) && key !== "name") problems.push(`unknown key: ${key}`);
+	if (!KEYS.includes(key) && key !== "name" && !(key in OPTIONAL)) {
+		problems.push(`unknown key: ${key}`);
+	}
+}
+for (const key in OPTIONAL) {
+	if (key in values && typeof values[key] !== "string") problems.push(`${key} must be a string`);
 }
 for (const key of KEYS) {
 	if (!(key in values)) problems.push(`missing key: ${key}`);
@@ -118,6 +128,9 @@ config.vars = {
 	ACCESS_TEAM_DOMAIN: values.accessTeamDomain,
 	ACCESS_AUD: values.accessAud,
 };
+for (const [key, variable] of Object.entries(OPTIONAL)) {
+	if (key in values) config.vars[variable] = values[key];
+}
 
 writeFileSync(new URL("wrangler.json", import.meta.url), `${JSON.stringify(config, null, "\t")}\n`);
 console.log("Wrote wrangler.json");

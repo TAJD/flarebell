@@ -21,4 +21,6 @@ export interface Env {
 	ACCESS_TEAM_DOMAIN?: string;
 	ACCESS_AUD?: string;
 	TOKEN_SIGNING_KEY?: string;
+	INCIDENT_RETENTION_DAYS?: string;
+	AUDIT_RETENTION_DAYS?: string;
 }

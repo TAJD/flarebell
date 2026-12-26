@@ -4,6 +4,7 @@ import type { IncidentEvent, RuleConfig } from "../src/incident-types";
 import {
 	type Alert,
 	acknowledge,
+	isOldAndOver,
 	newAlert,
 	nextDueAt,
 	oldestCounted,
@@ -389,5 +390,13 @@ describe("an alert's sample", () => {
 		expect(a).not.toHaveProperty("sampleKey");
 		expect(a).not.toHaveProperty("sampleSavedAt");
 		expect(a).not.toHaveProperty("sampleRetryAt");
+	});
+});
+
+describe("deleting an old alert", () => {
+	it.each(STATES)("is for one that is over, not a %s one", (state) => {
+		const over = state === "resolved" || state === "expired";
+		expect(isOldAndOver(alert(state), T + 1)).toBe(over);
+		expect(isOldAndOver(alert(state), T)).toBe(false);
 	});
 });

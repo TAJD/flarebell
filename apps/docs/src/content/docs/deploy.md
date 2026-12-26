@@ -210,6 +210,7 @@ Fill in the `[vars]` section of `wrangler.production.toml`:
 | `ACCESS_AUD` | The AUD tag from [step 5](#5-protect-the-admin-api-with-access). |
 | `EMAIL_FROM` | Optional. Leave it `""` to send from `alerts@flarebell.example.com` (the host of `PUBLIC_URL`). |
 | `ENVIRONMENT` | A label for this deployment. Set it to `production`. The Worker does not read it yet. |
+| `INCIDENT_RETENTION_DAYS`, `AUDIT_RETENTION_DAYS` | Optional. [How long alerts and the audit log are kept](/flarebell/alerts/#how-long-alerts-are-kept). Older records are permanently deleted. |
 
 Then apply the database migrations and deploy, in this order:
 
@@ -288,7 +289,11 @@ empty. `emailFrom` is explained under [step 6](#6-settings-migrations-and-deploy
 `operatorEmail` should be a verified address. `databaseId` and `kvId` are the IDs printed in
 [step 3](#3-create-the-resources).
 
-There is one optional key, `name`, for a second copy of Flarebell, such as a test or staging
+Two optional keys, `incidentRetentionDays` and `auditRetentionDays`, set
+[how long records are kept](/flarebell/alerts/#how-long-alerts-are-kept), as strings such as
+`"730"`.
+
+The other optional key is `name`, for a second copy of Flarebell, such as a test or staging
 install, in an account that already runs one. It defaults to `flarebell`. Use 1 to 40
 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.
 With any other name, `configure.mjs` uses it for the Worker and the D1 database, and as a
@@ -350,6 +355,13 @@ same order as [step 6](#6-settings-migrations-and-deploy):
 
 To go back to an earlier version, deploy its code or its download. Migrations are not
 undone when you go back.
+
+When you upgrade to a version after v0.3.0, old records start to be deleted: by default,
+alerts that ended and were last seen over 180 days ago, and audit log entries over 365 days
+old. To keep them for longer, set
+[the retention settings](/flarebell/alerts/#how-long-alerts-are-kept) **before** you deploy.
+In your `wrangler.production.toml`, add them under `[vars]`. In a values file, add
+`incidentRetentionDays` and `auditRetentionDays`.
 
 When you upgrade to v0.2.0, copy these from `wrangler.toml` into your
 `wrangler.production.toml`: the `[triggers]` block, `max_retries = 30` on both

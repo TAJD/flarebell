@@ -12,6 +12,7 @@ import {
 	type Email,
 	forgetSample,
 	isActive,
+	isOldAndOver,
 	newAlert,
 	nextDueAt,
 	oldestCounted,
@@ -108,6 +109,22 @@ export class Incident extends DurableObject<Env> {
 		this.save(s);
 		await this.flush();
 		return true;
+	}
+
+	/** For the nightly clean-up. True once nothing is held here about an alert that old. */
+	async expire(lastSeenBefore: number): Promise<boolean> {
+		await this.flushing.catch(() => {});
+		const s = this.load();
+		if (!s) return true;
+		if (isOldAndOver(s, lastSeenBefore)) {
+			await this.forget();
+			return true;
+		}
+		// D1 is behind, so brought up to date it isn't picked again.
+		s.dirty = true;
+		this.save(s);
+		await this.flush();
+		return false;
 	}
 
 	/** As of now, for the alert's page; D1 can be a few minutes behind. */

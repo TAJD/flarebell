@@ -172,6 +172,10 @@ export function forgetSample(alert: Alert): void {
 export const sampleToRenew = (alert: Alert, at: number) =>
 	reached(sampleDueAt(alert), at) ? alert.sampleKey : undefined;
 
+/** Whether an alert is over and was last seen before `time`, so it can be deleted. */
+export const isOldAndOver = ({ state, lastSeenAt }: Alert, time: number) =>
+	(state === "resolved" || state === "expired") && lastSeenAt < time;
+
 /** Does whatever has fallen due. A "resolved" email means the alert has just resolved itself. */
 export function tick(alert: Alert, at: number): Email | undefined {
 	if (reached(errorDueAt(alert), at)) delete alert.error;

@@ -91,6 +91,8 @@ describe("configure.mjs", () => {
 			OPERATOR_EMAIL: "ops@example.com",
 			ACCESS_TEAM_DOMAIN: VALUES.accessTeamDomain,
 			ACCESS_AUD: VALUES.accessAud,
+			INCIDENT_RETENTION_DAYS: "180",
+			AUDIT_RETENTION_DAYS: "365",
 		});
 		expect(config.triggers).toEqual({ crons: ["*/5 * * * *"] });
 		expect(config.queues.consumers).toHaveLength(2);
@@ -100,6 +102,17 @@ describe("configure.mjs", () => {
 		expect(config.ratelimits).toHaveLength(1);
 		expect(config.send_email).toEqual([{ name: "EMAIL" }]);
 		expect(config.assets).toEqual({ directory: "./public" });
+	});
+
+	it("sets how long records are kept, when the values file says", () => {
+		const result = run(writeValues({ ...VALUES, incidentRetentionDays: "730" }));
+		expect(result.status, result.stderr).toBe(0);
+		expect(output().vars).toMatchObject({
+			INCIDENT_RETENTION_DAYS: "730",
+			AUDIT_RETENTION_DAYS: "365",
+		});
+		const bad = run(writeValues({ ...VALUES, auditRetentionDays: 730 }));
+		expect(bad.stderr).toContain("auditRetentionDays must be a string");
 	});
 
 	it("passes a setting added to the template through untouched", () => {
