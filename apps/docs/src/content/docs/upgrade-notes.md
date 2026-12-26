@@ -8,7 +8,7 @@ Read the section for every version between yours and the one you're moving to, t
 
 ## Next version
 
-**What you must do:** nothing.
+**What you must do:** nothing beyond the usual upgrade, which includes a database migration.
 
 **What's fixed:**
 
@@ -17,6 +17,9 @@ Read the section for every version between yours and the one you're moving to, t
   on a "404 Not Found" page. You see the alert, with a note to press the button again.
 - A changed rule, or a change to which environments send email, now also applies to alerts that
   are already open. An alert that opened before you upgrade takes it at its next error.
+- An alert's page and the list count errors since the alert last opened, as its emails do. The
+  page also shows current numbers instead of ones a few minutes old. In the list, an alert with no
+  errors since you upgraded still shows its total since it was first seen.
 
 ## v0.3.0
 

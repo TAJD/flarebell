@@ -63,7 +63,12 @@ export async function seed(server: TestHarness): Promise<void> {
 
 	const incident = (
 		state: IncidentState,
-		{ service = "my-api", environment = "production", sample = null as string | null } = {}
+		{
+			service = "my-api",
+			environment = "production",
+			sample = null as string | null,
+			sinceOpen = null as number | null,
+		} = {}
 	) =>
 		insert("incidents", {
 			id: state,
@@ -74,6 +79,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			title: ALERTS[state],
 			state,
 			count: 1234,
+			count_since_open: sinceOpen,
 			first_seen_at: now - 7200,
 			last_seen_at: now - 60,
 			first_seen_version: "v1.2.3",
@@ -122,7 +128,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			dropped: 17,
 		}),
 		incident("open", { sample: "with-stack" }),
-		incident("regressed", { service: "my-shop" }),
+		incident("regressed", { service: "my-shop", sinceOpen: 12 }),
 		incident("acked", { sample: "status-only", environment: "staging" }),
 		incident("resolved"),
 		incident("observing"),

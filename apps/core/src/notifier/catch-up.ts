@@ -64,7 +64,8 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 		.bind(orgId, recipient, quick, kept)
 		.all<Unsent>();
 	const { results: alerts } = await env.DB.prepare(
-		`SELECT i.id, s.name AS service, i.title, i.environment, i.state, i.count, i.last_seen_at
+		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
+			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at
 		FROM incidents i
 		JOIN services s ON s.id = i.service_id AND s.org_id = i.org_id
 		JOIN team_members m ON m.team_id = s.team_id AND m.org_id = i.org_id

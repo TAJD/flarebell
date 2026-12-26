@@ -15,6 +15,10 @@ This has been tried in Outlook and Gmail. Other mail apps may show each email se
 All alerts are on `https://flarebell.example.com/admin/alerts`. The page lists open
 alerts first, then resolved ones, and you can filter by app. Times are in UTC.
 
+An alert's error count starts again each time it opens, as in its emails. Its own page shows the
+current numbers, and the total since it was first seen when that differs. The list can be a few
+minutes behind.
+
 ## Acknowledge and mark as resolved
 
 Open an alert from the alerts page. If it is open or back again, you can:

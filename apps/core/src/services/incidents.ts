@@ -81,8 +81,8 @@ export async function listServiceOptions({ env, orgId }: ServiceCtx) {
 export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string | null) {
 	const rows = (states: string) =>
 		env.DB.prepare(
-			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
-				i.first_seen_at, i.last_seen_at, ${REACH},
+			`SELECT i.id, i.title, i.state, i.environment, s.name AS service,
+				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at, ${REACH},
 				(SELECT COUNT(*) FROM notifications n
 					WHERE n.org_id = i.org_id AND n.incident_id = i.id
 						AND (n.status = 'sent' OR n.summary_id IS NOT NULL)) AS emails
@@ -113,11 +113,25 @@ export async function listAlerts({ env, orgId }: ServiceCtx, serviceId: string |
 	};
 }
 
+async function currentNumbers(
+	env: ServiceCtx["env"],
+	orgId: string,
+	alert: { service_id: string; environment: string; fingerprint: string }
+) {
+	const name = incidentName(orgId, alert.service_id, alert.environment, alert.fingerprint);
+	try {
+		return await env.INCIDENT.getByName(name).numbers();
+	} catch (err) {
+		console.error("reading an alert's current numbers failed", { err: String(err) });
+	}
+}
+
 export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 	const [found, emails, activity] = await env.DB.batch([
 		env.DB.prepare(
-			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count,
-				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id, ${REACH}
+			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
+				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
+				i.fingerprint, ${REACH}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
@@ -136,15 +150,22 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 	]);
 	const row = found.results[0] as
 		| (Omit<AlertRow, "emails"> & {
+				count_since_open: number | null;
 				service_id: string;
+				fingerprint: string;
 				first_seen_version: string | null;
 				sample_r2_key: string | null;
 		  })
 		| undefined;
 	if (!row) throw new NotFoundError("Alert not found");
 	const object = row.sample_r2_key ? await env.SAMPLES.get(row.sample_r2_key) : null;
+	const current = await currentNumbers(env, orgId, row);
 	return {
 		...row,
+		count: current?.count ?? row.count_since_open ?? row.count,
+		total: current?.total ?? row.count,
+		last_seen_at: current?.lastSeenAt ?? row.last_seen_at,
+		behind: !current,
 		sample: object ? await object.json<ErrorEvent>() : null,
 		emails: emails.results as unknown as AlertEmail[],
 		activity: activity.results as unknown as AlertActivity[],

@@ -1,9 +1,12 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentState } from "../src/db/schema";
+import { incidentName } from "../src/incident-types";
 import worker from "../src/index";
-import { seedMember, seedService } from "./helpers";
+import { DEFAULT_RULE } from "../src/rules-cache";
+import { getAlert } from "../src/services/incidents";
+import { notifications, seedMember, seedService } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";
 const T0 = 1_797_602_520;
@@ -528,5 +531,88 @@ describe("an action's address opened with GET", () => {
 		const followed = await get(res.headers.get("Location") ?? "");
 		expect(followed.res.status).toBe(404);
 		expect(followed.text).toContain("Alert not found");
+	});
+});
+
+describe("error counts", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	async function cameBack() {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(T0 * 1000);
+		await notifications.reset();
+		const fingerprint = `counts-${nextId++}`;
+		const stub = env.INCIDENT.getByName(incidentName("default", "svc", "production", fingerprint));
+		const record = (count: number) =>
+			stub.record({
+				incident: {
+					orgId: "default",
+					serviceId: "svc",
+					serviceName: "svc",
+					environment: "production",
+					fingerprint,
+					title: "Boom",
+				},
+				rule: { ...DEFAULT_RULE, count: 2 },
+				muted: false,
+				events: [{ count, timestamp: Math.floor(Date.now() / 1000) }],
+			});
+		await record(4);
+		await stub.resolve();
+		vi.setSystemTime((T0 + 60) * 1000);
+		const { incidentId } = await record(2);
+		return { id: incidentId, record };
+	}
+
+	const value = (html: string, label: string) =>
+		html.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1];
+	const STALE = "can be a few minutes old";
+
+	it("counts from when the alert came back, as its email does", async () => {
+		const { id } = await cameBack();
+		const email = (await notifications.sent()).at(-1);
+		expect(email).toMatchObject({ transition: "regressed", incident: { count: 2 } });
+
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(value(text, "Errors")).toBe("2");
+		expect(value(text, "Errors since first seen")).toBe("6");
+		expect(text).not.toContain(STALE);
+		expect((await get("/admin/alerts")).text).toContain("<span>2 errors</span>");
+	});
+
+	it("shows the current numbers before the database has them", async () => {
+		const { id, record } = await cameBack();
+		vi.setSystemTime((T0 + 180) * 1000);
+		await record(500);
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(value(text, "Errors")).toBe("502");
+		expect(value(text, "Errors since first seen")).toBe("506");
+		expect(value(text, "Last seen")).toContain("14:05");
+		const list = (await get("/admin/alerts?state=open")).text;
+		expect(list).toContain("Counts and last seen times in the list can be a few minutes behind.");
+	});
+
+	it("shows the database's copy and says so when the alert can't be asked", async () => {
+		const { id, record } = await cameBack();
+		await record(500);
+		const INCIDENT = {
+			getByName: () => ({ numbers: () => Promise.reject(new Error("unavailable")) }),
+		} as unknown as typeof env.INCIDENT;
+		const detail = await getAlert(
+			{ env: { ...env, INCIDENT }, orgId: "default", actor: "admin@x.test" },
+			id
+		);
+		expect(detail).toMatchObject({ count: 2, total: 6, behind: true });
+	});
+
+	it("says the numbers can be old when the alert has none saved", async () => {
+		const id = await incident({ count: 3 });
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(value(text, "Errors")).toBe("3");
+		expect(text).toContain(STALE);
+		expect(value(text, "Errors since first seen")).toBeUndefined();
+		expect((await get("/admin/alerts")).text).toContain("<span>3 errors</span>");
 	});
 });
