@@ -139,7 +139,7 @@ legend { padding: 0; font-weight: 700; }
 .apps li { margin-bottom: 10px; }
 .steps > li { margin-bottom: 24px; }
 .link { display: inline-flex; align-items: center; min-height: 44px; }
-.notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; }
+.notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; --focus: #43271c; }
 .notice > :first-child { margin-top: 0; }
 .notice > :last-child { margin-bottom: 0; }
 .act { margin: 0 0 16px; }

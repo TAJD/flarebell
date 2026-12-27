@@ -70,7 +70,7 @@ export interface AlertEmail {
 
 export interface AlertActivity {
 	actor: string;
-	action: "incident.ack" | "incident.resolve";
+	action: "incident.ack" | "incident.resolve" | "incident.undo_resolve";
 	at: number;
 }
 
@@ -181,7 +181,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		).bind(orgId, id),
 		env.DB.prepare(
 			`SELECT actor, action, at FROM audit_log
-			WHERE org_id = ?1 AND target = ?2 AND action IN ('incident.ack', 'incident.resolve')
+			WHERE org_id = ?1 AND target = ?2 AND action IN ('incident.ack', 'incident.resolve', 'incident.undo_resolve')
 			ORDER BY at DESC, rowid DESC LIMIT ${ACTIVITY_LIMIT}`
 		).bind(orgId, id),
 	]);
@@ -216,7 +216,11 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 	};
 }
 
-async function changeAlert(ctx: ServiceCtx, id: string, action: "ack" | "resolve") {
+async function changeAlert(
+	ctx: ServiceCtx,
+	id: string,
+	action: "ack" | "resolve" | "undo_resolve"
+) {
 	const { env, orgId } = ctx;
 	const row = await env.DB.prepare(
 		`SELECT service_id, environment, fingerprint FROM incidents
@@ -228,10 +232,16 @@ async function changeAlert(ctx: ServiceCtx, id: string, action: "ack" | "resolve
 	const stub = env.INCIDENT.getByName(
 		incidentName(orgId, row.service_id, row.environment, row.fingerprint)
 	);
-	const changed = await (action === "ack" ? stub.ack(ctx.actor) : stub.resolve(ctx.actor));
+	const changed = await {
+		ack: () => stub.ack(ctx.actor),
+		resolve: () => stub.resolve(ctx.actor),
+		undo_resolve: () => stub.undoResolve(),
+	}[action]();
 	if (changed) await audit(ctx, `incident.${action}`, id).run();
 	return changed;
 }
 
 export const acknowledgeAlert = (ctx: ServiceCtx, id: string) => changeAlert(ctx, id, "ack");
 export const resolveAlert = (ctx: ServiceCtx, id: string) => changeAlert(ctx, id, "resolve");
+export const undoResolveAlert = (ctx: ServiceCtx, id: string) =>
+	changeAlert(ctx, id, "undo_resolve");

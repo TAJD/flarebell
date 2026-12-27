@@ -94,7 +94,18 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 
 	await test.step("resolve it", async () => {
 		await press(page, "Mark as resolved");
-		await expect(page.getByRole("status")).toHaveText(`Marked as resolved: ${ALERT}`);
+		await expect(page.getByRole("status")).toContainText(`Marked as resolved: ${ALERT}`);
+	});
+
+	await test.step("undo that, by keyboard", async () => {
+		await page.getByRole("button", { name: "Undo" }).focus();
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("status")).toContainText("Undone.");
+		await press(page, "Mark as resolved");
+		await expect(page.getByRole("status")).toContainText(`Marked as resolved: ${ALERT}`);
+	});
+
+	await test.step("find it under Resolved", async () => {
 		await page.goto("/admin/alerts");
 		await expect(page.getByText("Nothing to review.")).toBeVisible();
 		await page.getByRole("link", { name: "Resolved 1" }).focus();

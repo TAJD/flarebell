@@ -66,6 +66,15 @@ Open an alert from the alerts page. If it is open or back again, you can:
 Marking an acknowledged alert as resolved works too. After you press a button you're back on the
 list, which names the alert and links to it. Its page records who did it and when.
 
+### Undo
+
+After **Mark as resolved**, the message on the list has an **Undo** button. It puts the alert back
+to open, back again or acknowledged, as it was before, and sends no email. Errors that arrived in
+between are counted. The quiet time before it resolves itself starts again from when you press
+**Undo**.
+
+Undo does nothing if the error has already come back. An alert that resolved itself has no undo.
+
 ## How an alert ends
 
 An alert resolves itself after a time without errors, 30 minutes by default, and sends a

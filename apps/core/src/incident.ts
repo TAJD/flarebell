@@ -23,6 +23,7 @@ import {
 	sampleSaved,
 	sampleToRenew,
 	tick,
+	undoResolve,
 } from "./lifecycle";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
@@ -107,6 +108,14 @@ export class Incident extends DurableObject<Env> {
 		const s = this.load();
 		if (!s || !resolve(s, now(), by)) return false;
 		this.clearCounts();
+		this.save(s);
+		await this.flush();
+		return true;
+	}
+
+	async undoResolve(): Promise<boolean> {
+		const s = this.load();
+		if (!s || !undoResolve(s, now())) return false;
 		this.save(s);
 		await this.flush();
 		return true;
