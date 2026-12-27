@@ -103,6 +103,8 @@ export interface IncidentRow {
 	resolved_by: string | null;
 	/** Muted until then. Null when not muted. */
 	muted_until: number | null;
+	/** JSON. Null unless the error was new in a version. */
+	new_in_version: string | null;
 }
 
 export interface IncidentHistoryRow {
@@ -120,8 +122,11 @@ export interface IncidentHistoryRow {
 export interface DeploymentRow {
 	org_id: string;
 	service_id: string;
+	environment: string;
 	version_id: string;
 	tag: string | null;
+	/** When the version was made, if it said. */
+	created_at: number | null;
 	first_seen_at: number;
 }
 

@@ -323,6 +323,7 @@ export class Incident extends DurableObject<Env> {
 			firstSeenAt: s.firstSeenAt,
 			lastSeenAt: s.lastSeenAt,
 			firstSeenVersion: s.firstSeenVersion,
+			newInVersion: s.newInVersion,
 			error: s.error && { name: s.error.name, message: s.error.message },
 		};
 	}
@@ -455,8 +456,8 @@ export class Incident extends DurableObject<Env> {
 			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
 				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, count_since_open,
 				resolved_at, resolved_by, app_fingerprint, error_message, resolve_after_min, error_kind,
-				muted_until)
-			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21
+				muted_until, new_in_version)
+			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
 			WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?2 AND id = ?3)
 			ON CONFLICT (org_id, service_id, environment, fingerprint) DO UPDATE SET
 				title = excluded.title, state = excluded.state, count = excluded.count,
@@ -467,6 +468,7 @@ export class Incident extends DurableObject<Env> {
 				resolve_after_min = excluded.resolve_after_min,
 				error_kind = excluded.error_kind,
 				muted_until = excluded.muted_until,
+				new_in_version = excluded.new_in_version,
 				first_seen_at = MIN(first_seen_at, excluded.first_seen_at),
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
 				sample_r2_key = COALESCE(excluded.sample_r2_key, sample_r2_key)
@@ -493,7 +495,8 @@ export class Incident extends DurableObject<Env> {
 			s.error?.message.slice(0, LIST_MESSAGE_CHARS).replace(/[\uD800-\uDBFF]$/, "") ?? null,
 			s.rule.resolveAfterMin,
 			s.incident.errorKind ?? null,
-			s.mutedUntil ?? null
+			s.mutedUntil ?? null,
+			s.newInVersion ? JSON.stringify(s.newInVersion) : null
 		);
 		const [written] = await this.env.DB.batch<{ id: string }>([
 			upsert,
@@ -529,7 +532,8 @@ export class Incident extends DurableObject<Env> {
 				latest.sampleKey !== s.sampleKey ||
 				latest.mutedUntil !== s.mutedUntil ||
 				// Deleted during the write, so D1 still holds it.
-				(s.error !== undefined && latest.error === undefined);
+				(s.error !== undefined && latest.error === undefined) ||
+				(s.newInVersion !== undefined && latest.newInVersion === undefined);
 		});
 		return true;
 	}

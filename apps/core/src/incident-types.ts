@@ -37,6 +37,24 @@ export interface Version {
 	tag?: string;
 }
 
+/** What says which of two versions is older. */
+export interface VersionAge {
+	id: string;
+	createdAt?: number;
+	/** When its first error happened. Missing on a version that isn't recorded. */
+	heardAt?: number;
+}
+
+export interface KnownVersion extends VersionAge {
+	tag?: string;
+	heardAt: number;
+}
+
+/** The version an error was new in, and when the error was first seen. */
+export interface NewInVersion extends KnownVersion {
+	errorAt: number;
+}
+
 export type QueuedEvent = Omit<ErrorEvent, "errorKind"> & {
 	/** Missing on messages queued before the upgrade. */
 	errorKind?: ErrorKind;
@@ -58,6 +76,10 @@ export interface RecordInput {
 	rule: RuleConfig;
 	muted: boolean;
 	events: IncidentEvent[];
+	/** Kept only if this is the first the alert hears of the error. */
+	newInVersion?: NewInVersion;
+	/** The versions these events came from. */
+	versions?: VersionAge[];
 }
 
 export interface RecordResult {
@@ -79,6 +101,7 @@ export interface NotificationMessage {
 		firstSeenAt: number;
 		lastSeenAt: number;
 		firstSeenVersion?: Version;
+		newInVersion?: NewInVersion;
 		error?: ErrorInfo;
 	};
 	hourlyCap: number;

@@ -66,6 +66,7 @@ A `POST` with a JSON body:
 			"first_seen_at": "2027-01-05T09:28:12.000Z",
 			"last_seen_at": "2027-01-05T09:30:00.000Z",
 			"first_seen_version": "v1.4.0",
+			"new_in_version": null,
 			"error": { "name": "TypeError" }
 		}
 	}
@@ -76,6 +77,8 @@ A `POST` with a JSON body:
 - `status` is `open`, `acknowledged` or `resolved`.
 - `fingerprint` is the one the alert's page shows.
 - `first_seen_version` is a version's tag, or its id if it has no tag, or `null`.
+- `new_in_version` is the tag or id of the version the error is
+  [new in](/flarebell/alerts/#new-in-a-version), or `null`.
 - `error` is `null` when the alert has none.
 
 No one's email address and no stack trace are sent.

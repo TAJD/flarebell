@@ -3,16 +3,21 @@
 
 import type { IncidentState } from "./db/schema";
 import type {
+	IncidentEvent,
 	IncidentIdentity,
+	KnownVersion,
+	NewInVersion,
 	NotificationMessage,
 	RecordInput,
 	RuleConfig,
 	Transition,
+	VersionAge,
 	WebhookEventType,
 } from "./incident-types";
 
 const OBSERVING_EXPIRY_SEC = 30 * 60;
 const MAX_AGE_SEC = 7 * 24 * 60 * 60;
+const NEW_VERSION_SEC = 24 * 60 * 60;
 // Gaps after the first reminder of an open alert, and after each reminder once acknowledged.
 const OPEN_GAPS_MIN = [60, 120, 300];
 const ACKED_GAPS_MIN = [60, 120, 300, 24 * 60];
@@ -35,6 +40,7 @@ export interface Alert {
 	firstSeenAt: number;
 	lastSeenAt: number;
 	firstSeenVersion?: NotificationMessage["incident"]["firstSeenVersion"];
+	newInVersion?: NewInVersion;
 	error?: NotificationMessage["incident"]["error"];
 	notifiedAt: number;
 	notifiedCount: number;
@@ -126,21 +132,63 @@ export const newAlert = (rule: RuleConfig, at: number): Alert => ({
 	dirty: true,
 });
 
+// A time this far out means a wrong clock, so the error must still be able to alert.
+export const errorTime = (timestamp: number, at: number) =>
+	timestamp > at || timestamp < at - MAX_AGE_SEC ? at : timestamp;
+
+/** By when each was made, if both say, and otherwise by when each was first heard from. */
+export function isOlderVersion(a: VersionAge, b: VersionAge): boolean {
+	if (a.createdAt !== undefined && b.createdAt !== undefined) return a.createdAt < b.createdAt;
+	return a.heardAt !== undefined && b.heardAt !== undefined && a.heardAt < b.heardAt;
+}
+
+/**
+ * The mark for an error seen for the first time in `events`: they all come from one version,
+ * which is newer than every other known one, and was first heard from less than a day before.
+ */
+export function newVersionMark(
+	events: Pick<IncidentEvent, "timestamp" | "version">[],
+	known: KnownVersion[],
+	at: number
+): NewInVersion | undefined {
+	const id = events[0]?.version?.id;
+	const version = known.find((v) => v.id === id);
+	if (!version || events.some((e) => e.version?.id !== id)) return;
+	const others = known.filter((v) => v !== version);
+	if (others.length === 0 || !others.every((v) => isOlderVersion(v, version))) return;
+	const errorAt = Math.min(...events.map((e) => errorTime(e.timestamp, at)));
+	if (errorAt - version.heardAt >= NEW_VERSION_SEC) return;
+	return { ...version, errorAt };
+}
+
 export function receive(
 	alert: Alert,
-	{ rule, events }: Pick<RecordInput, "rule" | "events">,
+	{
+		rule,
+		events,
+		newInVersion,
+		versions,
+	}: Pick<RecordInput, "rule" | "events" | "newInVersion" | "versions">,
 	at: number
 ): Received {
 	settleMute(alert, at);
 	alert.rule = rule;
 	if (alert.state === "expired") setState(alert, "observing");
 
+	const mark = alert.newInVersion;
+	// Only an alert that has received nothing has no errors counted.
+	if (alert.total === 0) {
+		if (newInVersion) alert.newInVersion = newInVersion;
+	} else if (mark && versions?.some((v) => v.id !== mark.id && isOlderVersion(v, mark))) {
+		// An older version fails the same way, so the new one didn't bring it.
+		delete alert.newInVersion;
+		alert.dirty = true;
+	}
+
 	let added = 0;
 	const uncounted: Received["uncounted"] = [];
 	for (const event of events) {
-		// A time this far out means a wrong clock, so the error must still be able to alert.
-		const wrong = event.timestamp > at || event.timestamp < at - MAX_AGE_SEC;
-		const second = wrong ? at : event.timestamp;
+		const second = errorTime(event.timestamp, at);
 		const resolvedSince = alert.resolvedAt !== undefined && second < alert.resolvedAt;
 		if (!isActive(alert.state) && !resolvedSince) {
 			uncounted.push({ second, count: event.count });
@@ -410,6 +458,7 @@ function notify(alert: Alert, transition: Transition, at: number): Email | undef
 			firstSeenAt: alert.firstSeenAt,
 			lastSeenAt: alert.lastSeenAt,
 			firstSeenVersion: alert.firstSeenVersion,
+			newInVersion: alert.newInVersion,
 			error: alert.error,
 		},
 		hourlyCap: alert.rule.hourlyCap,

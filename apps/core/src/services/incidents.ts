@@ -1,12 +1,15 @@
 import type { ErrorEvent, ErrorKind } from "@flarebell/shared";
 import { z } from "zod";
 import type { IncidentHistoryRow, IncidentRow, IncidentState } from "../db/schema";
-import { incidentName } from "../incident-types";
+import { incidentName, type NewInVersion } from "../incident-types";
 import { DEFAULT_RULE } from "../rules-cache";
 import { appsOf, now, type ServiceCtx } from "./context";
 import { NotFoundError } from "./errors";
 
 export const IncidentId = z.strictObject({ incidentId: z.string() });
+
+const markOf = ({ new_in_version }: { new_in_version: string | null }) =>
+	new_in_version === null ? null : (JSON.parse(new_in_version) as NewInVersion);
 
 export async function getIncident(ctx: ServiceCtx, { incidentId }: z.output<typeof IncidentId>) {
 	const { env, orgId } = ctx;
@@ -28,6 +31,7 @@ export async function getIncident(ctx: ServiceCtx, { incidentId }: z.output<type
 		firstSeenAt: row.first_seen_at,
 		lastSeenAt: row.last_seen_at,
 		firstSeenVersion: row.first_seen_version,
+		newInVersion: markOf(row),
 		sample: sample ? await sample.json<ErrorEvent>() : null,
 	};
 }
@@ -58,6 +62,8 @@ export interface AlertRow {
 	error_message: string | null;
 	resolve_after_min: number | null;
 	muted_until: number | null;
+	/** JSON. */
+	new_in_version: string | null;
 	emails: number;
 	sends: number;
 	confirmed: number;
@@ -167,7 +173,8 @@ export async function listAlerts(
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service,
 				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at,
-				i.resolved_at, i.resolved_by, i.error_message, i.resolve_after_min, i.muted_until, ${REACH},
+				i.resolved_at, i.resolved_by, i.error_message, i.resolve_after_min, i.muted_until,
+				i.new_in_version, ${REACH},
 				(SELECT COUNT(*) FROM notifications n
 					WHERE n.org_id = i.org_id AND n.incident_id = i.id
 						AND (n.status = 'sent' OR n.summary_id NOT LIKE 'muted:%')) AS emails
@@ -242,7 +249,7 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
 				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
 				i.fingerprint, i.app_fingerprint, i.resolved_at, i.resolved_by, i.resolve_after_min,
-				i.muted_until, ${REACH}
+				i.muted_until, i.new_in_version, ${REACH}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')
@@ -304,6 +311,7 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 		total: current?.total ?? row.count,
 		last_seen_at: current?.lastSeenAt ?? row.last_seen_at,
 		behind: !current,
+		newInVersion: markOf(row),
 		since: current?.since,
 		version:
 			current?.firstSeenVersion ??

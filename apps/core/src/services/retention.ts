@@ -105,6 +105,20 @@ async function deleteOld(
 					AND NOT (summary_id IS NULL AND (status = 'capped' OR missed_since IS NOT NULL))
 				LIMIT ${ROWS_PER_RUN})`
 		).bind(orgId, alertsBefore),
+		// The newest of each app and environment stays, or a quiet app would have nothing to compare
+		// its next version with.
+		env.DB.prepare(
+			`DELETE FROM deployments WHERE org_id = ?1 AND rowid IN (
+				SELECT d.rowid FROM deployments d
+				WHERE d.org_id = ?1 AND d.first_seen_at < ?2
+					AND EXISTS (SELECT 1 FROM deployments n WHERE n.org_id = d.org_id
+						AND n.service_id = d.service_id AND n.environment = d.environment
+						AND (n.first_seen_at, n.version_id) > (d.first_seen_at, d.version_id))
+					AND (d.created_at IS NULL OR EXISTS (SELECT 1 FROM deployments n WHERE n.org_id = d.org_id
+						AND n.service_id = d.service_id AND n.environment = d.environment
+						AND (n.created_at, n.version_id) > (d.created_at, d.version_id)))
+				LIMIT ${ROWS_PER_RUN})`
+		).bind(orgId, alertsBefore),
 		env.DB.prepare(
 			`DELETE FROM audit_log WHERE org_id = ?1 AND id IN
 				(SELECT id FROM audit_log WHERE org_id = ?1 AND at < ?2 LIMIT ${ROWS_PER_RUN})`
