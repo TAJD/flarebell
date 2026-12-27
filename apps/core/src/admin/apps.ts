@@ -1,3 +1,4 @@
+import { PRIVACY_LEVELS, type PrivacyLevel } from "@flarebell/shared";
 import { type Context, Hono } from "hono";
 import { html, raw } from "hono/html";
 import { DEFAULT_ORG_ID } from "../db/schema";
@@ -7,6 +8,7 @@ import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
 import { AddKey, addKey } from "../services/integrations";
 import { PLAN_RESTRICTED, updateMember } from "../services/members";
+import { UpdateService, updateService } from "../services/services";
 import { NoConfirmedMembers, sendTestAlert, TestTooSoon } from "../services/test-alert";
 import type { AdminEnv } from "./access";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
@@ -45,6 +47,7 @@ ol.steps > li { padding-left: 4px; }
 .members .act { margin: 4px 0 8px; }
 main > h2 { margin-top: 32px; }
 .unregistered { margin-top: 32px; }
+.privacy .choice { margin-bottom: 12px; }
 .unreg li { padding: 8px 0; border-top: 1px solid currentColor; }
 .unreg .t { display: block; font-weight: 800; }
 .unreg .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
@@ -253,6 +256,7 @@ interface Notes {
 	email?: EmailCode;
 	keyProblem?: string;
 	testProblem?: string;
+	privacySaved?: boolean;
 }
 
 function emailNotice(code: EmailCode | undefined): Content | "" {
@@ -344,6 +348,38 @@ ${
 ${app.members.some((m) => !m.confirmed) ? html`<p>If a confirmation email hasn't arrived, check Junk and, on Microsoft 365, quarantine.</p>` : ""}`;
 }
 
+const PRIVACY: Record<PrivacyLevel, [name: string, keeps: string]> = {
+	standard: [
+		"Standard",
+		"Keeps the message. Card numbers, IP addresses and tokens are still removed.",
+	],
+	masked: [
+		"Masked",
+		"Replaces ids, numbers and quoted text in the message. Leaves out request headers.",
+	],
+	location: [
+		"Type and location only",
+		"Leaves out the message and request headers. Keeps the error's name and where it happened.",
+	],
+};
+
+function privacyForm(app: App): Content {
+	return html`<h2>Privacy</h2>
+<form class="stack privacy" method="post" action="${setupHref(app.id)}/privacy">
+<fieldset aria-describedby="privacy-hint">
+<legend>What Flarebell keeps from each error</legend>
+<p class="hint" id="privacy-hint">A change applies to new errors within about a minute. Details already stored or emailed stay until they expire. <a href="${DOCS_URL}/personal-data/">Keep personal data out</a></p>
+${PRIVACY_LEVELS.map(
+	(level) =>
+		html`<label class="choice"><input type="radio" name="privacy" value="${level}"${
+			app.privacy === level ? raw(" checked") : ""
+		}><span><strong>${PRIVACY[level][0]}.</strong> ${PRIVACY[level][1]}</span></label>`
+)}
+</fieldset>
+<button class="btn" type="submit">Save privacy level</button>
+</form>`;
+}
+
 function workerSteps(app: App): Content {
 	const [environment = "production"] = app.environments;
 	const options =
@@ -428,11 +464,13 @@ function renderSetup(app: App, env: AdminEnv["Bindings"], notes: Notes): Content
 	return page(
 		app.name,
 		html`${emailNotice(notes.email)}
+${notes.privacySaved ? html`<div class="notice" role="status"><p>Privacy level saved.</p></div>` : ""}
 <p class="note">All times are in UTC.</p>
 ${nobody(app)}
 ${status(app)}
 ${people(app)}
 ${testAlert(app, notes.testProblem)}
+${privacyForm(app)}
 ${app.integration ? outsideSteps(app, env, notes.keyProblem) : workerSteps(app)}`
 	);
 }
@@ -502,17 +540,32 @@ appPages.post("/", async (c) => {
 async function showSetup(
 	c: Context<AdminEnv>,
 	serviceId: string,
-	notes: Omit<Notes, "email"> = {},
+	notes: Omit<Notes, "email" | "privacySaved"> = {},
 	status: 200 | 409 | 422 | 429 = 200
 ) {
 	const app = await getApp(ctxOf(c), serviceId);
 	if (!app) return c.html(renderMissing(), 404);
 	const code = c.req.query("email");
 	const email = code === "sent" || code === "restricted" || code === "failed" ? code : undefined;
-	return c.html(renderSetup(app, c.env, { ...notes, email }), status);
+	const privacySaved = c.req.query("saved") === "privacy";
+	return c.html(renderSetup(app, c.env, { ...notes, email, privacySaved }), status);
 }
 
 appPages.get("/:serviceId", (c) => showSetup(c, c.req.param("serviceId")));
+
+appPages.post("/:serviceId/privacy", async (c) => {
+	const serviceId = c.req.param("serviceId");
+	const body = await c.req.parseBody();
+	const parsed = UpdateService.safeParse({ serviceId, privacy: formText(body, "privacy") });
+	if (!parsed.success) return showSetup(c, serviceId, {}, 422);
+	try {
+		await updateService(ctxOf(c), parsed.data);
+	} catch (err) {
+		if (err instanceof NotFoundError) return c.html(renderMissing(), 404);
+		throw err;
+	}
+	return c.redirect(`${setupHref(serviceId)}?saved=privacy`, 303);
+});
 
 appPages.post("/:serviceId/test", async (c) => {
 	const serviceId = c.req.param("serviceId");

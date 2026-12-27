@@ -458,6 +458,20 @@ describe("details", () => {
 		expect(text).toContain("<pre>TypeError: boom\n  at a (b.ts:1:1)</pre>");
 	});
 
+	it("shows an error stored with no message", async () => {
+		const id = await incident({
+			message: "",
+			sample: {
+				method: "GET",
+				status: 500,
+				error: { name: "TypeError", message: "", stack: "    at a (b.ts:1:1)" },
+			},
+		});
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("<strong>TypeError</strong>");
+		expect(text).not.toContain('class="msg"');
+	});
+
 	it("says when the sample has gone", async () => {
 		const id = await incident();
 		const gone = await incident();

@@ -1,8 +1,8 @@
-import { type ErrorEvent, fingerprint, routeTemplate } from "@flarebell/shared";
+import { fingerprint, routeTemplate } from "@flarebell/shared";
 import { LAST_ATTEMPT, retryDelaySec } from "./backoff";
 import { DEFAULT_ORG_ID } from "./db/schema";
 import type { Env } from "./env";
-import { incidentName } from "./incident-types";
+import { incidentName, type QueuedEvent } from "./incident-types";
 import { describeError } from "./notifier/email";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
@@ -14,11 +14,14 @@ interface Group {
 	service: string;
 	environment: string;
 	fingerprint: string;
-	events: ErrorEvent[];
+	events: QueuedEvent[];
 	indexes: number[];
 }
 
-export async function consumeErrorEvents(batch: MessageBatch<ErrorEvent>, env: Env): Promise<void> {
+export async function consumeErrorEvents(
+	batch: MessageBatch<QueuedEvent>,
+	env: Env
+): Promise<void> {
 	const recorded = await recordEvents(
 		env,
 		batch.messages.map((m) => m.body),
@@ -40,7 +43,7 @@ export async function consumeErrorEvents(batch: MessageBatch<ErrorEvent>, env: E
 
 export async function recordEvents(
 	env: Env,
-	events: ErrorEvent[],
+	events: QueuedEvent[],
 	failed: (err: unknown, indexes: number[]) => Promise<void> = (err) =>
 		reportSelf(env, "consumer", err)
 ): Promise<boolean[]> {
@@ -70,8 +73,8 @@ export async function recordEvents(
 	return recorded;
 }
 
-async function groupEvents(events: ErrorEvent[]): Promise<Group[]> {
-	const fingerprints = await Promise.all(events.map((event) => fingerprint(event)));
+async function groupEvents(events: QueuedEvent[]): Promise<Group[]> {
+	const fingerprints = await Promise.all(events.map((event) => event.group ?? fingerprint(event)));
 	const groups = new Map<string, Group>();
 	events.forEach((event, i) => {
 		const { service, environment } = event;
@@ -137,7 +140,7 @@ async function saveSamples(
 	needsSample: boolean
 ): Promise<string | undefined> {
 	const prefix = [config.orgId, config.id, group.environment, group.fingerprint].join("/");
-	const save = async (event: ErrorEvent) => {
+	const save = async ({ group: _, ...event }: QueuedEvent) => {
 		const key = `${prefix}/${event.timestamp}-${crypto.randomUUID()}.json`;
 		await env.SAMPLES.put(key, JSON.stringify(event), {
 			httpMetadata: { contentType: "application/json" },

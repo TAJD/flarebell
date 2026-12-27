@@ -1,6 +1,5 @@
 import { env } from "cloudflare:test";
-import type { ErrorEvent } from "@flarebell/shared";
-import type { NotificationMessage } from "../src/incident-types";
+import type { NotificationMessage, QueuedEvent } from "../src/incident-types";
 import type { Email } from "../src/notifier/email";
 
 interface Recorder<T> {
@@ -9,7 +8,7 @@ interface Recorder<T> {
 	reset(): Promise<void>;
 }
 
-export const errorEvents = env.ERROR_EVENTS as unknown as Recorder<ErrorEvent>;
+export const errorEvents = env.ERROR_EVENTS as unknown as Recorder<QueuedEvent>;
 export const notifications = env.NOTIFICATIONS as unknown as Recorder<NotificationMessage>;
 export const emails = env.EMAIL as unknown as Recorder<
 	Email & { from: { name: string; email: string }; headers: Record<string, string> }

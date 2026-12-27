@@ -166,6 +166,17 @@ describe("accepting events", () => {
 		expect(sent).toMatchObject({ service: fixture.service, environment: "staging" });
 	});
 
+	it("reduces events to the app's privacy level before queueing them", async () => {
+		const fixture = await createFixture();
+		await env.DB.prepare("UPDATE services SET privacy = 'location' WHERE name = ?")
+			.bind(fixture.service)
+			.run();
+		await post(fixture, [event(), event({ status: 502 })]);
+		const sent = await errorEvents.sent();
+		expect(sent.map((e) => e.error?.message)).toEqual(["", ""]);
+		expect(sent[0].error?.stack).toBe("    at f (a.ts:1:1)");
+	});
+
 	it("drops invalid events, counts them and still sends the valid ones", async () => {
 		const fixture = await createFixture();
 		const spies = spyOnConsole();

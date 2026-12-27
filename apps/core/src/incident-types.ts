@@ -1,4 +1,4 @@
-import type { ErrorInfo } from "@flarebell/shared";
+import type { ErrorEvent, ErrorInfo } from "@flarebell/shared";
 import type { IncidentState } from "./db/schema";
 
 export const incidentName = (
@@ -34,6 +34,11 @@ export interface Version {
 	id: string;
 	tag?: string;
 }
+
+export type QueuedEvent = ErrorEvent & {
+	/** The fingerprint, set by Flarebell. Missing on messages queued before the upgrade. */
+	group?: string;
+};
 
 export interface IncidentEvent {
 	count: number;

@@ -1,4 +1,4 @@
-import type { IntegrationKeyRow, IntegrationRow, TeamMemberRow } from "../db/schema";
+import type { IntegrationKeyRow, IntegrationRow, ServiceRow, TeamMemberRow } from "../db/schema";
 import { DEFAULT_RULE } from "../rules-cache";
 import type { ServiceCtx } from "./context";
 import { listTeams } from "./teams";
@@ -77,7 +77,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 	const { env, orgId } = ctx;
 	const service = await env.DB.prepare(
 		`SELECT s.id, s.name, s.team_id, t.name AS team, s.alert_environments_json AS environments,
-			s.last_heard_at,
+			s.privacy, s.last_heard_at,
 			(SELECT r.params_json FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
 				AND r.enabled = 1 AND r.route_pattern IS NULL) AS rule,
 			${APP_RULE_OFF} AS ruleOff,
@@ -92,6 +92,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 			team_id: string;
 			team: string;
 			environments: string;
+			privacy: ServiceRow["privacy"];
 			last_heard_at: number | null;
 			rule: string | null;
 			ruleOff: number;
@@ -123,6 +124,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		teamId: service.team_id,
 		team: service.team,
 		environments: JSON.parse(service.environments) as string[],
+		privacy: service.privacy,
 		alertAfter: service.ruleOff
 			? service.routeRuleOn
 				? ("some-routes" as const)

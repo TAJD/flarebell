@@ -192,7 +192,9 @@ function formatError({ name, message, stack }: ErrorInfo): string {
 	const format = STACK_FORMATS.find(({ detect }) => lines.some((line) => detect.test(line)));
 	const all = format?.frames(lines) ?? [];
 	const picked = format?.newestLast ? all.slice(-STACK_LINES) : all.slice(0, STACK_LINES);
-	return [`${name}: ${message}`, ...picked.map((line) => `  ${line.trim()}`)].join("\n");
+	return [message ? `${name}: ${message}` : name, ...picked.map((line) => `  ${line.trim()}`)].join(
+		"\n"
+	);
 }
 
 function formatGap(min: number): string {

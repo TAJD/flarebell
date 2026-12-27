@@ -59,6 +59,36 @@ key or token, quoted values and ids all stay as they are.
 
 Catch these errors and report a message of your own.
 
+## Keep less from each error
+
+Each app has a privacy level. Set it under **Privacy** on the app's page, or with the
+[admin API](/flarebell/admin-api/#set-an-apps-privacy-level). New apps start at **Standard**.
+
+| | Standard | Masked | Type and location only |
+| --- | --- | --- | --- |
+| Message | Kept | Ids, numbers and quoted text replaced | Left out |
+| Stack | Kept | Frames kept, other lines masked like the message | Frames only |
+| Path | Kept | Ids replaced with `:id` | Ids replaced with `:id` |
+| Request headers | Kept | Left out | Left out |
+
+What [Flarebell removes](#what-flarebell-removes) is removed at every level.
+
+Masked can't recognise a name that isn't in quotes, and it matches quoted text within one line
+only. If that isn't enough, choose **Type and location only**.
+
+A frame is a line that only says where the code was: a JavaScript `at ...` line or its Firefox
+and Safari form, a Python `File "...", line 12` line, and an Elixir or Erlang line that ends in a
+function and the number of arguments it takes, such as `MyApp.Orders.total/1`. A stack frame in
+another language doesn't count, so **Type and location only** leaves it out.
+
+The level changes what Flarebell queues, stores and emails. Your app still sends the whole error.
+The error's name, `route` and your own `fingerprint` are kept at every level, and alerts group the
+same way at every level, so changing it doesn't open alerts again. A change applies to new errors
+within about a minute. Details already stored or emailed stay until they expire.
+
+If Flarebell can't read an app's settings when an error arrives, it keeps only the type and
+location.
+
 ## Emails are copies
 
 An alert email holds the error message and part of the stack trace. Flarebell can't delete an

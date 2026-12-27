@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { recordEvents } from "../consumer";
 import { DEFAULT_ORG_ID } from "../db/schema";
 import type { Env } from "../env";
+import type { QueuedEvent } from "../incident-types";
+import { prepareEvents } from "../intake";
 import { markHeard } from "../services/activity";
 import { type Issue, validateEvent } from "../validate-event";
 import { signAccessToken, signingKey, verifyAccessToken } from "./access-token";
@@ -132,7 +134,7 @@ ingest.post("/events", async (c) => {
 	});
 	if (rejected.length) console.warn("rejected invalid events", { rejected });
 
-	const recorded = await deliver(c.env, valid);
+	const recorded = await deliver(c.env, await prepareEvents(c.env, valid));
 	if (valid.length > 0 && recorded === 0) return c.json({ error: "Service unavailable" }, 503);
 	if (recorded < valid.length) {
 		console.error("dropped events that could not be recorded", { count: valid.length - recorded });
@@ -140,7 +142,7 @@ ingest.post("/events", async (c) => {
 	return c.json({ accepted: recorded, dropped: events.length - recorded }, 202);
 });
 
-async function deliver(env: Env, events: ErrorEvent[]): Promise<number> {
+async function deliver(env: Env, events: QueuedEvent[]): Promise<number> {
 	if (events.length === 0) return 0;
 	try {
 		await env.ERROR_EVENTS.sendBatch(events.map((body) => ({ body })));

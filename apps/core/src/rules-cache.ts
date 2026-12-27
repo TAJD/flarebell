@@ -1,3 +1,4 @@
+import type { PrivacyLevel } from "@flarebell/shared";
 import { DEFAULT_ORG_ID, type RuleRow, type ServiceRow } from "./db/schema";
 import type { Env } from "./env";
 import type { RuleConfig } from "./incident-types";
@@ -19,6 +20,8 @@ export interface ServiceConfig {
 	orgId: string;
 	name: string;
 	alertEnvironments: string[];
+	/** Unset in settings cached before the upgrade. */
+	privacy?: PrivacyLevel;
 	rules: (RuleConfig & { routePattern: string | null })[];
 }
 
@@ -72,6 +75,7 @@ async function loadServiceConfig(
 		orgId,
 		name: service.name,
 		alertEnvironments: JSON.parse(service.alert_environments_json),
+		privacy: service.privacy,
 		rules: results.map((row) => ({
 			...(JSON.parse(row.params_json) as Pick<RuleConfig, "count" | "windowMin">),
 			routePattern: row.route_pattern,

@@ -1,6 +1,5 @@
-import type { ErrorEvent } from "@flarebell/shared";
 import type { Incident } from "./incident";
-import type { QueuedNotification } from "./incident-types";
+import type { QueuedEvent, QueuedNotification } from "./incident-types";
 import type { TokenReplay } from "./ingest/replay";
 
 export interface Env {
@@ -9,7 +8,7 @@ export interface Env {
 	SAMPLES: R2Bucket;
 	INCIDENT: DurableObjectNamespace<Incident>;
 	TOKEN_REPLAY: DurableObjectNamespace<TokenReplay>;
-	ERROR_EVENTS: Queue<ErrorEvent>;
+	ERROR_EVENTS: Queue<QueuedEvent>;
 	NOTIFICATIONS: Queue<QueuedNotification>;
 	EMAIL: SendEmail;
 	INGEST_LIMIT: RateLimit;
