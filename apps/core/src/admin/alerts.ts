@@ -6,11 +6,13 @@ import type { IncidentState } from "../db/schema";
 import { UNTIL_UNMUTED } from "../lifecycle";
 import { MUTE_LENGTHS } from "../services/alert-actions";
 import type { ServiceCtx } from "../services/context";
-import { NotFoundError } from "../services/errors";
+import { NotFoundError, ValidationError } from "../services/errors";
 import {
 	ALERT_TABS,
 	type AlertActivity,
 	type AlertEmail,
+	type AlertMoment,
+	type AlertNote,
 	type AlertRow,
 	type AlertTab,
 	alertTitle,
@@ -22,18 +24,18 @@ import {
 	tabOf,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
-import { ctxOf, formText } from "./forms";
+import { ctxOf, describedBy, errorSummary, fieldError, formText, type Problem } from "./forms";
 import {
 	ago,
 	type Content,
 	duration,
-	formGuards,
+	formGuardsUpTo,
 	pageHeaders,
 	shell,
 	time,
 	timeSpan,
 } from "./layout";
-import { alertOperations, type Operation, runOperation } from "./operations";
+import { alertOperations, NOTE_MAX, type Operation, runOperation } from "./operations";
 
 type Detail = Awaited<ReturnType<typeof getAlert>>;
 type Listing = Awaited<ReturnType<typeof listAlerts>>;
@@ -61,6 +63,8 @@ const NOTICES = [
 	"undone",
 	"notundone",
 	"undosignin",
+	"noted",
+	"notesignin",
 ] as const;
 
 type Notice = (typeof NOTICES)[number];
@@ -74,6 +78,8 @@ interface Page {
 	detail: Detail | null;
 	view: "list" | "detail";
 	notice?: Notice;
+	/** A note that couldn't be added, as typed, so that it isn't lost. */
+	refused?: { text: string; problem: Problem };
 	/** The alert just acknowledged, resolved or muted, to say so above the list. */
 	done?: { id: string; title: string; notice: DoneNotice };
 	now: number;
@@ -149,6 +155,13 @@ const css = raw(`
 .emails { padding-left: 16px; }
 .emails li { padding: 8px 0; border-top: 1px solid currentColor; }
 .emails span { display: block; }
+.add-note .field { margin-bottom: 8px; }
+.add-note textarea { min-height: 88px; font: inherit; }
+.add-note .ctl { border-color: var(--ink); color: var(--ink); }
+.add-note + * { margin-top: 24px; }
+.happened p { margin: 0; }
+.said { white-space: pre-wrap; }
+.said + p { margin-top: 4px; }
 [data-view="list"] .detail, [data-view="detail"] .list { display: none; }
 [data-view="list"] .row[aria-current="true"] { box-shadow: none; }
 @media (min-width: 900px) {
@@ -181,7 +194,7 @@ const listHref = (filters: Filters, notice?: Notice, alert?: string) =>
 	`/admin/alerts${query(filters, notice, alert)}`;
 const alertHref = (id: string, filters: Filters, notice?: Notice) =>
 	`/admin/alerts/${encodeURIComponent(id)}${query(filters, notice)}`;
-const actionHref = (id: string, action: keyof typeof PRESSES | "mute", filters: Filters) =>
+const actionHref = (id: string, action: keyof typeof PRESSES | "mute" | "note", filters: Filters) =>
 	`/admin/alerts/${encodeURIComponent(id)}/${action}${query(filters)}`;
 
 function frame(
@@ -411,12 +424,25 @@ const EMAIL_LINE: Record<string, string> = {
 const isReminder = (transition: string) =>
 	transition === "still_firing" || transition === "still_open";
 
+const MOMENT_WORDS: Record<AlertMoment["kind"], string> = {
+	open: "Alert opened",
+	regressed: "Alert back again",
+	resolved: "Went quiet and resolved",
+};
+
 type Happening =
 	| { at: number; action: AlertActivity }
+	| { at: number; moment: AlertMoment }
+	| { at: number; note: AlertNote }
 	| { at: number; from: number; transition: string; events: number; emails: AlertEmail[] };
 
-/** Emails and actions, newest first. Reminders with nothing between them are one line. */
-function happenings({ emails, activity }: Pick<Detail, "emails" | "activity">): Happening[] {
+/** Newest first. Reminders with nothing between them are one line. */
+function happenings({
+	emails,
+	activity,
+	moments,
+	notes,
+}: Pick<Detail, "emails" | "activity" | "moments" | "notes">): Happening[] {
 	const sent = new Map<string, AlertEmail[]>();
 	for (const email of emails) {
 		const same = sent.get(email.message_id);
@@ -424,8 +450,13 @@ function happenings({ emails, activity }: Pick<Detail, "emails" | "activity">): 
 		else sent.set(email.message_id, [email]);
 	}
 	const all: Happening[] = [
-		// Actions first, so that one made in the same second as an email counts as after it.
+		// What people did comes first, so that in the same second as an email it counts as after it.
 		...activity.map((action) => ({ at: action.at, action })),
+		...notes.map((note) => ({ at: note.at, note })),
+		// A moment that was emailed is the email's line.
+		...moments
+			.filter((moment) => !sent.has(moment.id))
+			.map((moment) => ({ at: moment.at, moment })),
 		...[...sent.values()].map((group) => {
 			const at = Math.min(...group.map((email) => email.sent_at));
 			return { at, from: at, transition: group[0].transition, events: 1, emails: group };
@@ -480,22 +511,41 @@ ${emails.map(
 </details></li>`;
 }
 
-function whatHappened(detail: Detail): Content {
+function happeningLine(line: Happening): Content {
+	if ("emails" in line) return emailLine(line);
+	if ("note" in line) {
+		return html`<li class="action"><p class="said">${line.note.body}</p>
+<p>Note by ${line.note.actor}, ${time(line.at)}</p></li>`;
+	}
+	const what =
+		"moment" in line
+			? MOMENT_WORDS[line.moment.kind]
+			: `${ACTIVITY_WORDS[line.action.action]} by ${line.action.actor}`;
+	return html`<li class="action">${what}, ${time(line.at)}</li>`;
+}
+
+function noteForm(id: string, filters: Filters, refused: Page["refused"]): Content {
+	const problem = refused?.problem;
+	// The browser drops a newline right after <textarea>, so there is one to drop.
+	return html`<form class="add-note" method="post" action="${actionHref(id, "note", filters)}">
+<div class="field">
+<label for="note">Note</label>
+${fieldError("note", problem)}
+<textarea id="note" name="text" rows="3" required maxlength="${NOTE_MAX}" ${describedBy("note", problem, false)}>
+${refused?.text ?? ""}</textarea>
+</div>
+<button class="ctl" type="submit">Add note</button>
+</form>`;
+}
+
+function whatHappened(detail: Detail, { filters, refused }: Page): Content {
 	const lines = happenings(detail);
 	return html`<h3>What happened</h3>
+${noteForm(detail.id, filters, refused)}
 ${detail.emails.length ? "" : html`<p>No emails have been sent about this alert.</p>`}
 ${detail.olderEmails ? html`<p>Only the latest ${detail.emails.length} emails are shown.</p>` : ""}
-${
-	lines.length
-		? html`<ol class="happened">
-${lines.map((line) =>
-	"emails" in line
-		? emailLine(line)
-		: html`<li class="action">${ACTIVITY_WORDS[line.action.action]} by ${line.action.actor}, ${time(line.at)}</li>`
-)}
-</ol>`
-		: ""
-}`;
+${detail.olderNotes ? html`<p>Only the latest ${detail.notes.length} notes are shown.</p>` : ""}
+${lines.length ? html`<ol class="happened">${lines.map(happeningLine)}</ol>` : ""}`;
 }
 
 function noticeText(detail: Detail, notice: Notice | undefined, now: number): string | undefined {
@@ -504,6 +554,10 @@ function noticeText(detail: Detail, notice: Notice | undefined, now: number): st
 	if (notice === "notmuted" && !muted) return "Nothing changed. This alert wasn't muted.";
 	if (notice === "unmuted" && !muted && detail.activity[0]?.action === "incident.unmute") {
 		return "Unmuted. The next new error sends an email.";
+	}
+	if (notice === "noted" && detail.notes.length > 0) return "Note added.";
+	if (notice === "notesignin") {
+		return "Your note wasn't saved. Write it again and add it.";
 	}
 	if (notice === "signin") {
 		return "Nothing was changed. If you pressed a button and then had to sign in again, press it again if it's still here.";
@@ -598,11 +652,13 @@ ${detail.total > detail.count ? html`<dt>Errors since first seen</dt><dd>${detai
 ${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}`;
 }
 
-function details(detail: Detail, { filters, notice, now }: Page, ownPage: boolean): Content {
+function details(detail: Detail, page: Page, ownPage: boolean): Content {
+	const { filters, notice, refused, now } = page;
 	const noticeLine = noticeText(detail, notice, now);
 	// Focusable, because it scrolls on its own beside the list.
 	return html`<section class="detail" id="alert" tabindex="0" aria-labelledby="detail-title">
 ${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>` : ""}
+${refused ? errorSummary([["note", refused.problem]]) : ""}
 <a class="back" href="${listHref(filters)}">All alerts</a>
 ${
 	ownPage
@@ -620,7 +676,7 @@ ${actions(detail, filters, now)}
 <h3>Error</h3>
 ${sampleBlock(detail.sample)}
 ${facts(detail)}
-${whatHappened(detail)}
+${whatHappened(detail, page)}
 ${ownPage ? html`<p>All times are in UTC.</p>` : ""}
 </section>`;
 }
@@ -684,7 +740,7 @@ function readFilters(c: Context<AdminEnv>, services: Service[]): Filters {
 	};
 }
 
-async function show(c: Context<AdminEnv>, id: string | undefined) {
+async function show(c: Context<AdminEnv>, id: string | undefined, refused?: Page["refused"]) {
 	const ctx = ctxOf(c);
 	const services = await listServiceOptions(ctx);
 	const filters = readFilters(c, services);
@@ -731,12 +787,15 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 			detail,
 			view: id ? "detail" : "list",
 			notice,
+			refused,
 			now: at,
-		})
+		}),
+		refused ? 400 : 200
 	);
 }
 
-for (const guard of formGuards) alertPages.post("*", guard);
+// The longest note, encoded as a form sends it, is nearly 20 KB.
+for (const guard of formGuardsUpTo(64 * 1024)) alertPages.post("*", guard);
 
 alertPages.get("/", (c) => show(c, undefined));
 alertPages.get("/:id", (c) => show(c, c.req.param("id")));
@@ -779,15 +838,16 @@ const toAlert =
 		alertHref(id, filters, changed ? done : unchanged);
 
 // Access drops the POST when it sends someone to sign in, then brings them back here with GET.
-async function lost(c: Context<AdminEnv>) {
+async function lost(c: Context<AdminEnv>, notice: Notice = "signin") {
 	const filters = readFilters(c, await listServiceOptions(ctxOf(c)));
-	return c.redirect(alertHref(c.req.param("id") ?? "", filters, "signin"), 303);
+	return c.redirect(alertHref(c.req.param("id") ?? "", filters, notice), 303);
 }
 
-alertPages.get("/:id/ack", lost);
-alertPages.get("/:id/resolve", lost);
-alertPages.get("/:id/mute", lost);
-alertPages.get("/:id/unmute", lost);
+alertPages.get("/:id/ack", (c) => lost(c));
+alertPages.get("/:id/resolve", (c) => lost(c));
+alertPages.get("/:id/mute", (c) => lost(c));
+alertPages.get("/:id/unmute", (c) => lost(c));
+alertPages.get("/:id/note", (c) => lost(c, "notesignin"));
 // Undo is on the list, so that's where it can be pressed again.
 alertPages.get("/:id/undo", async (c) => {
 	const filters = readFilters(c, await listServiceOptions(ctxOf(c)));
@@ -797,6 +857,23 @@ alertPages.post("/:id/undo", (c) => press(c, PRESSES.undo, toAlert("undone", "no
 alertPages.post("/:id/ack", (c) => press(c, PRESSES.ack, toList("acked", "unchanged")));
 alertPages.post("/:id/resolve", (c) => press(c, PRESSES.resolve, toList("resolved", "unchanged")));
 alertPages.post("/:id/unmute", (c) => press(c, PRESSES.unmute, toAlert("unmuted", "notmuted")));
+alertPages.post("/:id/note", async (c) => {
+	const id = c.req.param("id");
+	const text = formText(await c.req.parseBody(), "text");
+	try {
+		return await press(
+			c,
+			async (ctx, alertId) => {
+				await runOperation(alertOperations.note, ctx, { alertId, text });
+				return true;
+			},
+			toAlert("noted", "noted")
+		);
+	} catch (err) {
+		if (!(err instanceof ValidationError)) throw err;
+		return show(c, id, { text, problem: { message: err.issues[0].message } });
+	}
+});
 alertPages.post("/:id/mute", async (c) => {
 	const chosen = formText(await c.req.parseBody(), "for");
 	const length = MUTE_LENGTHS.find(({ id }) => id === chosen);

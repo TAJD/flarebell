@@ -13,6 +13,7 @@ import m0012 from "../migrations/0012_service_privacy.sql?raw";
 import m0013 from "../migrations/0013_incident_error_kind.sql?raw";
 import m0014 from "../migrations/0014_rule_error_kind.sql?raw";
 import m0015 from "../migrations/0015_incident_mute.sql?raw";
+import m0016 from "../migrations/0016_incident_history.sql?raw";
 
 export const MIGRATIONS = [
 	m0001,
@@ -30,4 +31,5 @@ export const MIGRATIONS = [
 	m0013,
 	m0014,
 	m0015,
+	m0016,
 ];

@@ -42,11 +42,28 @@ From the top, an alert's page shows:
 - The error message and stack trace.
 - The app, the request and its status, the version it was first seen on, when it was first and
   last seen, and its fingerprint.
-- **What happened**: emails and button presses, newest first. Reminders in a row are one line.
-  Open a line to see who got each email, and whether it was sent.
+- [**What happened**](#notes-and-the-timeline): the alert's timeline and notes.
 
 An alert's error count starts again each time it opens, as in its emails. Its page shows the
 current numbers, and the total since it was first seen when that differs. Times are in UTC.
+
+## Notes and the timeline
+
+**What happened** on an alert's page lists, newest first:
+
+- when the alert opened, came back, and went quiet and resolved by itself,
+- the emails sent about it. Open a line to see who got each one, and whether it was sent.
+  Reminders in a row are one line.
+- who acknowledged, resolved, muted or unmuted it, and who undid a resolve,
+- notes.
+
+Write a note, such as "rolled back to v1.2.2", in the box under **What happened** and press
+**Add note**. A note is plain text of up to 2,000 characters, and can't be edited or deleted.
+It stays when the alert resolves and comes back, so the next person to see the error can read
+it. The page shows the latest 100 notes.
+
+Anyone who can sign in can read the timeline and its notes. They are
+[deleted with the alert](#how-long-alerts-are-kept), so keep anything secret out of them.
 
 ## Find an error in your own app
 
@@ -155,8 +172,8 @@ Each night Flarebell permanently deletes its old records. Two settings in `[vars
 
 | Setting | Default | What is deleted |
 | --- | --- | --- |
-| `INCIDENT_RETENTION_DAYS` | 180 | Alerts that are resolved, or never opened, with the record of their emails. An alert's age is counted from when its error was last seen or when it was resolved, whichever is later. The record of other emails, such as summaries and tests, goes at the same age. |
-| `AUDIT_RETENTION_DAYS` | 365 | The audit log: who changed what, and who acknowledged, resolved or muted an alert. |
+| `INCIDENT_RETENTION_DAYS` | 180 | Alerts that are resolved, or never opened, with their timeline, notes and the record of their emails. An alert's age is counted from when its error was last seen or when it was resolved, whichever is later. The record of other emails, such as summaries and tests, goes at the same age. |
+| `AUDIT_RETENTION_DAYS` | 365 | The audit log: who changed what, and who acknowledged, resolved, muted or added a note to an alert. |
 
 - Each is a whole number of days from 30 to 3653 (10 years). Left out or empty means the
   default. If either is anything else, nothing is deleted and the operator is emailed once a
@@ -170,7 +187,7 @@ Each night Flarebell permanently deletes its old records. Two settings in `[vars
   goes on later nights.
 - A longer period means a bigger D1 database, which can hold 500 MB on the Workers Free plan.
   It also means you keep personal data for longer: the email addresses of the people who were
-  emailed or who made changes, and the titles of alerts.
+  emailed, who made changes or wrote notes, the notes, and the titles of alerts.
 
 How long an alert keeps its message and stack trace is
 [a separate, shorter limit](#how-long-error-details-are-kept).

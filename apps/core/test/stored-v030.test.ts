@@ -121,6 +121,12 @@ describe("an alert saved by v0.3.0", () => {
 			reminders: 0,
 			retryAt: undefined,
 		});
+		const { results } = await env.DB.prepare(
+			`SELECT h.kind, h.at FROM incident_history h
+			JOIN incidents i ON i.org_id = h.org_id AND i.id = h.incident_id
+			WHERE h.org_id = 'default' AND i.fingerprint = 'open'`
+		).all();
+		expect(results).toEqual([{ kind: "resolved", at: T + 3600 }]);
 	});
 
 	it("can be acknowledged, keeping who did it", async () => {

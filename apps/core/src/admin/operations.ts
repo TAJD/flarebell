@@ -2,6 +2,7 @@ import { ERROR_KINDS } from "@flarebell/shared";
 import { z } from "zod";
 import {
 	acknowledgeAlert,
+	addNote,
 	MUTE_LENGTHS,
 	muteAlert,
 	resolveAlert,
@@ -117,6 +118,15 @@ const AlertList = z.strictObject({
 	tab: z.literal(ALERT_TABS.map((tab) => tab.id)),
 	errorKind: z.enum(ERROR_KINDS).nullable(),
 });
+export const NOTE_MAX = 2000;
+const Note = AlertId.extend({
+	text: z
+		.string()
+		.overwrite((text) => text.replaceAll("\r\n", "\n"))
+		.trim()
+		.min(1, "Write the note first.")
+		.max(NOTE_MAX, `A note can be at most ${NOTE_MAX.toLocaleString("en-US")} characters.`),
+});
 const Mute = AlertId.extend({ for: z.literal(MUTE_LENGTHS.map((length) => length.id)) });
 
 export const alertOperations = {
@@ -141,6 +151,9 @@ export const alertOperations = {
 		(ctx, { alertId }) => undoResolveAlert(ctx, alertId),
 		{ forKeys: true }
 	),
+	note: operation("alert.note", Note, (ctx, { alertId, text }) => addNote(ctx, alertId, text), {
+		forKeys: true,
+	}),
 	mute: operation(
 		"alert.mute",
 		Mute,

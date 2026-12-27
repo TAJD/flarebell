@@ -104,6 +104,18 @@ export interface IncidentRow {
 	muted_until: number | null;
 }
 
+export interface IncidentHistoryRow {
+	id: string;
+	org_id: string;
+	incident_id: string;
+	kind: "open" | "regressed" | "resolved" | "note";
+	/** Who wrote the note. Null unless a note. */
+	actor: string | null;
+	/** The note's text. Null unless a note. */
+	body: string | null;
+	at: number;
+}
+
 export interface DeploymentRow {
 	org_id: string;
 	service_id: string;

@@ -37,6 +37,10 @@ async function alert(id: string, { state = "resolved", lastSeenAt = ALERT_CUT - 
 			VALUES (?1, 'default', 'svc', 'production', ?1, 't', ?2, 1, ?3, ?3, ?3)`
 		).bind(id, state, lastSeenAt),
 		sentRow(`email-${id}`, { incidentId: id }),
+		env.DB.prepare(
+			`INSERT INTO incident_history (id, org_id, incident_id, kind, actor, body, at)
+			VALUES (?1, 'default', ?2, 'note', 'a@x.test', 'n', 1)`
+		).bind(`note-${id}`, id),
 	]);
 }
 
@@ -64,7 +68,7 @@ const audit = (id: string, at: number) =>
 		.bind(id, at)
 		.run();
 
-const ids = async (table: "incidents" | "notifications" | "audit_log") =>
+const ids = async (table: "incidents" | "notifications" | "audit_log" | "incident_history") =>
 	(await env.DB.prepare(`SELECT id FROM ${table} ORDER BY id`).all<{ id: string }>()).results.map(
 		(r) => r.id
 	);
@@ -86,7 +90,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
 	await env.DB.batch(
-		["notifications", "incidents", "audit_log"].map((table) =>
+		["notifications", "incidents", "audit_log", "incident_history"].map((table) =>
 			env.DB.prepare(`DELETE FROM ${table}`)
 		)
 	);
@@ -117,6 +121,7 @@ describe("old alerts", () => {
 		const kept = ["acked", "observing", "on-the-cut-off", "open", "regressed"];
 		expect(await ids("incidents")).toEqual(kept);
 		expect(await ids("notifications")).toEqual(kept.map((id) => `email-${id}`));
+		expect(await ids("incident_history")).toEqual(kept.map((id) => `note-${id}`));
 	});
 
 	it.each([

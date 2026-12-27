@@ -369,26 +369,17 @@ describe("the error message the alerts list shows", () => {
 		advance(30 * DAY - 1);
 		const { writing, release } = await inObject((object) => {
 			const db = (object as unknown as { env: Env }).env.DB;
-			const prepare = db.prepare.bind(db);
+			const batch = db.batch.bind(db);
 			let release = () => {};
 			const gate = new Promise<void>((done) => {
 				release = done;
 			});
+
 			const writing = new Promise<void>((started) => {
-				let held = false;
-				vi.spyOn(db, "prepare").mockImplementation((sql) => {
-					const statement = prepare(sql);
-					if (held || !sql.includes("INSERT INTO incidents")) return statement;
-					held = true;
-					return {
-						bind: (...values: unknown[]) => ({
-							first: async () => {
-								started();
-								await gate;
-								return statement.bind(...values).first();
-							},
-						}),
-					} as unknown as D1PreparedStatement;
+				vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+					started();
+					await gate;
+					return batch(statements);
 				});
 			});
 			return { writing, release };

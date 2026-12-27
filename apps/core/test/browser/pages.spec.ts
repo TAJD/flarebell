@@ -140,6 +140,24 @@ test.describe("with apps and alerts", () => {
 			},
 			see: "To oncall@example.com",
 		},
+		{
+			name: "note added",
+			open: at("/admin/alerts/open?notice=noted"),
+			see: "Note added.",
+		},
+		{
+			name: "note refused",
+			open: submit("/admin/alerts/open", "Add note", (page) =>
+				page.getByLabel("Note", { exact: true }).fill("  ")
+			),
+			see: "Write the note first.",
+			status: 400,
+		},
+		{
+			name: "note lost to signing in",
+			open: at("/admin/alerts/open/note"),
+			see: "Your note wasn't saved.",
+		},
 		{ name: "regressed alert", open: at("/admin/alerts/regressed"), see: "Nobody was emailed:" },
 		{
 			name: "acknowledged alert",
@@ -350,6 +368,26 @@ test.describe("the alert page's layout", () => {
 		};
 		const few = await height("few-emails");
 		expect(Math.abs((await height("many-emails")) - few)).toBeLessThanOrEqual(48);
+	});
+
+	test.describe("without JavaScript", () => {
+		test.use({ javaScriptEnabled: false });
+
+		test("adds a note by keyboard", async ({ page }) => {
+			await page.goto("/admin/alerts/two-lines");
+			await page.getByLabel("Note", { exact: true }).focus();
+			await page.keyboard.type("Rolled back to v1.2.2");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("Watching it.");
+			await page.keyboard.press("Tab");
+			await expect(page.getByRole("button", { name: "Add note" })).toBeFocused();
+			await page.keyboard.press("Enter");
+			await expect(page.getByRole("status")).toHaveText("Note added.");
+			await expect(page.locator(".said")).toHaveText("Rolled back to v1.2.2\nWatching it.", {
+				useInnerText: true,
+			});
+			await expect(page.getByText(/^Note by admin@example\.com, /)).toBeVisible();
+		});
 	});
 
 	test("keeps the person's place on a desktop", async ({ page, viewport }) => {

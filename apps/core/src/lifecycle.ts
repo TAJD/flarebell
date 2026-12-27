@@ -74,6 +74,15 @@ export interface Received {
 const isFiring = (state: IncidentState) => state === "open" || state === "regressed";
 export const isActive = (state: IncidentState) => isFiring(state) || state === "acked";
 
+/** What the alert has just done by itself. A person's resolve or undo is in the audit log. */
+export function momentOf(
+	before: IncidentState,
+	after: IncidentState
+): "open" | "regressed" | "resolved" | undefined {
+	if (isActive(before)) return after === "resolved" ? after : undefined;
+	if (after === "open" || after === "regressed") return after;
+}
+
 export const newAlert = (rule: RuleConfig, at: number): Alert => ({
 	rule,
 	state: "observing",
