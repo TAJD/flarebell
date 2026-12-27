@@ -218,6 +218,10 @@ described in [the client's guide](/flarebell/send-typescript/#a-serverless-funct
 The client removes [some personal data](/flarebell/personal-data/) before anything leaves your
 server.
 
+A browser error carries [your server's version](/flarebell/send-other/#send-a-version), if it
+sends one, because a report from a page can't set it. A page loaded before your last deploy is
+older than that version says.
+
 ## Check that it works
 
 Add a button to a page of your own that throws, and deploy it:

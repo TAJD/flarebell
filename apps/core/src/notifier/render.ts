@@ -1,6 +1,6 @@
 import type { ErrorInfo } from "@flarebell/shared";
 import type { IncidentState } from "../db/schema";
-import type { NotificationMessage } from "../incident-types";
+import type { NewInVersion, NotificationMessage } from "../incident-types";
 import type { Email } from "./email";
 
 const STACK_LINES = 5;
@@ -220,6 +220,17 @@ function reminderText(
 	return `${who} ${condition}, the next reminder is in ${formatGap(nextInMin)}.`;
 }
 
+/** Flarebell knows a version only from its errors, so this never speaks of a deploy. */
+export function newInText({ id, tag, heardAt, errorAt }: NewInVersion): string {
+	const gap = errorAt - heardAt;
+	const before = gap < 60 ? "less than a minute" : formatGap(Math.floor(gap / 60));
+	const heard =
+		gap > 0
+			? `Flarebell first heard from this version ${before} before this error.`
+			: "This was the first error from that version.";
+	return `New in ${oneLine(tag || id)}. ${heard}`;
+}
+
 export function renderAlert(message: NotificationMessage, publicUrl: string): Content {
 	const { transition, incident } = message;
 	const errors = formatCount(incident.count, "error");
@@ -262,6 +273,9 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 		},
 		[
 			...(headline ? [{ text: headline, strong: true }] : []),
+			...(transition === "open" && incident.newInVersion
+				? [{ text: newInText(incident.newInVersion) }]
+				: []),
 			{ text: `${summary}\n${firstSeen}` },
 			...(message.reminder
 				? [{ text: reminderText(message.reminder, transition === "still_open") }]

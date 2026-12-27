@@ -84,6 +84,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			message = null as string | null,
 			quietFor = 60,
 			errorKind = null as string | null,
+			newInVersion = null as string | null,
 		} = {}
 	) =>
 		insert("incidents", {
@@ -104,6 +105,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			last_seen_at: now - quietFor,
 			error_message: message,
 			first_seen_version: "v1.2.3",
+			new_in_version: newInVersion,
 			sample_r2_key: sample,
 			updated_at: now,
 		});
@@ -222,6 +224,13 @@ export async function seed(server: TestHarness): Promise<void> {
 			sample: "with-stack",
 			appFingerprint: "checkout".repeat(25),
 			message: `Cannot read ${"properties".repeat(19)}`,
+			// Long and unbroken, so that the page scan proves it wraps.
+			newInVersion: JSON.stringify({
+				id: "v2",
+				tag: `release-${"candidate".repeat(10)}`,
+				heardAt: now - 7440,
+				errorAt: now - 7200,
+			}),
 		}),
 		incident("regressed", { service: "my-shop", sinceOpen: 12, quietFor: 5 * 3600 }),
 		incident("acked", { sample: "status-only", environment: "staging" }),

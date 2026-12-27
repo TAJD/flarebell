@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import type { IncidentState } from "../db/schema";
 import { UNTIL_UNMUTED } from "../lifecycle";
+import { newInText } from "../notifier/render";
 import { MUTE_LENGTHS } from "../services/alert-actions";
 import type { ServiceCtx } from "../services/context";
 import { NotFoundError, ValidationError } from "../services/errors";
@@ -738,6 +739,7 @@ ${
 		: html`<h2 id="detail-title">${detail.title}</h2>`
 }
 <p class="lede">${sentence(detail, now)}</p>
+${detail.newInVersion ? html`<p class="lede">${newInText(detail.newInVersion)}</p>` : ""}
 ${
 	isMuted(detail, now)
 		? html`<p class="lede">${mutedWords(detail.muted_until as number)}. No emails are sent about it.</p>`

@@ -44,8 +44,42 @@ From the top, an alert's page shows:
   last seen, and its fingerprint.
 - [**What happened**](#notes-and-the-timeline): the alert's timeline and notes.
 
+Under the first sentence, an alert can also say that its error is
+[new in a version](#new-in-a-version).
+
 An alert's error count starts again each time it opens, as in its emails. Its page shows the
 current numbers, and the total since it was first seen when that differs. Times are in UTC.
+
+## New in a version
+
+When your app [sends a version](/flarebell/send-other/#send-a-version) with its errors, the
+alert's page and its first email can say that the error is new in one:
+
+> New in v1.2.3. Flarebell first heard from this version 4 minutes before this error.
+
+It says so when all of these are true:
+
+- It's the first time Flarebell has seen the error, and the errors that arrived together then
+  were all from that version.
+- Flarebell already knew an older version of the app in that environment. The first version it
+  hears from marks nothing.
+- That version is the newest one it knows.
+- It first heard from the version less than 24 hours before the error.
+
+If the same error later arrives from an older version, the mark goes, because the new version
+didn't bring it. An email already sent isn't corrected.
+
+What it can't know:
+
+- Flarebell learns of a version from its first error, not from your deploy. It doesn't know when
+  a version went live.
+- Which version is older comes from each version's `timestamp`, which the Hono middleware sends.
+  Without one, Flarebell goes by which it heard from first. An old version that had never sent an
+  error then looks new when it first does.
+- A [browser error](/flarebell/send-browser/) carries the version of the server that passed it
+  on, not of the page that failed, which can be older.
+- Flarebell remembers up to 200 versions for each app and environment, and records no more until
+  [old ones are deleted](#how-long-alerts-are-kept).
 
 ## Notes and the timeline
 
@@ -172,7 +206,7 @@ Each night Flarebell permanently deletes its old records. Two settings in `[vars
 
 | Setting | Default | What is deleted |
 | --- | --- | --- |
-| `INCIDENT_RETENTION_DAYS` | 180 | Alerts that are resolved, or never opened, with their timeline, notes and the record of their emails. An alert's age is counted from when its error was last seen or when it was resolved, whichever is later. The record of other emails, such as summaries and tests, goes at the same age. |
+| `INCIDENT_RETENTION_DAYS` | 180 | Alerts that are resolved, or never opened, with their timeline, notes and the record of their emails. An alert's age is counted from when its error was last seen or when it was resolved, whichever is later. The record of other emails, such as summaries and tests, goes at the same age. So do the [versions](#new-in-a-version) first heard from before then, but for the newest of each app and environment. |
 | `AUDIT_RETENTION_DAYS` | 365 | The audit log: who changed what, and who acknowledged, resolved, muted or added a note to an alert. |
 
 - Each is a whole number of days from 30 to 3653 (10 years). Left out or empty means the

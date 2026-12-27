@@ -2,11 +2,13 @@ import { fingerprint, routeTemplate } from "@flarebell/shared";
 import { LAST_ATTEMPT, retryDelaySec } from "./backoff";
 import { DEFAULT_ORG_ID } from "./db/schema";
 import type { Env } from "./env";
-import { incidentName, type QueuedEvent } from "./incident-types";
+import { incidentName, type QueuedEvent, type VersionAge } from "./incident-types";
+import { newVersionMark } from "./lifecycle";
 import { describeError } from "./notifier/email";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 import { markHeard, noteUnregistered } from "./services/activity";
+import { createdAt, versionLookup } from "./services/versions";
 import { errorTitle } from "./title";
 
 const SAMPLE_RATE = 0.01;
@@ -52,10 +54,12 @@ export async function recordEvents(
 	const groups = await groupEvents(events);
 	const heard = new Map<string, string>();
 	const dropped = new Map<string, number>();
+	const at = Math.floor(Date.now() / 1000);
+	const versionsOf = versionLookup(env, events, at);
 	await Promise.all(
 		groups.map(async (group) => {
 			try {
-				const config = await recordGroup(env, group);
+				const config = await recordGroup(env, group, versionsOf, at);
 				for (const i of group.indexes) recorded[i] = true;
 				if (config) heard.set(config.id, config.orgId);
 				else {
@@ -94,7 +98,12 @@ async function groupEvents(events: QueuedEvent[]): Promise<Group[]> {
 	return [...groups.values()];
 }
 
-async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null> {
+async function recordGroup(
+	env: Env,
+	group: Group,
+	versionsOf: ReturnType<typeof versionLookup>,
+	at: number
+): Promise<ServiceConfig | null> {
 	const config = await getServiceConfig(env, group.service);
 	if (!config) {
 		console.warn("dropped events for an unregistered service", { service: group.service });
@@ -105,6 +114,12 @@ async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null
 	const incident = env.INCIDENT.getByName(
 		incidentName(config.orgId, config.id, group.environment, group.fingerprint)
 	);
+	const known = (await versionsOf(config, group.environment)) ?? [];
+	const versions = group.events.flatMap(({ version }): VersionAge[] => {
+		if (!version?.id) return [];
+		const found = known.find(({ id }) => id === version.id);
+		return [found ?? { id: version.id, createdAt: createdAt(version.timestamp, at) }];
+	});
 	const result = await incident.record({
 		incident: {
 			orgId: config.orgId,
@@ -125,6 +140,8 @@ async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null
 			version,
 			error,
 		})),
+		newInVersion: newVersionMark(group.events, known, at),
+		versions,
 	});
 	try {
 		const key = await saveSamples(env, config, group, result.needsSample);

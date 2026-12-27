@@ -22,6 +22,9 @@ Flarebell. Use that address in mail rules.
 | Back again | The alert was resolved and the error is failing again. |
 | Resolved | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
 
+A new alert email says under the message if the error is
+[new in a version](/flarebell/alerts/#new-in-a-version) of your app.
+
 An alert email shows the error message, how many errors and since when, a **See the alert**
 button and then the top of the stack:
 

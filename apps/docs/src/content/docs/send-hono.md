@@ -38,7 +38,9 @@ your project; there is no package to install.
    unknown name are dropped, and the name is listed under **Not connected yet** on the
    Apps list.
 
-4. Deploy with a tag to see a readable version in alerts:
+4. Deploy with a tag to see a readable version in alerts. The `version_metadata` binding sends
+   each deploy's version, so alerts can also say when an error is
+   [new in one](/flarebell/alerts/#new-in-a-version):
 
    ```bash
    wrangler deploy --tag v1.2.3

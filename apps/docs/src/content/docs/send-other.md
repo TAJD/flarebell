@@ -77,6 +77,22 @@ Do these steps in your own code.
    time it arrived. Errors dated before an alert was resolved don't reopen it, so an app with a
    slow clock can miss a "back again" email until its clock passes that time.
 
+## Send a version
+
+Add `version` to each event, so that an alert can show it and say when an error is
+[new in a version](/flarebell/alerts/#new-in-a-version). The commit you built from makes a good
+`id`:
+
+```json
+"version": { "id": "4f9c2e1", "tag": "v1.2.3", "timestamp": "2027-01-05T09:30:00Z" }
+```
+
+- `id` names the version, in up to 100 characters. Send the same one from every copy of a
+  version, and a different one for each version.
+- `tag` is a readable name, shown instead of the `id`. It's optional.
+- `timestamp` is when the version was made, such as the commit's time, in ISO 8601. It's
+  optional. Flarebell uses it to tell which of two versions is older.
+
 ## Limits and answers
 
 What each answer to `POST /v1/events` means, and what to do. The TypeScript client does this

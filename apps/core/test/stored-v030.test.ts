@@ -212,6 +212,28 @@ describe("an alert saved by v0.3.0", () => {
 		expect((await sent()).map((m) => m.transition)).toEqual(["regressed"]);
 	});
 
+	// As v0.5.0 stored it too: neither had a mark.
+	it("has no mark, and an error from a version gives it none", async () => {
+		const { stub, read } = await stored("unmarked", opened("unmarked"));
+		at(1);
+		await stub.record({
+			incident: identity("unmarked"),
+			rule: RULE,
+			muted: false,
+			events: [{ count: 1, timestamp: T, version: { id: "v2" } }],
+			newInVersion: { id: "v2", heardAt: T, errorAt: T },
+			versions: [{ id: "v2", heardAt: T }],
+		});
+		expect(await read()).not.toHaveProperty("newInVersion");
+		at(30);
+		await runDurableObjectAlarm(stub);
+		expect((await sent())[0].incident.newInVersion).toBeUndefined();
+		const row = await env.DB.prepare(
+			"SELECT new_in_version FROM incidents WHERE org_id = 'default' AND fingerprint = 'unmarked'"
+		).first();
+		expect(row).toEqual({ new_in_version: null });
+	});
+
 	it("is what a new alert is still saved as", async () => {
 		const stub = env.INCIDENT.getByName("v030:new");
 		const fingerprint = "new";

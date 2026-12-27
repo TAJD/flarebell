@@ -12,6 +12,9 @@ Read the section for every version between yours and the one you're moving to, t
 
 **What's new:**
 
+- An alert can say that its error is [new in a version](/flarebell/alerts/#new-in-a-version)
+  of your app, if the app [sends one](/flarebell/send-other/#send-a-version). Flarebell starts
+  to learn versions when you upgrade, so the first one it hears from marks nothing.
 - A team can have alerts [sent to a webhook](/flarebell/webhooks/), such as a paging service.
   Earlier versions send no webhooks, and none are sent until you add one.
 - You can [add notes to an alert](/flarebell/alerts/#notes-and-the-timeline), and its page shows

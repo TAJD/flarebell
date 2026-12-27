@@ -269,6 +269,7 @@ describe("what a webhook is sent", () => {
 					first_seen_at: iso,
 					last_seen_at: iso,
 					first_seen_version: null,
+					new_in_version: null,
 					error: { name: "TypeError" },
 				},
 			},

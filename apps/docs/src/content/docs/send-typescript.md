@@ -33,8 +33,19 @@ standard APIs, but it hasn't been tried there yet.
    ```
 
    If a setting is missing, for example in development, the client reports nothing and logs
-   one warning that names the missing settings. It never logs their values. To show a
-   readable version in alerts, add `version: { id: "a1b2c3", tag: "v1.2.3" }`.
+   one warning that names the missing settings. It never logs their values.
+
+   So that alerts can show your app's version, and say when an error is
+   [new in one](/flarebell/alerts/#new-in-a-version), add it here too, with the commit you
+   built from as its `id`:
+
+   ```ts
+   version: { id: process.env.GIT_COMMIT ?? "", tag: "v1.2.3" },
+   ```
+
+   Set `GIT_COMMIT` when you build or deploy, or use whatever your host sets. Without it, no
+   version is sent. What else `version` takes is in
+   [Send a version](/flarebell/send-other/#send-a-version).
 
 4. Report an error where you catch it:
 
