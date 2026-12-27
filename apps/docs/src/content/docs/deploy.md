@@ -198,6 +198,11 @@ set.
 6. Your team domain is `<team-name>.cloudflareaccess.com`; the team name is under
    **Zero Trust** > **Settings**. That is `ACCESS_TEAM_DOMAIN`, without `https://`.
 
+To let a tool or a coding agent use the API under `/api` through Access too, give it an
+application and a service token of its own:
+[Put the API behind Access](/flarebell/agents/#put-the-api-behind-access). Never give it the
+token above.
+
 ## 6. Settings, migrations and deploy
 
 Fill in the `[vars]` section of `wrangler.production.toml`:

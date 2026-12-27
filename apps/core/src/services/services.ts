@@ -14,7 +14,7 @@ const fields = {
 	alertEnvironments: z.array(z.string().trim().min(1).max(50)).max(20),
 	privacy: z.enum(PRIVACY_LEVELS),
 	/** Whether webhooks are sent the error message, which is text from outside. */
-	webhookMessages: z.boolean(),
+	shareMessages: z.boolean(),
 };
 
 export const ServiceId = z.strictObject({ serviceId: z.string() });
@@ -23,7 +23,7 @@ export const CreateService = z.strictObject({
 	workerScript: fields.workerScript.default(null),
 	alertEnvironments: fields.alertEnvironments.default(["production"]),
 	privacy: fields.privacy.default("standard"),
-	webhookMessages: fields.webhookMessages.default(false),
+	shareMessages: fields.shareMessages.default(false),
 });
 export const UpdateService = z.strictObject(fields).partial().extend(ServiceId.shape);
 
@@ -36,7 +36,7 @@ const toService = (row: ServiceRow) => ({
 	workerScript: row.worker_script,
 	alertEnvironments: JSON.parse(row.alert_environments_json) as string[],
 	privacy: row.privacy,
-	webhookMessages: row.webhook_messages === 1,
+	shareMessages: row.share_messages === 1,
 	createdAt: row.created_at,
 	updatedAt: row.updated_at,
 });
@@ -67,7 +67,7 @@ export const serviceStatements = (
 ) => [
 	ctx.env.DB.prepare(
 		`INSERT INTO services (id, org_id, team_id, name, worker_script, alert_environments_json,
-			privacy, webhook_messages, created_at, updated_at)
+			privacy, share_messages, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	).bind(
 		serviceId,
@@ -77,7 +77,7 @@ export const serviceStatements = (
 		input.workerScript,
 		JSON.stringify(input.alertEnvironments),
 		input.privacy,
-		Number(input.webhookMessages),
+		Number(input.shareMessages),
 		at,
 		at
 	),
@@ -103,7 +103,7 @@ export async function updateService(
 		ctx.env.DB.batch([
 			ctx.env.DB.prepare(
 				`UPDATE services SET team_id = ?, name = ?, worker_script = ?, alert_environments_json = ?,
-					privacy = ?, webhook_messages = ?, updated_at = ?
+					privacy = ?, share_messages = ?, updated_at = ?
 				WHERE org_id = ? AND id = ?`
 			).bind(
 				next.teamId,
@@ -111,7 +111,7 @@ export async function updateService(
 				next.workerScript,
 				JSON.stringify(next.alertEnvironments),
 				next.privacy,
-				Number(next.webhookMessages),
+				Number(next.shareMessages),
 				now(),
 				ctx.orgId,
 				serviceId

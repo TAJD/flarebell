@@ -85,8 +85,9 @@ No one's email address and no stack trace are sent.
 
 ### Error messages
 
-`error.message` is left out unless you turn on **Include error messages in webhooks** under
-**Privacy** on the app's page. It's sent after the app's
+`error.message` is left out unless you turn on **Include error messages in webhooks and the API**
+under **Privacy** on the app's page. When it's there, `error` also has `"untrusted": true`. It's
+sent after the app's
 [privacy level](/flarebell/personal-data/#keep-less-from-each-error) has been applied. The message
 is text from your app's errors, which can hold whatever a visitor typed: don't trust it, and
 don't run it or show it as HTML.

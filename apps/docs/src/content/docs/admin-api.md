@@ -96,8 +96,9 @@ curl -X POST "$FB/teams/$TEAM_ID/webhooks" \
 `$FB/teams/$TEAM_ID/webhooks/<webhook id>` removes one, and `POST` to
 `$FB/teams/$TEAM_ID/webhooks/<webhook id>/test`, with a body of `{}`, sends a test.
 
-To send error messages to an app's team's webhooks, `PATCH` the app with
-`{"webhookMessages": true}`. An integration key can't manage webhooks.
+To send error messages to an app's team's webhooks and to
+[the API for tools and agents](/flarebell/agents/), `PATCH` the app with
+`{"shareMessages": true}`. An integration key can't manage webhooks.
 
 ## Rotate a key or stop an integration
 

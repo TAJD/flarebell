@@ -278,15 +278,14 @@ describe("what a webhook is sent", () => {
 
 	it("carries the error's message only where the app's setting says so", async () => {
 		const { service, hooks } = await app("pager");
-		await env.DB.prepare("UPDATE services SET webhook_messages = 1 WHERE id = ?")
-			.bind(service)
-			.run();
+		await env.DB.prepare("UPDATE services SET share_messages = 1 WHERE id = ?").bind(service).run();
 		const { stub, record } = await alert(service);
 		await record();
 		await settle(stub);
 		expect(JSON.parse(toHost(hooks[0].host)[0].body).data.alert.error).toEqual({
 			name: "TypeError",
 			message: "THE MESSAGE",
+			untrusted: true,
 		});
 	});
 
@@ -638,15 +637,13 @@ describe("managing webhooks", () => {
 	it("keeps the app's setting for error messages, off to begin with", async () => {
 		const { service } = await app();
 		const setting = () =>
-			env.DB.prepare("SELECT webhook_messages FROM services WHERE id = ?")
+			env.DB.prepare("SELECT share_messages FROM services WHERE id = ?")
 				.bind(service)
-				.first<number>("webhook_messages");
+				.first<number>("share_messages");
 		expect(await setting()).toBe(0);
-		await form(`/admin/apps/${service}/privacy`, { privacy: "standard", webhookMessages: "on" });
+		await form(`/admin/apps/${service}/privacy`, { privacy: "standard", shareMessages: "on" });
 		expect(await setting()).toBe(1);
-		expect((await get(`/admin/apps/${service}`)).text).toMatch(
-			/name="webhookMessages"[^>]*checked/
-		);
+		expect((await get(`/admin/apps/${service}`)).text).toMatch(/name="shareMessages"[^>]*checked/);
 		await form(`/admin/apps/${service}/privacy`, { privacy: "standard" });
 		expect(await setting()).toBe(0);
 	});

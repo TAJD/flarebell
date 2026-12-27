@@ -105,6 +105,7 @@ error. See [how long](/flarebell/alerts/#how-long-error-details-are-kept).
 ## Read next
 
 - [Alert settings](/flarebell/alert-settings/): when it emails you.
+- [Use alerts from a tool or agent](/flarebell/agents/): read alerts and take them from a script.
 - [Admin API](/flarebell/admin-api/): manage teams, apps and keys with scripts.
 - [Troubleshooting](/flarebell/troubleshooting/): emails that don't arrive.
 - [Upgrade notes](/flarebell/upgrade-notes/): what's new in each version.
