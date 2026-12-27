@@ -1,3 +1,4 @@
+import { ERROR_KINDS } from "@flarebell/shared";
 import { z } from "zod";
 import type { RuleRow } from "../db/schema";
 import { clearServiceConfig, DEFAULT_RULE } from "../rules-cache";
@@ -11,8 +12,9 @@ const fields = {
 	routePattern: z
 		.string()
 		.max(500)
-		.regex(/^\/[^*]*\*?$/, "Must start with / and may end with *")
+		.regex(/^[^*]+\*?$/, "* may only come at the end, after at least one other character")
 		.nullable(),
+	errorKind: z.enum(ERROR_KINDS).nullable(),
 	count: z.int().min(1).max(1_000_000),
 	windowMin: z.int().min(1).max(1440),
 	cooldownMin: z.int().min(1).max(WEEK_MIN),
@@ -25,6 +27,7 @@ const fields = {
 export const RuleId = ServiceId.extend({ ruleId: z.string() });
 export const CreateRule = ServiceId.extend({
 	routePattern: fields.routePattern.default(null),
+	errorKind: fields.errorKind.default(null),
 	count: fields.count.default(DEFAULT_RULE.count),
 	windowMin: fields.windowMin.default(DEFAULT_RULE.windowMin),
 	cooldownMin: fields.cooldownMin.default(DEFAULT_RULE.cooldownMin),
@@ -35,7 +38,7 @@ export const CreateRule = ServiceId.extend({
 });
 export const UpdateRule = z.strictObject(fields).partial().extend(RuleId.shape);
 
-const TARGET_TAKEN = "This service already has a rule for that route pattern";
+const TARGET_TAKEN = "This service already has a rule for that kind of error and route pattern";
 
 const toRule = (row: RuleRow) => {
 	const { count, windowMin } = JSON.parse(row.params_json) as { count: number; windowMin: number };
@@ -43,6 +46,7 @@ const toRule = (row: RuleRow) => {
 		id: row.id,
 		serviceId: row.service_id,
 		routePattern: row.route_pattern,
+		errorKind: row.error_kind,
 		count,
 		windowMin,
 		cooldownMin: row.cooldown_min,
@@ -86,8 +90,8 @@ export const ruleStatements = (
 ) => [
 	ctx.env.DB.prepare(
 		`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, cooldown_min,
-			resolve_after_min, hourly_cap, enabled, auto_resolve, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			resolve_after_min, hourly_cap, enabled, auto_resolve, created_at, updated_at, error_kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	).bind(
 		ruleId,
 		ctx.orgId,
@@ -100,7 +104,8 @@ export const ruleStatements = (
 		Number(input.enabled),
 		Number(input.autoResolve),
 		at,
-		at
+		at,
+		input.errorKind
 	),
 	audit(ctx, "rule.create", ruleId, input),
 ];
@@ -123,11 +128,12 @@ export async function updateRule(
 	await orConflict(
 		ctx.env.DB.batch([
 			ctx.env.DB.prepare(
-				`UPDATE rules SET route_pattern = ?, params_json = ?, cooldown_min = ?,
+				`UPDATE rules SET route_pattern = ?, error_kind = ?, params_json = ?, cooldown_min = ?,
 					resolve_after_min = ?, hourly_cap = ?, enabled = ?, auto_resolve = ?, updated_at = ?
 				WHERE org_id = ? AND id = ?`
 			).bind(
 				next.routePattern,
+				next.errorKind,
 				JSON.stringify({ count: next.count, windowMin: next.windowMin }),
 				next.cooldownMin,
 				next.resolveAfterMin,
@@ -148,10 +154,10 @@ export async function updateRule(
 
 export async function deleteRule(ctx: ServiceCtx, ids: z.output<typeof RuleId>) {
 	const service = await getService(ctx, ids);
-	const { routePattern } = await getRule(ctx, ids);
+	const { routePattern, errorKind } = await getRule(ctx, ids);
 	await ctx.env.DB.batch([
 		ctx.env.DB.prepare("DELETE FROM rules WHERE org_id = ? AND id = ?").bind(ctx.orgId, ids.ruleId),
-		audit(ctx, "rule.delete", ids.ruleId, { serviceId: ids.serviceId, routePattern }),
+		audit(ctx, "rule.delete", ids.ruleId, { serviceId: ids.serviceId, routePattern, errorKind }),
 	]);
 	await clearServiceConfig(ctx.env, service.name, ctx.orgId);
 }

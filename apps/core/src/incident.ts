@@ -160,7 +160,7 @@ export class Incident extends DurableObject<Env> {
 		const s = this.load();
 		if (!s) return;
 		if (config && s.route !== undefined) {
-			s.rule = pickRule(config, s.route);
+			s.rule = pickRule(config, s.route, s.incident.errorKind ?? "request");
 			s.muted = !config.alertEnvironments.includes(s.incident.environment);
 		}
 		const email = tick(s, now());

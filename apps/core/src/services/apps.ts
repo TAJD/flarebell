@@ -4,9 +4,9 @@ import type { ServiceCtx } from "./context";
 import { listTeams } from "./teams";
 
 const APP_RULE_OFF = `EXISTS (SELECT 1 FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
-	AND r.route_pattern IS NULL AND r.enabled = 0)`;
+	AND r.route_pattern IS NULL AND r.error_kind IS NULL AND r.enabled = 0)`;
 const ROUTE_RULE_ON = `EXISTS (SELECT 1 FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
-	AND r.route_pattern IS NOT NULL AND r.enabled = 1)`;
+	AND (r.route_pattern IS NOT NULL OR r.error_kind IS NOT NULL) AND r.enabled = 1)`;
 
 export interface AppRow {
 	id: string;
@@ -79,7 +79,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		`SELECT s.id, s.name, s.team_id, t.name AS team, s.alert_environments_json AS environments,
 			s.privacy, s.last_heard_at,
 			(SELECT r.params_json FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
-				AND r.enabled = 1 AND r.route_pattern IS NULL) AS rule,
+				AND r.enabled = 1 AND r.route_pattern IS NULL AND r.error_kind IS NULL) AS rule,
 			${APP_RULE_OFF} AS ruleOff,
 			${ROUTE_RULE_ON} AS routeRuleOn
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id

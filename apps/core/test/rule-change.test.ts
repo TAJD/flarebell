@@ -1,6 +1,7 @@
 // A changed rule or app setting also applies to an alert that is already open.
 
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import type { ErrorKind } from "@flarebell/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordEvents } from "../src/consumer";
 import type { Incident } from "../src/incident";
@@ -24,7 +25,10 @@ const transitions = async () => (await notifications.sent()).map((m) => m.transi
 
 let nextApp = 0;
 
-async function openAlert({ route = ROUTE as string | null } = {}) {
+async function openAlert({
+	route = ROUTE as string | null,
+	errorKind = undefined as ErrorKind | undefined,
+} = {}) {
 	const app = `changing-${nextApp++}`;
 	await seedService(app);
 	const stub = env.INCIDENT.getByName(`${app}:fp`);
@@ -35,6 +39,7 @@ async function openAlert({ route = ROUTE as string | null } = {}) {
 			serviceName: app,
 			environment: "production",
 			fingerprint: "fp",
+			errorKind,
 			title: `TypeError in GET ${ROUTE}`,
 		},
 		route: route ?? undefined,
@@ -55,19 +60,24 @@ async function openAlert({ route = ROUTE as string | null } = {}) {
 		stub,
 		input,
 		change,
-		setRule: (rule: Partial<RuleConfig>, pattern: string | null = null) => {
+		setRule: (
+			rule: Partial<RuleConfig>,
+			pattern: string | null = null,
+			kind: ErrorKind | null = null
+		) => {
 			const { count, windowMin, cooldownMin, resolveAfterMin, enabled } = { ...RULE, ...rule };
 			return change(
 				`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, cooldown_min,
-					resolve_after_min, enabled, created_at, updated_at)
-				VALUES (?, 'default', ?, ?, ?, ?, ?, ?, 1, 1)`,
+					resolve_after_min, enabled, created_at, updated_at, error_kind)
+				VALUES (?, 'default', ?, ?, ?, ?, ?, ?, 1, 1, ?)`,
 				crypto.randomUUID(),
 				app,
 				pattern,
 				JSON.stringify({ count, windowMin }),
 				cooldownMin,
 				resolveAfterMin,
-				enabled ? 1 : 0
+				enabled ? 1 : 0,
+				kind
 			);
 		},
 		alarmAt: () => runInDurableObject(stub, (_, state) => state.storage.getAlarm()),
@@ -143,6 +153,20 @@ describe("a rule changed while an alert is open", () => {
 		advance(60);
 		await runDurableObjectAlarm(stub);
 		expect(await alarmAt()).toBe((seconds() + 540 * 60) * 1000);
+	});
+
+	it.each([
+		["a job", "job" as const, 600],
+		// Saved without a kind, as an alert from before kinds is.
+		["a web request", undefined, 90],
+	])("uses the rule for its own kind of error, %s", async (_, errorKind, quiet) => {
+		const { stub, setRule, alarmAt } = await openAlert({ errorKind });
+		const lastSeen = seconds();
+		await setRule({ resolveAfterMin: 600 }, null, "job");
+		await setRule({ resolveAfterMin: 90 }, null, "request");
+		advance(60);
+		await runDurableObjectAlarm(stub);
+		expect(await alarmAt()).toBe((lastSeen + quiet * 60) * 1000);
 	});
 
 	it("sends nothing once the app stops emailing that environment", async () => {

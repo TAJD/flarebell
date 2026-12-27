@@ -491,9 +491,11 @@ describe("services and rules", () => {
 	it.each([
 		{ count: 0 },
 		{ windowMin: 1.5 },
-		{ routePattern: "api" },
+		{ routePattern: "*" },
+		{ routePattern: "" },
 		{ routePattern: "/a/*/b" },
 		{ threshold: 5 },
+		{ errorKind: "cron" },
 	])("rejects the rule %j", async (input) => {
 		const service = await createService();
 		expect((await api("POST", `/services/${service.id}/rules`, input)).status).toBe(400);
@@ -504,6 +506,38 @@ describe("services and rules", () => {
 		await api("POST", rules, {});
 		expect((await api("POST", rules, {})).status).toBe(409);
 		expect((await api("POST", rules, { routePattern: "/x" })).status).toBe(201);
+	});
+
+	it("keeps a rule for each kind of error, with its own settings", async () => {
+		const rules = `/services/${(await createService()).id}/rules`;
+		const wanted = [
+			{ errorKind: "job", count: 1, cooldownMin: 1440, resolveAfterMin: 1560 },
+			{ errorKind: "log", count: 10, cooldownMin: 60, resolveAfterMin: 120 },
+			{ errorKind: "browser", count: 50, cooldownMin: 240, resolveAfterMin: 60 },
+		];
+		for (const input of wanted) {
+			expect(await api("POST", rules, input)).toMatchObject({ status: 201, body: input });
+		}
+		const { body: workers } = await api("POST", rules, {
+			errorKind: "job",
+			routePattern: "Shop.Workers.*",
+		});
+		expect(workers).toMatchObject({ errorKind: "job", routePattern: "Shop.Workers.*" });
+		expect((await api("GET", rules)).body.rules).toHaveLength(4);
+	});
+
+	it("allows one rule per kind and route pattern", async () => {
+		const rules = `/services/${(await createService()).id}/rules`;
+		const job = { errorKind: "job", routePattern: "Shop.Workers.*" };
+		expect((await api("POST", rules, job)).status).toBe(201);
+		expect((await api("POST", rules, job)).status).toBe(409);
+		expect((await api("POST", rules, { errorKind: "job" })).status).toBe(201);
+		expect((await api("POST", rules, { errorKind: "job" })).status).toBe(409);
+		const { body: any } = await api("POST", rules, { routePattern: "Shop.Workers.*" });
+		expect((await api("PATCH", `${rules}/${any.id}`, { errorKind: "job" })).status).toBe(409);
+		expect((await api("PATCH", `${rules}/${any.id}`, { errorKind: "log" })).body).toMatchObject({
+			errorKind: "log",
+		});
 	});
 
 	it("deletes a service with everything that belongs to it, and its objects let go", async () => {

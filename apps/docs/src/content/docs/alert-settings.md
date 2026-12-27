@@ -33,16 +33,30 @@ reaches it within a day, unless `cooldownMin` is longer or the rule is switched 
 | `resolveAfterMin` | Minutes without an error before the alert resolves itself. | 30 | 1 to 10,080 |
 | `autoResolve` | Set to `false` to keep alerts open until a person resolves them. `resolveAfterMin` then ends nothing. See [How an alert ends](/flarebell/alerts/#how-an-alert-ends). | `true` | `true` or `false` |
 | `hourlyCap` | The most alert emails one person gets in an hour. Extra alerts are held back and replaced by one summary email. | 20 | 1 to 1,000 |
-| `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. With the app's own rule off, the Apps list and the app's page say alerts are switched off; if a route rule is still on, the page says only some routes alert. | `true` | `true` or `false` |
-| `routePattern` | The routes the rule covers: a path starting with `/`, optionally ending in `*`. `null` means every route. | `null` | Starts with `/` |
+| `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. With the app's own rule off, the Apps list and the app's page say alerts are switched off; if a rule for a route or a kind is still on, the page says only some errors alert. | `true` | `true` or `false` |
+| `routePattern` | The routes the rule covers: a path such as `/orders/:id`, or a name such as a job's. End it with `*` to cover everything that starts that way. `null` means every route. | `null` | `*` only at the end, not on its own |
+| `errorKind` | The [kind of error](/flarebell/send-other/) the rule covers. `null` means every kind. | `null` | `request`, `page`, `job`, `process`, `log` or `browser` |
 
 The rules go by when errors happened, not when they arrived, so errors sent late still open
 an alert. Such an alert stays open for `resolveAfterMin` from when it opened.
 
-A service can have one rule per `routePattern`. When several rules match a route, the most
-specific one wins: a pattern that is exactly the route, then the longest pattern ending in `*`,
-and a rule with no pattern last. A route that no
-rule matches uses the default rule.
+A service can have one rule for each pair of `errorKind` and `routePattern`. A rule with both
+applies only to errors that match both. When several rules match an error, the first of these
+wins:
+
+1. A pattern that is exactly the route.
+2. The longest pattern ending in `*`.
+3. A rule with no pattern.
+
+Where two rules have the same pattern, or neither has one, the rule with a kind wins. So a
+rule for jobs alone loses to any pattern that matches, and beats the app's own rule. An error
+that no rule matches uses the default rule.
+
+A job that fails once a night opens a new alert each time under the default rule. With
+`{"errorKind": "job", "count": 1, "resolveAfterMin": 1560}` it stays one open alert, because
+26 hours pass without an error only once the job stops failing. The alert still sends
+[reminders](/flarebell/alerts/#reminders). A rule for one job or a group of them uses a
+pattern such as `Shop.Workers.*`.
 
 Only the `production` environment sends emails unless the app lists others. An error in
 another environment is still recorded and shows on the alerts page, but sends no email.
