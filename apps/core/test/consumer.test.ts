@@ -9,6 +9,7 @@ import { type ErrorEventInput, ErrorEventSchema, fingerprint } from "@flarebell/
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentRow } from "../src/db/schema";
 import type { Env } from "../src/env";
+import { incidentName } from "../src/incident-types";
 import worker from "../src/index";
 import { notifications, seedService } from "./helpers";
 
@@ -127,6 +128,50 @@ describe("grouping", () => {
 		});
 		await consume([e]);
 		expect(await incident(e)).toMatchObject({ title: "RuntimeError in JOB MyApp.Worker" });
+	});
+
+	it("titles a job that has no method or status", async () => {
+		const route = `DatabaseBackupWorker-${nextRoute++}`;
+		const e = event(route, {
+			errorKind: "job",
+			method: undefined,
+			status: undefined,
+			error: { name: "KeyError", message: "boom" },
+		});
+		await consume([{ ...e, count: 5 }]);
+		expect(await incident(e)).toMatchObject({
+			state: "open",
+			title: `KeyError in job ${route}`,
+			error_kind: "job",
+		});
+		expect((await notifications.sent())[0].incident.title).toBe(`KeyError in job ${route}`);
+	});
+
+	it("takes an event queued before kinds as a web request", async () => {
+		const { errorKind, ...queued } = event(newRoute());
+		await consume([queued]);
+		expect(await incident(event(queued.route ?? ""))).toMatchObject({
+			title: `TypeError in GET ${queued.route}`,
+			error_kind: null,
+		});
+	});
+
+	it("keeps one alert across kinds, and names it by the latest", async () => {
+		const route = newRoute();
+		const request = event(route);
+		const job = event(route, { errorKind: "job" });
+		expect(await fingerprint(job)).toBe(await fingerprint(request));
+		await consume([{ ...request, count: 5 }]);
+		await consume([job]);
+		const stub = env.INCIDENT.getByName(
+			incidentName("default", "svc", "production", await fingerprint(job))
+		);
+		await runInDurableObject(stub, (_, state) => {
+			expect(state.storage.kv.get("incident")).toMatchObject({
+				total: 6,
+				incident: { errorKind: "job", title: `TypeError in job ${route}` },
+			});
+		});
 	});
 
 	it("keeps the sender's value out of object names and storage keys", async () => {

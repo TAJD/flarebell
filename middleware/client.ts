@@ -1,5 +1,7 @@
 export interface ErrorContext {
-	method: string;
+	/** What failed. The default is "request". Any other kind needs the thrown error. */
+	errorKind?: "request" | "page" | "job" | "process" | "log" | "browser" | undefined;
+	method?: string | undefined;
 	route?: string | undefined;
 	path?: string | undefined;
 	status?: number | undefined;
@@ -26,10 +28,11 @@ interface ErrorBody {
 }
 
 interface EventBody {
-	method: string;
+	errorKind: ErrorContext["errorKind"];
+	method: string | undefined;
 	route: string | undefined;
 	path: string | undefined;
-	status: number;
+	status: number | undefined;
 	fingerprint: string | undefined;
 	error: ErrorBody | undefined;
 	version: Version | undefined;
@@ -85,6 +88,7 @@ const PATH_MAX = 1000;
 const ROUTE_MAX = 500;
 const NAME_MAX = 200;
 const METHOD_MAX = 20;
+const OTHER_KINDS = ["page", "job", "process", "log", "browser"] as const;
 const FINGERPRINT_MAX = 200;
 
 const URL_QUERY = /(\bhttps?:\/\/[^\s?#"'`]+)\?[^\s"'`)]*/gi;
@@ -259,14 +263,20 @@ function toEvent(thrown: unknown, context: unknown, version: EventBody["version"
 	const path = str(read("path"));
 	const fingerprint = str(read("fingerprint"));
 	const status = read("status");
+	const kind = read("errorKind");
+	// A request is sent without a kind, as a Flarebell from before kinds expects.
+	const errorKind = OTHER_KINDS.find((k) => k === kind);
 	return {
-		method: clean(method ?? "UNKNOWN", METHOD_MAX),
+		errorKind,
+		method: errorKind && !method ? undefined : clean(method ?? "UNKNOWN", METHOD_MAX),
 		route: route && clean(route, ROUTE_MAX, true),
 		path: path && clean(path, PATH_MAX, true),
 		status:
 			typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599
 				? status
-				: 500,
+				: errorKind
+					? undefined
+					: 500,
 		fingerprint: fingerprint && cut(fingerprint, FINGERPRINT_MAX),
 		error: thrown === undefined ? undefined : describe(thrown),
 		version,

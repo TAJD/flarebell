@@ -10,6 +10,7 @@ import m0009 from "../migrations/0009_auto_resolve.sql?raw";
 import m0010 from "../migrations/0010_app_fingerprint.sql?raw";
 import m0011 from "../migrations/0011_alert_list.sql?raw";
 import m0012 from "../migrations/0012_service_privacy.sql?raw";
+import m0013 from "../migrations/0013_incident_error_kind.sql?raw";
 
 export const MIGRATIONS = [
 	m0001,
@@ -24,4 +25,5 @@ export const MIGRATIONS = [
 	m0010,
 	m0011,
 	m0012,
+	m0013,
 ];

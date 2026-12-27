@@ -35,6 +35,7 @@ describe("report over RPC", () => {
 		expect(event).toEqual({
 			service: "svc",
 			environment: "production",
+			errorKind: "request",
 			method: "GET",
 			status: 500,
 			route: "/issues/:id",

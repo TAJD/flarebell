@@ -46,10 +46,11 @@ standard APIs, but it hasn't been tried there yet.
 
    | Field | Meaning |
    | --- | --- |
-   | `method` | Required. The HTTP method, or a word such as `JOB` for work that isn't a request. |
-   | `route` | A template such as `/orders/:id`, or any name for work that isn't a request. |
+   | `errorKind` | [What failed](/flarebell/send-other/), such as `job`. The default is `request`. Any other kind needs the thrown error. |
+   | `method` | The HTTP method of a request. |
+   | `route` | A template such as `/orders/:id`, or a name such as a job's. |
    | `path` | The path that was requested. Query strings are removed. |
-   | `status` | The response status. The default is 500. |
+   | `status` | The response status of a request. The default is 500. |
    | `fingerprint` | A name you choose, to group errors your own way. |
 
    `report` returns nothing, never throws and never waits, whatever you give it. To report a

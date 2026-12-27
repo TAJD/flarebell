@@ -1,3 +1,4 @@
+import { ERROR_KINDS, type ErrorKind } from "@flarebell/shared";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { html, raw } from "hono/html";
@@ -42,6 +43,7 @@ interface Service {
 interface Filters {
 	tab: AlertTab;
 	service: string | null;
+	kind: ErrorKind | null;
 }
 
 type Notice = "acked" | "resolved" | "unchanged" | "signin" | "undone" | "notundone" | "undosignin";
@@ -83,6 +85,15 @@ function stateWords(alert: Pick<AlertRow, "state" | "resolved_at" | "resolved_by
 	if (alert.state !== "resolved" || alert.resolved_at === null) return STATE_WORDS[alert.state];
 	return alert.resolved_by ? `Resolved by ${alert.resolved_by}` : "Went quiet";
 }
+
+const KIND_WORDS: Record<ErrorKind, { option: string; many: string }> = {
+	request: { option: "Web request", many: "web requests" },
+	page: { option: "Page", many: "pages" },
+	job: { option: "Job", many: "jobs" },
+	process: { option: "Process", many: "processes" },
+	log: { option: "Log", many: "logs" },
+	browser: { option: "Browser", many: "the browser" },
+};
 
 const TRANSITION_WORDS: Record<string, string> = {
 	open: "New",
@@ -146,10 +157,11 @@ const css = raw(`
 const plural = (n: number, noun: string) =>
 	`${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
 
-function query({ tab, service }: Filters, notice?: Notice, alert?: string): string {
+function query({ tab, service, kind }: Filters, notice?: Notice, alert?: string): string {
 	const params = new URLSearchParams();
 	if (tab !== "review") params.set("state", tab);
 	if (service) params.set("service", service);
+	if (kind) params.set("kind", kind);
 	if (notice) params.set("notice", notice);
 	if (alert) params.set("alert", alert);
 	const text = params.toString();
@@ -208,6 +220,18 @@ ${filters.tab === "review" ? "" : html`<input type="hidden" name="state" value="
 <option value="">All apps</option>
 ${options}
 </select>
+${
+	list.otherKinds || filters.kind
+		? html`<label for="kind">Kind</label>
+<select class="ctl" id="kind" name="kind">
+<option value="">All kinds</option>
+${ERROR_KINDS.map(
+	(kind) =>
+		html`<option value="${kind}"${filters.kind === kind ? raw(" selected") : ""}>${KIND_WORDS[kind].option}</option>`
+)}
+</select>`
+		: ""
+}
 <button class="ctl" type="submit">Apply</button>
 </form>
 </nav>`;
@@ -267,8 +291,15 @@ const EMPTY_TAB: Record<AlertTab, (forApp: string) => string> = {
 
 function emptyList({ filters, services, list }: Page): Content {
 	const app = services.find((s) => s.id === filters.service);
-	if (app) {
-		return html`<p>${EMPTY_TAB[filters.tab](` for ${app.name}`)} <a href="${listHref({ ...filters, service: null })}">Show all apps</a></p>`;
+	if (app || filters.kind) {
+		const what = filters.kind
+			? `${KIND_WORDS[filters.kind].many}${app ? ` in ${app.name}` : ""}`
+			: app?.name;
+		return html`<p>${EMPTY_TAB[filters.tab](` for ${what}`)}${
+			filters.kind
+				? html` <a href="${listHref({ ...filters, kind: null })}">Show all kinds</a>`
+				: ""
+		}${app ? html` <a href="${listHref({ ...filters, service: null })}">Show all apps</a>` : ""}</p>`;
 	}
 	if (Object.values(list.counts).every((count) => count === 0)) {
 		return html`<p>There are no alerts yet. Alerts appear here once a connected app starts failing.${
@@ -513,7 +544,7 @@ function facts(detail: Detail): Content {
 		detail.environment === "production" ? "" : ` (${detail.environment})`
 	}</dd>
 ${
-	sample?.method
+	sample?.method && (sample.errorKind ?? "request") === "request"
 		? html`<dt>Request</dt><dd>${sample.method}${where ? ` ${where}` : ""}, status ${sample.status}</dd>`
 		: ""
 }
@@ -604,10 +635,11 @@ const ctxOf = (c: Context<AdminEnv>) => ({
 });
 
 function readFilters(c: Context<AdminEnv>, services: Service[]): Filters {
-	const { state, service } = c.req.query();
+	const { state, service, kind } = c.req.query();
 	return {
 		tab: ALERT_TABS.find((t) => t.id === state)?.id ?? "review",
 		service: services.find((s) => s.id === service)?.id ?? null,
+		kind: ERROR_KINDS.find((k) => k === kind) ?? null,
 	};
 }
 
@@ -629,7 +661,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	let detail = id ? await read(id) : null;
 	if (id && !detail) return c.html(renderNotFound(filters), 404);
 	if (detail) filters.tab = tabOf(detail.state);
-	const list = await listAlerts(ctx, filters.service, filters.tab);
+	const list = await listAlerts(ctx, filters.service, filters.tab, filters.kind);
 	if (!id && list.rows[0]) {
 		detail = await read(list.rows[0].id);
 		if (!detail) return c.html(renderNotFound(filters), 404);

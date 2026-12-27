@@ -1,4 +1,5 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import type { ErrorKind } from "@flarebell/shared";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sentence } from "../src/admin/alerts";
@@ -63,6 +64,7 @@ interface Seed {
 	sample?: unknown;
 	message?: string;
 	resolveAfter?: number;
+	kind?: ErrorKind;
 }
 
 async function incident(seed: Seed = {}): Promise<string> {
@@ -72,8 +74,8 @@ async function incident(seed: Seed = {}): Promise<string> {
 	await env.DB.prepare(
 		`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
 			first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, error_message,
-			resolve_after_min)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+			resolve_after_min, error_kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
 	)
 		.bind(
 			id,
@@ -89,7 +91,8 @@ async function incident(seed: Seed = {}): Promise<string> {
 			seed.version ?? null,
 			key,
 			seed.message ?? null,
-			seed.resolveAfter ?? null
+			seed.resolveAfter ?? null,
+			seed.kind ?? null
 		)
 		.run();
 	return id;
@@ -430,6 +433,53 @@ describe("list", () => {
 		);
 		expect(text.match(/<h1>/g)).toHaveLength(1);
 		expect(text).not.toContain("<script");
+	});
+});
+
+describe("the kind filter", () => {
+	const kindSelect = '<select class="ctl" id="kind" name="kind">';
+
+	it("is there only when the app has an alert that isn't a web request", async () => {
+		await incident({ title: "Plain" });
+		expect((await get("/admin/alerts")).text).not.toContain(kindSelect);
+		await seedService("svc2");
+		await incident({ title: "Nightly", service: "svc2", kind: "job", state: "resolved" });
+		expect((await get("/admin/alerts")).text).toContain(kindSelect);
+		expect((await get("/admin/alerts?service=svc2")).text).toContain(kindSelect);
+		expect((await get("/admin/alerts?service=svc")).text).not.toContain(kindSelect);
+	});
+
+	it("narrows every tab and count, and is kept in the links", async () => {
+		const id = await incident({ title: "Web" });
+		await incident({ title: "Backup", kind: "job" });
+		await incident({ title: "Old backup", kind: "job", state: "resolved" });
+		const jobs = (await get("/admin/alerts?kind=job")).text;
+		expect(rows(jobs)).toEqual(["Backup"]);
+		expect(tabs(jobs)).toEqual(["To review 1", "Acknowledged 0", "Resolved 1"]);
+		expect(jobs).toContain('<option value="job" selected>Job</option>');
+		expect(jobs).toContain('href="/admin/alerts?state=resolved&amp;kind=job"');
+		expect(rows((await get("/admin/alerts?kind=request")).text)).toEqual(["Web"]);
+		expect(rows((await get("/admin/alerts?kind=cron")).text)).toHaveLength(2);
+		expect((await get(`/admin/alerts/${id}?kind=request`)).text).toContain(
+			'<a class="back" href="/admin/alerts?kind=request">All alerts</a>'
+		);
+	});
+
+	it("says when there are none of a kind", async () => {
+		await incident({ title: "Web" });
+		const { text } = await get("/admin/alerts?kind=job&service=svc");
+		expect(text).toContain("Nothing to review for jobs in svc.");
+		expect(text).toContain('<a href="/admin/alerts?service=svc">Show all kinds</a>');
+		expect(text).not.toContain("There are no alerts yet");
+	});
+
+	it("leaves the request line off the page of an alert that isn't one", async () => {
+		const error = { name: "Error", message: "boom" };
+		const id = await incident({
+			kind: "job",
+			sample: { errorKind: "job", method: "JOB", status: 500, error },
+		});
+		expect((await get(`/admin/alerts/${id}`)).text).not.toContain("<dt>Request</dt>");
 	});
 });
 

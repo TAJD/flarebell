@@ -1,8 +1,12 @@
 import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
-import type { ErrorEvent } from "@flarebell/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import type { NotificationMessage, QueuedNotification, Transition } from "../src/incident-types";
+import type {
+	NotificationMessage,
+	QueuedEvent,
+	QueuedNotification,
+	Transition,
+} from "../src/incident-types";
 import worker from "../src/index";
 import { sendOpenAlerts } from "../src/notifier";
 import { sendCatchUps } from "../src/notifier/catch-up";
@@ -399,7 +403,7 @@ describe("while the database is down", () => {
 		[5, 480],
 		[30, 3600],
 	])("puts error events back after attempt %i for %i seconds", async (attempts, delaySeconds) => {
-		const event: ErrorEvent = {
+		const event: QueuedEvent = {
 			v: 1,
 			service: "not-cached",
 			environment: "production",
@@ -408,7 +412,7 @@ describe("while the database is down", () => {
 			status: 500,
 			count: 1,
 			timestamp: seconds(),
-		} as ErrorEvent;
+		} as QueuedEvent;
 		const batch = createMessageBatch("error-events", [
 			{ id: "e", timestamp: new Date(), attempts, body: event },
 		]);

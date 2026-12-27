@@ -134,3 +134,34 @@ describe("toErrorInfo", () => {
 		expect(toErrorInfo(thrown)).toEqual({ name: "NonErrorThrown", message });
 	});
 });
+
+describe("the kind of error", () => {
+	const error = { name: "KeyError", message: "no id" };
+	const issues = (input: object) => {
+		const parsed = ErrorEventSchema.safeParse({ service: "api", ...input });
+		return parsed.error?.issues.map(({ path, code }) => `${path.join(".")}: ${code}`) ?? [];
+	};
+
+	it("is a web request unless the event says otherwise", () => {
+		expect(ErrorEventSchema.parse(minimal).errorKind).toBe("request");
+	});
+
+	it.each(["page", "job", "process", "log", "browser"])(
+		"%s needs an error, and no method or status",
+		(errorKind) => {
+			expect(issues({ errorKind, error })).toEqual([]);
+			expect(issues({ errorKind, method: "GET", status: 500 })).toEqual(["error: invalid_type"]);
+		}
+	);
+
+	it("still asks a request for its method and status", () => {
+		expect(issues({ error })).toEqual(["method: invalid_type", "status: invalid_type"]);
+		expect(issues({ errorKind: "request", method: "GET", error })).toEqual([
+			"status: invalid_type",
+		]);
+	});
+
+	it("refuses one it doesn't know", () => {
+		expect(issues({ errorKind: "cron", error })).toEqual(["errorKind: invalid_value"]);
+	});
+});

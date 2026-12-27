@@ -19,7 +19,8 @@ All alerts are on `https://flarebell.example.com/admin/alerts`, in three tabs:
 - **Acknowledged**: alerts someone has [acknowledged](#acknowledge-and-mark-as-resolved).
 - **Resolved**: alerts that have [ended](#how-an-alert-ends).
 
-You can filter by app, which applies to all three tabs and their counts.
+You can filter by app, and by kind of error once an alert is for something other than a web
+request. A filter applies to all three tabs and their counts.
 
 Each row in the list shows the last error message, and how long ago the alert's last error was.
 

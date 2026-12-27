@@ -15,6 +15,9 @@ arrival either way.
 
 **What's new:**
 
+- An event can say [what kind of error](/flarebell/send-other/) it is, such as a job or a page,
+  and the alerts page can be filtered by it. Upgrade Flarebell before your apps send
+  `errorKind`: an older one still asks every event for a `method` and a `status`.
 - Card numbers, IP addresses, common tokens and the values in Postgres `Key (column)=(value)`
   messages are now [removed from errors](/flarebell/personal-data/).
 - You can [keep less from each error](/flarebell/personal-data/#keep-less-from-each-error) with
