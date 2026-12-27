@@ -105,6 +105,9 @@ export interface IncidentRow {
 	muted_until: number | null;
 	/** JSON. Null unless the error was new in a version. */
 	new_in_version: string | null;
+	/** Null on rows last written before they were kept. */
+	opened_at: number | null;
+	error_name: string | null;
 }
 
 export interface IncidentHistoryRow {

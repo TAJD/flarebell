@@ -12,6 +12,8 @@ export interface Env {
 	NOTIFICATIONS: Queue<QueuedNotification>;
 	EMAIL: SendEmail;
 	INGEST_LIMIT: RateLimit;
+	/** Missing on an install whose settings predate it, which limits nothing. */
+	API_LIMIT?: RateLimit;
 	CF_VERSION_METADATA?: WorkerVersionMetadata;
 	ENVIRONMENT: string;
 	PUBLIC_URL: string;

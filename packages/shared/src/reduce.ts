@@ -1,4 +1,4 @@
-import type { ErrorEvent } from "./event";
+import { type ErrorEvent, messageMayBeCut } from "./event";
 import { collapsePath, normalize } from "./normalize";
 
 export const PRIVACY_LEVELS = ["standard", "masked", "location"] as const;
@@ -38,9 +38,17 @@ function mask(text: string): string {
 export function reduceEvent(event: ErrorEvent, level: PrivacyLevel): ErrorEvent {
 	if (level === "standard") return event;
 	const { path, error, headers: _, ...rest } = event;
-	const stack = (error?.stack ?? "")
+	// A line of the message is never kept as a frame: it can be written to look like one, and
+	// only here is the message still there to tell it by. Past a cut it isn't.
+	const cut = messageMayBeCut(error?.message ?? "");
+	const repeated = (line: string) =>
+		line.trim() !== "" && (error?.message.includes(line.trim()) ?? false);
+	const stack = ((!cut && error?.stack) || "")
 		.split("\n")
-		.flatMap((line) => frame(line) ?? (level === "masked" ? mask(line) || [] : []))
+		.flatMap((line) => {
+			if (repeated(line)) return [];
+			return frame(line) ?? (level === "masked" ? mask(line) || [] : []);
+		})
 		.join("\n");
 	return {
 		...rest,

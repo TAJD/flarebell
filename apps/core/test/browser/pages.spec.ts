@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
 import type { Env } from "../../src/env";
 import { expect, freshData, press, test } from "./fixtures";
-import { ALERTS, LONG_HOOK, LONG_NAME, MUTED, seed, VERIFY } from "./seed";
+import { ALERTS, LONG_HOOK, LONG_KEY_NAME, LONG_NAME, MUTED, seed, VERIFY } from "./seed";
 
 const MAX_BYTES = 24_000;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -57,6 +57,8 @@ test.describe("with nothing set up", () => {
 		{ name: "alert list", open: at("/admin/alerts"), see: "There are no alerts yet" },
 		{ name: "app list", open: at("/admin/apps"), see: "No apps are connected yet" },
 		{ name: "connect form", open: at("/admin/apps/new"), see: "First email address" },
+		{ name: "no keys", open: at("/admin/keys"), see: "There are no keys." },
+		{ name: "key with no app", open: at("/admin/keys/new"), see: "none is connected yet" },
 		{
 			name: "connect form with errors",
 			open: submit("/admin/apps/new", "Connect app"),
@@ -131,6 +133,38 @@ test.describe("with apps and alerts", () => {
 			see: "Nothing to review for jobs.",
 		},
 		{ name: "open alert", open: at("/admin/alerts/open"), see: "waiting to be sent" },
+		{ name: "note by a key", open: at("/admin/alerts/open"), see: /Note by Agent.*\(key\)/ },
+		{ name: "keys", open: at("/admin/keys"), see: LONG_KEY_NAME },
+		{ name: "key form", open: at("/admin/keys/new"), see: "It can always see alerts." },
+		{
+			name: "key refused",
+			open: submit("/admin/keys/new", "Make key"),
+			see: "Choose at least one app.",
+			status: 422,
+		},
+		{
+			name: "key name already used",
+			open: submit("/admin/keys/new", "Make key", async (page) => {
+				await page.getByLabel("Name", { exact: true }).fill("Old script");
+				await page.getByLabel("my-api", { exact: true }).check();
+			}),
+			see: "Names aren't reused",
+			status: 409,
+		},
+		{
+			name: "key made",
+			open: submit("/admin/keys/new", "Make key", async (page) => {
+				const name = `Made at ${page.viewportSize()?.width} ${Date.now()}`;
+				await page.getByLabel("Name", { exact: true }).fill(name);
+				await page.getByLabel("my-api", { exact: true }).check();
+			}),
+			see: /^fbk_/,
+		},
+		{
+			name: "key revoked",
+			open: at("/admin/keys?notice=revoked"),
+			see: "Key revoked.",
+		},
 		{
 			name: "open alert with an email opened",
 			open: async (page) => {

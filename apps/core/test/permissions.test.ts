@@ -1,4 +1,4 @@
-// What a caller that isn't a signed-in person may do. Nothing makes such a caller yet (FB-137).
+// What a caller that isn't a signed-in person may do: a key for a tool or an agent.
 
 import { env } from "cloudflare:test";
 import { Hono } from "hono";
@@ -68,6 +68,13 @@ describe("a caller with no permission", () => {
 	it("has a name for every operation, each used once", () => {
 		expect(names.length).toBeGreaterThan(0);
 		expect(new Set(names).size).toBe(names.length);
+	});
+
+	it("can be offered only alerts by the API, and never rules, teams, members or keys", () => {
+		for (const operation of operations) {
+			if (operation.api) expect(operation.forKeys, operation.name).toBe(true);
+			expect(Boolean(operation.forKeys), operation.name).toBe(operation.name.startsWith("alert."));
+		}
 	});
 
 	it("is refused every operation when it has no actions", async () => {

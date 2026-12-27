@@ -81,6 +81,10 @@ and Safari form, a Python `File "...", line 12` line, and an Elixir or Erlang li
 function and the number of arguments it takes, such as `MyApp.Orders.total/1`. A stack frame in
 another language doesn't count, so **Type and location only** leaves it out.
 
+At **Masked** and **Type and location only**, a stack line that repeats part of the message is
+left out, even if it looks like a frame. An error whose message is over 2,048 bytes keeps no
+stack at those levels, because the rest of the message can't be told apart from it.
+
 The level changes what Flarebell queues, stores and emails. Your app still sends the whole error.
 The error's name, `route` and your own `fingerprint` are kept at every level, and alerts group the
 same way at every level, so changing it doesn't open alerts again. A change applies to new errors

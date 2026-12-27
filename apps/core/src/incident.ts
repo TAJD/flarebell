@@ -177,7 +177,7 @@ export class Incident extends DurableObject<Env> {
 		return false;
 	}
 
-	/** As of now, for the alert's page; D1 can be a few minutes behind. */
+	/** As of now, for the alert's page and the API; D1 can be a few minutes behind. */
 	numbers() {
 		const s = this.load();
 		return (
@@ -188,6 +188,11 @@ export class Incident extends DurableObject<Env> {
 				firstSeenVersion: s.firstSeenVersion,
 				lastSeenAt: s.lastSeenAt,
 				autoResolve: s.rule.autoResolve !== false,
+				asSent: this.asSent(s),
+				stack: s.error?.stack,
+				mutedUntil: s.mutedUntil,
+				ackedBy: s.ackedBy,
+				ackedAt: s.ackedAt,
 			}
 		);
 	}
@@ -456,8 +461,8 @@ export class Incident extends DurableObject<Env> {
 			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
 				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, count_since_open,
 				resolved_at, resolved_by, app_fingerprint, error_message, resolve_after_min, error_kind,
-				muted_until, new_in_version)
-			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
+				muted_until, new_in_version, opened_at, error_name)
+			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24
 			WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?2 AND id = ?3)
 			ON CONFLICT (org_id, service_id, environment, fingerprint) DO UPDATE SET
 				title = excluded.title, state = excluded.state, count = excluded.count,
@@ -469,6 +474,8 @@ export class Incident extends DurableObject<Env> {
 				error_kind = excluded.error_kind,
 				muted_until = excluded.muted_until,
 				new_in_version = excluded.new_in_version,
+				opened_at = excluded.opened_at,
+				error_name = excluded.error_name,
 				first_seen_at = MIN(first_seen_at, excluded.first_seen_at),
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
 				sample_r2_key = COALESCE(excluded.sample_r2_key, sample_r2_key)
@@ -496,7 +503,9 @@ export class Incident extends DurableObject<Env> {
 			s.rule.resolveAfterMin,
 			s.incident.errorKind ?? null,
 			s.mutedUntil ?? null,
-			s.newInVersion ? JSON.stringify(s.newInVersion) : null
+			s.newInVersion ? JSON.stringify(s.newInVersion) : null,
+			s.openedAt ?? null,
+			s.error?.name ?? null
 		);
 		const [written] = await this.env.DB.batch<{ id: string }>([
 			upsert,

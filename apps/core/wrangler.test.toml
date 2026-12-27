@@ -25,6 +25,15 @@ namespace_id = "1001"
   limit = 1000
   period = 60
 
+# Requests to the API, for each key.
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
 [[durable_objects.bindings]]
 name = "INCIDENT"
 class_name = "Incident"

@@ -1,6 +1,7 @@
-import type { ErrorInfo } from "@flarebell/shared";
+import { type ErrorInfo, messageMayBeCut } from "@flarebell/shared";
 import type { IncidentState } from "../db/schema";
 import type { NewInVersion, NotificationMessage } from "../incident-types";
+import { actorName } from "../services/context";
 import type { Email } from "./email";
 
 const STACK_LINES = 5;
@@ -134,9 +135,18 @@ interface StackFormat {
 	detect: RegExp;
 	frames: (lines: string[]) => string[];
 	newestLast?: boolean;
+	/** A frame without any arguments it shows, or "" if they can't be told apart. */
+	bare?: (frame: string) => string;
 }
 
 const matching = (re: RegExp) => (lines: string[]) => lines.filter((line) => re.test(line));
+
+// Cut from the call's "(" to the end: an argument can hold ")" and quotes.
+const PHP_CALL = /^(#\d+ (?:\[internal function\]|.*?\(\d+\)): [^(]*)\(.*$/;
+const GO_CALL = /\((?!\*).*(?= \S+\.go:\d+$)/;
+const ELIXIR_CALL = /^((?:\([^)]*\) )?\S+:\d+: [^(]*)\(.*$/;
+const PYTHON_AFTER_NAME = /^(File "[^"]*", line \d+(?:, in [^\s(]+)?).*$/;
+const FIREFOX_CALL = /^([^(@]*)\(.*\)@/;
 
 const RUST_FRAME = /^\s*\d+: \S/;
 const GO_LOCATION = /^\s+(\S+\.go:\d+)/;
@@ -159,6 +169,7 @@ const STACK_FORMATS: StackFormat[] = [
 	{
 		detect: PYTHON_FRAME,
 		newestLast: true,
+		bare: (frame) => frame.replace(PYTHON_AFTER_NAME, "$1"),
 		frames: (lines) => {
 			const start = lines.map((line) => line.startsWith("Traceback (")).lastIndexOf(true);
 			return lines.slice(start + 1).filter((line) => PYTHON_FRAME.test(line));
@@ -170,6 +181,7 @@ const STACK_FORMATS: StackFormat[] = [
 	},
 	{
 		detect: GO_LOCATION,
+		bare: (frame) => frame.replace(GO_CALL, "()"),
 		frames: (lines) =>
 			lines.flatMap((line, i) => {
 				const location = GO_LOCATION.exec(line)?.[1];
@@ -179,25 +191,51 @@ const STACK_FORMATS: StackFormat[] = [
 			}),
 	},
 	{
-		detect: /^#\d+ \S+\(\d+\): /,
+		detect: /^#\d+ (?:\[internal function\]|.*?\(\d+\)): /,
 		frames: matching(/^\s*#\d+ (?!\{main\})\S/),
+		bare: (frame) => (PHP_CALL.test(frame) ? frame.replace(PHP_CALL, "$1()") : ""),
 	},
 	{
 		detect: /^\s*(\([^)]*\) )?\S+:\d+: /,
 		frames: matching(/^\s*(\([^)]*\) )?\S+:\d+: /),
+		bare: (frame) => frame.replace(ELIXIR_CALL, "$1()"),
 	},
 	// Firefox and Safari. Last, so that a message quoting such a line hides no other frames.
-	{ detect: FIREFOX_FRAME, frames: matching(FIREFOX_FRAME) },
+	{
+		detect: FIREFOX_FRAME,
+		frames: matching(FIREFOX_FRAME),
+		bare: (frame) => frame.replace(FIREFOX_CALL, "$1()@"),
+	},
 ];
 
-function formatError({ name, message, stack }: ErrorInfo): string {
-	const lines = (stack ?? "").split("\n");
+function framesOf(lines: string[], max: number, withArguments = true): string[] {
 	const format = STACK_FORMATS.find(({ detect }) => lines.some((line) => detect.test(line)));
 	const all = format?.frames(lines) ?? [];
-	const picked = format?.newestLast ? all.slice(-STACK_LINES) : all.slice(0, STACK_LINES);
-	return [message ? `${name}: ${message}` : name, ...picked.map((line) => `  ${line.trim()}`)].join(
-		"\n"
-	);
+	const picked = format?.newestLast ? all.slice(-max) : all.slice(0, max);
+	const trimmed = picked.map((line) => line.trim());
+	const bare = withArguments ? undefined : format?.bare;
+	return bare ? trimmed.map(bare).filter(Boolean) : trimmed;
+}
+
+/**
+ * The code positions in a stack, without arguments, and without any line of the error's message,
+ * which a stack usually repeats. A message cut at intake can't be told from what follows it, so
+ * there are none then.
+ */
+export function stackFrames({ name, message, stack }: ErrorInfo, max: number): string[] {
+	if (messageMayBeCut(message)) return [];
+	const first = message.trim().split("\n")[0].trim();
+	const lines = (stack ?? "").split("\n").filter((line) => {
+		const text = line.trim();
+		if (!first || !text) return true;
+		return !(message.includes(text) || text === `${name}: ${first}` || text.endsWith(`: ${first}`));
+	});
+	return framesOf(lines, max, false);
+}
+
+function formatError({ name, message, stack }: ErrorInfo): string {
+	const picked = framesOf((stack ?? "").split("\n"), STACK_LINES);
+	return [message ? `${name}: ${message}` : name, ...picked.map((line) => `  ${line}`)].join("\n");
 }
 
 function formatGap(min: number): string {
@@ -214,7 +252,7 @@ function reminderText(
 ): string {
 	const when = acked?.at ? ` at ${formatTime(acked.at)}` : "";
 	const who = acked
-		? `${acked.by ?? "Someone"} acknowledged this${when}.`
+		? `${acked.by ? actorName(acked.by) : "Someone"} acknowledged this${when}.`
 		: "Nobody has acknowledged this yet.";
 	const condition = quiet ? "If it stays quiet" : "If errors keep arriving";
 	const next = resolvesAt

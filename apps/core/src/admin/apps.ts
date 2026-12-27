@@ -236,7 +236,8 @@ ${
 <ul class="unreg">${unregistered.map(unregisteredRow)}</ul>
 </section>`
 		: ""
-}`,
+}
+<p><a class="link" href="/admin/keys">Keys for tools and agents</a></p>`,
 		{ button: true }
 	);
 }

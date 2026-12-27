@@ -376,6 +376,7 @@ for up to 7 days.
 crons = ["*/5 * * * *"]
 ```
 
-If your `wrangler.production.toml` was copied before the `[[ratelimits]]` block existed in
-`wrangler.toml`, add that block. It sets the
-[limit on events from apps outside Cloudflare](/flarebell/send-other/#limits-and-answers).
+If your `wrangler.production.toml` was copied before a `[[ratelimits]]` block existed in
+`wrangler.toml`, add that block. `INGEST_LIMIT` sets the
+[limit on events from apps outside Cloudflare](/flarebell/send-other/#limits-and-answers), and
+`API_LIMIT` the limit on each API key's requests, which has no limit without it.

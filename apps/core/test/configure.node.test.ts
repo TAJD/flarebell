@@ -101,7 +101,7 @@ describe("configure.mjs", () => {
 		expect(config.queues.producers).toHaveLength(2);
 		expect(config.r2_buckets).toHaveLength(1);
 		expect(config.durable_objects.bindings).toHaveLength(2);
-		expect(config.ratelimits).toHaveLength(1);
+		expect(config.ratelimits).toHaveLength(2);
 		expect(config.send_email).toEqual([{ name: "EMAIL" }]);
 		expect(config.assets).toEqual({ directory: "./public" });
 	});

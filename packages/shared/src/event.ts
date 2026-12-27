@@ -9,12 +9,18 @@ export function truncateBytes(value: string, max: number): string {
 	return new TextDecoder().decode(bytes.subarray(0, max), { stream: true });
 }
 
+const MESSAGE_MAX_BYTES = 2048;
+
 const fits = (value: string, max: number) => truncateBytes(value, max) === value;
 
 // Removing comes before cutting: half a value no longer looks like one. Text within the limit
 // is left for scrub(), so it comes out as it would have.
 const cutScrubbed = (value: string, max: number) =>
 	fits(value, max) ? value : truncateBytes(scrubText(headOf(value)), max);
+
+// Cutting can leave up to one character short of the limit.
+export const messageMayBeCut = (message: string) =>
+	new TextEncoder().encode(message).length >= MESSAGE_MAX_BYTES - 3;
 
 const PYTHON_FRAME = /^ *File "[^"]*", line \d+/;
 
@@ -45,7 +51,7 @@ const scrubbed = (max: number) => z.string().transform((s) => cutScrubbed(s, max
 
 const ErrorInfoSchema = z.object({
 	name: capped(200),
-	message: scrubbed(2048),
+	message: scrubbed(MESSAGE_MAX_BYTES),
 	stack: z.string().transform(truncateStack).optional(),
 });
 

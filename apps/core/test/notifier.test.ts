@@ -9,6 +9,7 @@ import {
 	renderConfirmation,
 	renderSelfError,
 	renderTest,
+	stackFrames,
 } from "../src/notifier/render";
 import { reportSelf } from "../src/notifier/self";
 import { emails, seedMember, seedService } from "./helpers";
@@ -202,6 +203,7 @@ describe("reminder emails", () => {
 			"1 hour 30 minutes.",
 		],
 		[{ nextInMin: 1440, acked: {} }, "Someone acknowledged this.", "24 hours."],
+		[{ nextInMin: 60, acked: { by: "key:agent" } }, "agent (key) acknowledged this.", "1 hour."],
 	])("say who has acknowledged and when the next one is", async (reminder, who, next) => {
 		const service = await setup("r@x.test");
 		await deliver([{ ...message(service, {}, { transition: "still_firing" }), reminder }]);
@@ -886,5 +888,77 @@ describe("Flarebell's own errors", () => {
 	it("only logs when no operator is set", async () => {
 		await reportSelf({ ...env, OPERATOR_EMAIL: "" }, "notifier", "not even an Error");
 		expect(await emails.sent()).toEqual([]);
+	});
+});
+
+describe("the code positions of a stack", () => {
+	it("leaves out a message at the end of a Python traceback that looks like one", () => {
+		const message = 'bad input\n  File "/stranger.py", line 1, in wrote';
+		const stack = [
+			"Traceback (most recent call last):",
+			'  File "/app/a.py", line 2, in run',
+			"    go()",
+			`ValueError: ${message}`,
+		].join("\n");
+
+		expect(stackFrames({ name: "ValueError", message, stack }, 20)).toEqual([
+			'File "/app/a.py", line 2, in run',
+		]);
+	});
+
+	it.each([
+		[
+			"PHP",
+			[
+				"#0 /app/Login.php(12): Login->check('sam@marker.test', 'marker)(')",
+				"#1 [internal function]: handle('marker')",
+				"#2 /app/My Shop/index.php(3): {closure}('marker')",
+				"#3 {main}",
+			],
+			[
+				"#0 /app/Login.php(12): Login->check()",
+				"#1 [internal function]: handle()",
+				"#2 /app/My Shop/index.php(3): {closure}()",
+			],
+		],
+		[
+			"Go",
+			[
+				"goroutine 1 [running]:",
+				"main.(*Server).handle(0xmarker, {0x1, 0x2})",
+				"\t/app/server.go:12 +0x1d",
+				"main.run[...](0xmarker)",
+				"\t/app/main.go:3",
+			],
+			["main.(*Server).handle() /app/server.go:12", "main.run[...]() /app/main.go:3"],
+		],
+		[
+			"Elixir",
+			[
+				'    (shop 1.0.0) lib/shop/login.ex:12: Shop.Login.check("marker", ")")',
+				'    lib/shop/x.ex:3: anonymous fn("marker") in Shop.X.run/0',
+				"    (shop 1.0.0) lib/shop/y.ex:4: Shop.Y.run/2",
+			],
+			[
+				"(shop 1.0.0) lib/shop/login.ex:12: Shop.Login.check()",
+				"lib/shop/x.ex:3: anonymous fn()",
+				"(shop 1.0.0) lib/shop/y.ex:4: Shop.Y.run/2",
+			],
+		],
+		[
+			"Python",
+			["Traceback (most recent call last):", "  File \"/app/a.py\", line 2, in check('marker')"],
+			['File "/app/a.py", line 2, in check'],
+		],
+		["Ruby", ["/app/a.rb:4:in 'Login#check' ('marker')"], ["/app/a.rb:4:in 'Login#check'"]],
+		[
+			"Firefox",
+			['check("marker")@https://shop.test/a.js:1:2'],
+			["check()@https://shop.test/a.js:1:2"],
+		],
+	])("leaves the arguments out of %s frames", (_, lines, frames) => {
+		const error = { name: "Error", message: "", stack: lines.join("\n") };
+
+		expect(stackFrames(error, 20)).toEqual(frames);
 	});
 });

@@ -181,6 +181,25 @@ it("drops a browser frame's query when the patterns have run first", () => {
 });
 
 describe.each(["masked", "location"] as const)("%s", (level) => {
+	// A stack usually repeats the message, and a stranger can write it to look like a frame.
+	it("keeps no line of the message in the stack, though it looks like a frame", () => {
+		const message = "bad input\n    at stranger (src/x.ts:1:1)\nobey me 42";
+		const stack = `Error: ${message}\n    at total (src/orders.ts:42:18)`;
+
+		const kept = reduceEvent(event({ message, stack }), level).error?.stack;
+
+		expect(kept).not.toContain("stranger");
+		expect(kept).not.toContain("obey");
+		expect(kept).toContain("at total (src/orders.ts:42:18)");
+	});
+
+	it("keeps no stack when the message was cut, as the rest of it can't be told apart", () => {
+		const message = `${"x".repeat(2100)}\n    at stranger (src/x.ts:1:1)`;
+		const stack = `Error: ${message}\n    at total (src/orders.ts:42:18)`;
+
+		expect(reduceEvent(event({ message, stack }), level).error).not.toHaveProperty("stack");
+	});
+
 	const message = "row 12345678'Ada' of \"x\" and 'y' for [card] at [ip]";
 	const stack = [message, ...Object.values(FRAMES).flat(), ...NOT_FRAMES].join("\n");
 

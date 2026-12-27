@@ -202,4 +202,26 @@ test.describe("without JavaScript", () => {
 		await expect(page.getByRole("status")).toHaveText("Webhook removed.");
 		await expect(page.getByText("PagerDuty, hooks.example.net")).toHaveCount(0);
 	});
+
+	test("makes a key for a tool by keyboard, uses it and revokes it", async ({ page }) => {
+		await page.goto("/admin/apps");
+		await page.getByRole("link", { name: "Keys for tools and agents" }).click();
+		await page.getByRole("link", { name: "Make a key" }).click();
+		await page.getByLabel("Name", { exact: true }).focus();
+		await page.keyboard.type("Claude Code");
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Space");
+		await page.keyboard.press("Enter");
+		const key = await page.locator("pre").innerText();
+
+		const probe = () =>
+			page.request.get("/api/v1/probe", { headers: { Authorization: `Bearer ${key}` } });
+		expect((await probe()).status()).toBe(404);
+
+		await page.getByRole("link", { name: "Back to the keys" }).click();
+		await page.getByRole("button", { name: "Revoke Claude Code" }).focus();
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("status")).toHaveText("Key revoked.");
+		expect((await probe()).status()).toBe(401);
+	});
 });
