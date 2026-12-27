@@ -938,6 +938,7 @@ describe("the code positions of a stack", () => {
 				'    (shop 1.0.0) lib/shop/login.ex:12: Shop.Login.check("marker", ")")',
 				'    lib/shop/x.ex:3: anonymous fn("marker") in Shop.X.run/0',
 				"    (shop 1.0.0) lib/shop/y.ex:4: Shop.Y.run/2",
+				'    (erts 14.0) :erlang.binary_to_integer("12:30: marker")',
 			],
 			[
 				"(shop 1.0.0) lib/shop/login.ex:12: Shop.Login.check()",
@@ -953,8 +954,16 @@ describe("the code positions of a stack", () => {
 		["Ruby", ["/app/a.rb:4:in 'Login#check' ('marker')"], ["/app/a.rb:4:in 'Login#check'"]],
 		[
 			"Firefox",
-			['check("marker")@https://shop.test/a.js:1:2'],
-			["check()@https://shop.test/a.js:1:2"],
+			[
+				'check("marker")@https://shop.test/a.js:1:2',
+				'load("marker"@https://shop.test/a.js:3:4',
+				'run("a@https://marker")@https://shop.test/a.js:5:6',
+			],
+			[
+				"check()@https://shop.test/a.js:1:2",
+				"load()@https://shop.test/a.js:3:4",
+				"run()@https://shop.test/a.js:5:6",
+			],
 		],
 	])("leaves the arguments out of %s frames", (_, lines, frames) => {
 		const error = { name: "Error", message: "", stack: lines.join("\n") };
