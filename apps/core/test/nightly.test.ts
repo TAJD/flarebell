@@ -5,9 +5,9 @@ import { ErrorEventSchema } from "@flarebell/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { recordEvents } from "../src/consumer";
 import type { IncidentRow } from "../src/db/schema";
-import { notifications, seedService } from "./helpers";
+import { notifications, seedService, tomorrowAt } from "./helpers";
 
-const NIGHT = Date.UTC(2027, 0, 1, 2) / 1000;
+const NIGHT = tomorrowAt(2);
 const DAY = 24 * 60 * 60;
 
 beforeEach(async () => {

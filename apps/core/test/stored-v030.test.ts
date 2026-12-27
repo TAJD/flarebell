@@ -3,9 +3,9 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordInput } from "../src/incident-types";
-import { notifications, runDue, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedService } from "./helpers";
 
-const T = 1_800_000_000;
+const T = Math.floor(ahead() / 1000);
 const RULE = {
 	count: 5,
 	windowMin: 5,
