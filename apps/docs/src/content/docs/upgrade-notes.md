@@ -6,9 +6,9 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
-## Next version
+## v0.5.0
 
-**What you must do:** the usual upgrade, which includes a database migration. Then copy the new
+**What you must do:** the usual upgrade, which includes database migrations. Then copy the new
 [`middleware/hono.ts`](/flarebell/send-hono/) or [`middleware/client.ts`](/flarebell/send-typescript/)
 into your apps, so that they remove the new things before sending. Flarebell removes them on
 arrival either way.
