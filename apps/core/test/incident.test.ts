@@ -126,9 +126,14 @@ describe("count rule", () => {
 
 describe("while open", () => {
 	it("sends one notification for 1,000 events", async () => {
-		const { record } = setup();
-		await Promise.all(Array.from({ length: 1000 }, () => record(1)));
+		const { stub, input, row } = setup();
+		const batch = () => stub.record(input([{ count: 20, timestamp: seconds() }]));
+		await Promise.all(Array.from({ length: 50 }, batch));
+		// D1 is behind until the next sync.
+		advance(5);
+		await runDurableObjectAlarm(stub);
 		expect(await transitions()).toEqual(["open"]);
+		expect(await row()).toMatchObject({ count: 1000 });
 	});
 
 	it("sends one still-firing update per cooldown, with the full count", async () => {
