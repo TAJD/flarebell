@@ -13,6 +13,7 @@ import {
 	forgetSample,
 	isActive,
 	isOldAndOver,
+	mute,
 	newAlert,
 	nextDueAt,
 	oldestCounted,
@@ -24,6 +25,7 @@ import {
 	sampleToRenew,
 	tick,
 	undoResolve,
+	unmute,
 } from "./lifecycle";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
@@ -121,6 +123,22 @@ export class Incident extends DurableObject<Env> {
 		return true;
 	}
 
+	async mute(seconds: number | null, by?: string): Promise<boolean> {
+		const s = this.load();
+		if (!s || !mute(s, seconds, by, now())) return false;
+		this.save(s);
+		await this.flush();
+		return true;
+	}
+
+	async unmute(): Promise<boolean> {
+		const s = this.load();
+		if (!s || !unmute(s, now())) return false;
+		this.save(s);
+		await this.flush();
+		return true;
+	}
+
 	/** For the nightly clean-up. True once nothing is held here about an alert that old. */
 	async expire(lastSeenBefore: number): Promise<boolean> {
 		await this.flushing.catch(() => {});
@@ -163,8 +181,10 @@ export class Incident extends DurableObject<Env> {
 			s.rule = pickRule(config, s.route, s.incident.errorKind ?? "request");
 			s.muted = !config.alertEnvironments.includes(s.incident.environment);
 		}
+		const wasActive = isActive(s.state);
 		const email = tick(s, now());
-		if (email?.transition === "resolved") this.clearCounts();
+		// Not told by the email: a muted alert resolves without one.
+		if (wasActive && s.state === "resolved") this.clearCounts();
 		this.queue(s, email);
 		this.save(s);
 		// Only here: a person or a new error must not wait for the bucket.
@@ -347,8 +367,9 @@ export class Incident extends DurableObject<Env> {
 		const row = await this.env.DB.prepare(
 			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
 				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, count_since_open,
-				resolved_at, resolved_by, app_fingerprint, error_message, resolve_after_min, error_kind)
-			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20
+				resolved_at, resolved_by, app_fingerprint, error_message, resolve_after_min, error_kind,
+				muted_until)
+			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21
 			WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?2 AND id = ?3)
 			ON CONFLICT (org_id, service_id, environment, fingerprint) DO UPDATE SET
 				title = excluded.title, state = excluded.state, count = excluded.count,
@@ -358,6 +379,7 @@ export class Incident extends DurableObject<Env> {
 				error_message = excluded.error_message,
 				resolve_after_min = excluded.resolve_after_min,
 				error_kind = excluded.error_kind,
+				muted_until = excluded.muted_until,
 				first_seen_at = MIN(first_seen_at, excluded.first_seen_at),
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
 				sample_r2_key = COALESCE(excluded.sample_r2_key, sample_r2_key)
@@ -384,7 +406,8 @@ export class Incident extends DurableObject<Env> {
 				// Half of a two-part character is no use.
 				s.error?.message.slice(0, LIST_MESSAGE_CHARS).replace(/[\uD800-\uDBFF]$/, "") ?? null,
 				s.rule.resolveAfterMin,
-				s.incident.errorKind ?? null
+				s.incident.errorKind ?? null,
+				s.mutedUntil ?? null
 			)
 			.first<{ id: string }>();
 		if (!row) return false;
@@ -395,6 +418,7 @@ export class Incident extends DurableObject<Env> {
 			latest.dirty =
 				latest.state !== s.state ||
 				latest.sampleKey !== s.sampleKey ||
+				latest.mutedUntil !== s.mutedUntil ||
 				// Deleted during the write, so D1 still holds it.
 				(s.error !== undefined && latest.error === undefined);
 		});

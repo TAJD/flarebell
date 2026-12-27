@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
 import type { Env } from "../../src/env";
 import { expect, freshData, press, test } from "./fixtures";
-import { ALERTS, LONG_NAME, seed, VERIFY } from "./seed";
+import { ALERTS, LONG_NAME, MUTED, seed, VERIFY } from "./seed";
 
 const MAX_BYTES = 24_000;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -90,6 +90,31 @@ test.describe("with apps and alerts", () => {
 		{ name: "alert list", open: at("/admin/alerts"), see: ALERTS.regressed },
 		{ name: "acknowledged alerts", open: at("/admin/alerts?state=acked"), see: ALERTS.acked },
 		{ name: "resolved alerts", open: at("/admin/alerts?state=resolved"), see: /Resolved by a-/ },
+		{
+			name: "muted alerts",
+			open: at("/admin/alerts?state=muted"),
+			see: "Muted until someone unmutes it",
+		},
+		{
+			name: "alert muted for a while",
+			open: at("/admin/alerts/muted-week"),
+			see: "No emails are sent about it",
+		},
+		{
+			name: "alert muted until someone unmutes it",
+			open: at("/admin/alerts/muted-forever"),
+			see: "No emails are sent about it",
+		},
+		{
+			name: "just muted",
+			open: at("/admin/alerts?notice=muted&alert=muted-week"),
+			see: MUTED["muted-week"],
+		},
+		{
+			name: "already muted",
+			open: at("/admin/alerts/muted-week?notice=stillmuted"),
+			see: "was already muted",
+		},
 		{
 			name: "nothing to review for an app",
 			open: at("/admin/alerts?service=quiet-app"),

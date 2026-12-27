@@ -5,6 +5,7 @@ import {
 	type Alert,
 	acknowledge,
 	isOldAndOver,
+	mute,
 	newAlert,
 	nextDueAt,
 	oldestCounted,
@@ -17,7 +18,9 @@ import {
 	sampleSaved,
 	sampleToRenew,
 	tick,
+	UNTIL_UNMUTED,
 	undoResolve,
+	unmute,
 } from "../src/lifecycle";
 
 const T = 1_800_000_000;
@@ -498,5 +501,123 @@ describe("undoResolve", () => {
 		tick(a, T + 10 * HOUR);
 		expect(a.state).toBe("resolved");
 		expect(undoResolve(a, T + 11 * HOUR)).toBe(false);
+	});
+});
+
+describe("a muted alert", () => {
+	const HOUR = 60 * MIN;
+	const DAY = 24 * HOUR;
+	const muted = (state: IncidentState, seconds: number | null = HOUR) => {
+		const a = alert(state);
+		mute(a, seconds, "sam@x.test", T);
+		return a;
+	};
+
+	it.each([
+		["observing", false],
+		["expired", false],
+		["open", true],
+		["regressed", true],
+		["acked", true],
+		["resolved", true],
+	] as const)("can be %s: %s", (state, can) => {
+		const a = alert(state);
+		expect(mute(a, HOUR, "sam@x.test", T)).toBe(can);
+		expect(a.mutedUntil).toBe(can ? T + HOUR : undefined);
+		expect(a.dirty).toBe(can);
+	});
+
+	it("is left as it was by a second press, and unmuting one that isn't muted does nothing", () => {
+		const a = muted("open");
+		expect(mute(a, 7 * DAY, "kim@x.test", T + 1)).toBe(false);
+		expect(a).toMatchObject({ mutedUntil: T + HOUR, mutedBy: "sam@x.test" });
+		expect(unmute(a, T + 2)).toBe(true);
+		expect(a).not.toHaveProperty("mutedUntil");
+		expect(a).not.toHaveProperty("mutedBy");
+		expect(unmute(a, T + 3)).toBe(false);
+	});
+
+	it("can be muted until someone unmutes it, with no alarm for the end of it", () => {
+		const a = muted("resolved", null);
+		expect(a.mutedUntil).toBe(UNTIL_UNMUTED);
+		expect(nextDueAt(a)).toBeUndefined();
+		expect(nextDueAt(muted("resolved"))).toBe(T + HOUR);
+	});
+
+	it("counts, opens and resolves itself without an email", () => {
+		const a = muted("observing", null);
+		Object.assign(a, { state: "open", mutedUntil: UNTIL_UNMUTED });
+		expect(receive(a, errors(T + DAY), T + DAY).email).toBeUndefined();
+		expect(a.total).toBe(11);
+		expect(a.count).toBe(11);
+		expect(reminderDueAt(a)).toBeUndefined();
+		expect(tick(a, T + 2 * DAY)).toBeUndefined();
+		expect(a.state).toBe("resolved");
+		expect(open(a, { since: T + 3 * DAY, count: 5 }, T + 3 * DAY)).toBeUndefined();
+		expect(a.state).toBe("regressed");
+		expect(a.mutedUntil).toBe(UNTIL_UNMUTED);
+	});
+
+	it.each(["open", "regressed", "acked"] as const)(
+		"emails the next new error at once when its mute is over, while %s",
+		(state) => {
+			const a = muted(state);
+			receive(a, errors(T + 1), T + 1);
+			const { email } = receive(a, errors(T + HOUR), T + HOUR);
+			expect(email?.transition).toBe("still_firing");
+			expect(a).not.toHaveProperty("tellNext");
+			expect(receive(a, errors(T + HOUR + 1), T + HOUR + 1).email).toBeUndefined();
+		}
+	);
+
+	it("does the same when unmuted by hand", () => {
+		const a = muted("open");
+		unmute(a, T + MIN);
+		expect(a.notifiedCount).toBe(a.count);
+		expect(receive(a, errors(T + 2 * MIN), T + 2 * MIN).email?.transition).toBe("still_firing");
+	});
+
+	it.each(["receive", "tick"] as const)("is ended by %s when the timer is late", (how) => {
+		const a = muted("open");
+		a.rule = { ...RULE, autoResolve: false };
+		const at = T + 2 * HOUR;
+		if (how === "receive") expect(receive(a, errors(at), at).email).toBeDefined();
+		else expect(tick(a, T + HOUR + 1)).toBeUndefined();
+		expect(a).not.toHaveProperty("mutedUntil");
+	});
+
+	it("reminds about a quiet alert a day after the mute ended, not after the alarm ran", () => {
+		const a = muted("open");
+		a.rule = { ...RULE, autoResolve: false };
+		tick(a, T + HOUR + 5 * MIN);
+		expect(reminderDueAt(a)).toBe(T + HOUR + DAY);
+		expect(tick(a, T + HOUR + DAY)?.transition).toBe("still_open");
+	});
+
+	it.each([
+		["acknowledged", (a: Alert) => acknowledge(a, "kim@x.test", T + 2 * HOUR)],
+		["resolved", (a: Alert) => resolve(a, T + 2 * HOUR)],
+	])("is ended first when %s after it ran out", (_, press) => {
+		const a = muted("open");
+		press(a);
+		expect(a).not.toHaveProperty("mutedUntil");
+		expect(a).not.toHaveProperty("tellNext");
+	});
+
+	it("is not emailed about by undoing a resolve", () => {
+		const a = muted("open");
+		resolve(a, T + 1);
+		receive(a, errors(T + 2), T + 2);
+		unmute(a, T + 3);
+		undoResolve(a, T + 4);
+		expect(a).not.toHaveProperty("tellNext");
+	});
+
+	it("is never old and over, however long ago it was last seen", () => {
+		const a = muted("resolved", null);
+		a.resolvedBy = undefined;
+		expect(isOldAndOver(a, T + 1000 * DAY)).toBe(false);
+		unmute(a, T + DAY);
+		expect(isOldAndOver(a, T + 1000 * DAY)).toBe(true);
 	});
 });

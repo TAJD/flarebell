@@ -1,6 +1,6 @@
 ---
 title: Review alerts
-description: See every alert, and acknowledge or resolve one.
+description: See every alert, and acknowledge, resolve or mute one.
 ---
 
 An alert is one email-worthy problem: a group of errors with the same fingerprint, in one
@@ -12,15 +12,16 @@ Later emails about the same alert, such as reminders and "resolved", join the fi
 single conversation, if your mail app supports it. Two alerts with the same title stay apart.
 This has been tried in Outlook and Gmail. Other mail apps may show each email separately.
 
-All alerts are on `https://flarebell.example.com/admin/alerts`, in three tabs:
+All alerts are on `https://flarebell.example.com/admin/alerts`, in four tabs:
 
 - **To review**: alerts that are open or back again, and that nobody has picked up. The page
   opens here, and its heading counts these.
 - **Acknowledged**: alerts someone has [acknowledged](#acknowledge-and-mark-as-resolved).
 - **Resolved**: alerts that have [ended](#how-an-alert-ends).
+- **Muted**: alerts someone has [muted](#mute), whatever their state. They are in no other tab.
 
 You can filter by app, and by kind of error once an alert is for something other than a web
-request. A filter applies to all three tabs and their counts.
+request. A filter applies to all four tabs and their counts.
 
 Each row in the list shows the last error message, and how long ago the alert's last error was.
 
@@ -36,7 +37,7 @@ From the top, an alert's page shows:
 
 - One sentence on how it stands, such as "Failing now. 312 errors in 25 minutes, the last one
   2 minutes ago."
-- The [buttons](#acknowledge-and-mark-as-resolved).
+- The buttons to [acknowledge, resolve](#acknowledge-and-mark-as-resolved) or [mute](#mute) it.
 - The error message and stack trace.
 - The app, the request and its status, the version it was first seen on, when it was first and
   last seen, and its fingerprint.
@@ -59,10 +60,11 @@ An alert from before you upgraded shows Flarebell's until its error happens agai
 
 Open an alert from the alerts page. If it is open or back again, you can:
 
-- **Acknowledge.** Makes [reminders](#reminders) come less often. It doesn't change
-  [how the alert ends](#how-an-alert-ends).
+- **Acknowledge.** It means "I'm on it": [reminders](#reminders) come less often. It doesn't
+  change [how the alert ends](#how-an-alert-ends).
 - **Mark as resolved.** Ends the alert now without sending an email. If the error comes
-  back and reaches the rule's limit again, a "back again" email is sent.
+  back and reaches the rule's limit again, a "back again" email is sent, unless the alert is
+  [muted](#mute).
 
 Marking an acknowledged alert as resolved works too. After you press a button you're back on the
 list, which names the alert and links to it. Its page records who did it and when.
@@ -75,6 +77,24 @@ between are counted. The quiet time before it resolves itself starts again from 
 **Undo**.
 
 Undo does nothing if the error has already come back. An alert that resolved itself has no undo.
+
+## Mute
+
+Mute means "this isn't a problem": emails about that one alert stop. Use it for an error you know
+is harmless. Open the alert, pick how long (1 hour, 1 day, 1 week, or until someone unmutes it)
+and press **Mute**. You can mute an open, acknowledged or resolved alert.
+
+- A muted alert sends no email of any kind, even if it resolves and comes back. It isn't in
+  summaries, catch-up emails or what a new team member is told. Emails about it that were held
+  back or waiting are dropped.
+- It still counts errors, opens and resolves itself. Its row and its page say until when it is
+  muted.
+- **Unmute** ends it early.
+- When the time is up, or you unmute it, the errors so far count as seen. If the alert is open
+  or acknowledged, the next new error emails at once. With no new error, the daily reminder
+  comes 24 hours later. If it is resolved, you hear of it when it comes back.
+- Muting covers one alert. To silence a group of errors, set that group to never alert in the
+  [alert settings](/flarebell/alert-settings/).
 
 ## How an alert ends
 
@@ -135,12 +155,12 @@ Each night Flarebell permanently deletes its old records. Two settings in `[vars
 | Setting | Default | What is deleted |
 | --- | --- | --- |
 | `INCIDENT_RETENTION_DAYS` | 180 | Alerts that are resolved, or never opened, with the record of their emails. An alert's age is counted from when its error was last seen or when it was resolved, whichever is later. The record of other emails, such as summaries and tests, goes at the same age. |
-| `AUDIT_RETENTION_DAYS` | 365 | The audit log: who changed what, and who acknowledged or resolved an alert. |
+| `AUDIT_RETENTION_DAYS` | 365 | The audit log: who changed what, and who acknowledged, resolved or muted an alert. |
 
 - Each is a whole number of days from 30 to 3653 (10 years). Left out or empty means the
   default. If either is anything else, nothing is deleted and the operator is emailed once a
   night.
-- An open or acknowledged alert is never deleted, however old.
+- An open, acknowledged or muted alert is never deleted, however old.
 - An alert resolved before you upgraded from v0.3.0 or earlier is counted only from when its
   error was last seen.
 - **Lowering a setting permanently deletes the older records that night.**

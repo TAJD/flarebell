@@ -20,6 +20,7 @@ const alert = (id, title, message, service, state, count, first, last, emails) =
 	first_seen_at: first,
 	last_seen_at: last,
 	emails,
+	muted_until: null,
 	sends: true,
 	confirmed: 1,
 });
@@ -82,7 +83,7 @@ const page = await renderAlerts({
 		{ id: "my-api", name: "my-api" },
 		{ id: "my-shop", name: "my-shop" },
 	],
-	list: { rows: open, counts: { review: open.length, acked: 1, resolved: 4 } },
+	list: { rows: open, counts: { review: open.length, acked: 1, resolved: 4, muted: 1 } },
 	detail,
 	view: "list",
 	now: at(9, 45),

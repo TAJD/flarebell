@@ -56,6 +56,13 @@ export async function consumeNotifications(
 
 async function sendAlert(env: Env, message: NotificationMessage, attempts: number): Promise<void> {
 	const { orgId, serviceId, id: incidentId } = message.incident;
+	// Queued, or being retried, when it was muted.
+	const muted = await env.DB.prepare(
+		"SELECT 1 FROM incidents WHERE org_id = ? AND id = ? AND muted_until > ?"
+	)
+		.bind(orgId, incidentId, now())
+		.first();
+	if (muted) return;
 	const recipients = await verifiedMembers(env.DB, orgId, serviceId);
 	if (recipients.length === 0) {
 		if (message.transition !== "resolved") await reportNobody(env, message);
@@ -196,10 +203,11 @@ async function sendSummary(
 		JOIN team_members m ON m.team_id = s.team_id AND m.org_id = n.org_id
 			AND m.email = n.recipient AND m.verified_at IS NOT NULL
 		WHERE n.org_id = ? AND n.recipient = ? AND n.status = 'capped' AND n.summary_id IS NULL
+			AND COALESCE(i.muted_until <= ?, 1)
 		GROUP BY i.id
 		ORDER BY MIN(n.sent_at)`
 	)
-		.bind(orgId, recipient)
+		.bind(orgId, recipient, now())
 		.all<AlertStanding>();
 	if (results.length === 0) return;
 
@@ -247,9 +255,10 @@ export async function sendOpenAlerts(env: Env, orgId: string, memberId: string):
 		JOIN incidents i ON i.org_id = m.org_id AND i.service_id = s.id
 		WHERE m.org_id = ? AND m.id = ? AND i.state IN ('open', 'acked', 'regressed')
 			AND i.environment IN (SELECT value FROM json_each(s.alert_environments_json))
+			AND COALESCE(i.muted_until <= ?, 1)
 		ORDER BY i.last_seen_at DESC`
 	)
-		.bind(orgId, memberId)
+		.bind(orgId, memberId, now())
 		.all<AlertStanding & { email: string; team: string }>();
 	if (results.length === 0) return;
 

@@ -21,6 +21,8 @@ const SAMPLE_RENEW_SEC = 7 * 24 * 60 * 60;
 const SAMPLE_RETRY_SEC = 24 * 60 * 60;
 /** How long a resolved alert keeps its last error. */
 const ERROR_KEPT_SEC = 30 * 24 * 60 * 60;
+/** `mutedUntil` of an alert muted until someone unmutes it, so that every check is one comparison. */
+export const UNTIL_UNMUTED = 253_402_300_799;
 
 /** The part of a stored alert that the decisions read and change. */
 export interface Alert {
@@ -51,6 +53,11 @@ export interface Alert {
 	/** Missing on alerts saved by v0.3.0 and earlier. */
 	sampleSavedAt?: number;
 	sampleRetryAt?: number;
+	/** Not `muted`, which is about the environment. No email is sent until then. */
+	mutedUntil?: number;
+	mutedBy?: string;
+	/** The mute has ended, so the next new error is emailed at once. */
+	tellNext?: boolean;
 }
 
 /** A notification without the ids and names that say which alert it is about. */
@@ -85,6 +92,7 @@ export function receive(
 	{ rule, events }: Pick<RecordInput, "rule" | "events">,
 	at: number
 ): Received {
+	settleMute(alert, at);
 	alert.rule = rule;
 	if (alert.state === "expired") setState(alert, "observing");
 
@@ -132,6 +140,7 @@ export function open(
 }
 
 export function acknowledge(alert: Alert, by: string | undefined, at: number): boolean {
+	settleMute(alert, at);
 	if (!isFiring(alert.state)) return false;
 	setState(alert, "acked");
 	Object.assign(alert, {
@@ -141,11 +150,13 @@ export function acknowledge(alert: Alert, by: string | undefined, at: number): b
 		notifiedAt: at,
 		notifiedCount: alert.count,
 	});
+	delete alert.tellNext;
 	return true;
 }
 
 /** A person resolves it. An alert that resolves itself has no undo. */
 export function resolve(alert: Alert, at: number, by?: string): boolean {
+	settleMute(alert, at);
 	if (!isActive(alert.state)) return false;
 	const resolvedFrom = { state: alert.state, total: alert.total };
 	end(alert, at, by);
@@ -155,6 +166,7 @@ export function resolve(alert: Alert, at: number, by?: string): boolean {
 
 /** Puts a resolved alert back as if it hadn't been, without an email. */
 export function undoResolve(alert: Alert, at: number): boolean {
+	settleMute(alert, at);
 	const from = alert.resolvedFrom;
 	if (alert.state !== "resolved" || !from) return false;
 	setState(alert, from.state);
@@ -169,11 +181,52 @@ export function undoResolve(alert: Alert, at: number): boolean {
 	return true;
 }
 
+/** `seconds` is null to mute until someone unmutes it. False if it is muted already. */
+export function mute(
+	alert: Alert,
+	seconds: number | null,
+	by: string | undefined,
+	at: number
+): boolean {
+	settleMute(alert, at);
+	if (alert.mutedUntil !== undefined) return false;
+	if (!isActive(alert.state) && alert.state !== "resolved") return false;
+	alert.mutedUntil = seconds === null ? UNTIL_UNMUTED : at + seconds;
+	alert.mutedBy = by;
+	delete alert.tellNext;
+	alert.dirty = true;
+	return true;
+}
+
+export function unmute(alert: Alert, at: number): boolean {
+	settleMute(alert, at);
+	if (alert.mutedUntil === undefined) return false;
+	endMute(alert, at);
+	return true;
+}
+
+function settleMute(alert: Alert, at: number): void {
+	const { mutedUntil } = alert;
+	if (mutedUntil !== undefined && at >= mutedUntil) endMute(alert, mutedUntil);
+}
+
+/** Errors counted so far count as told, and quiet reminders start again from the end. */
+function endMute(alert: Alert, at: number): void {
+	delete alert.mutedUntil;
+	delete alert.mutedBy;
+	alert.dirty = true;
+	if (!isActive(alert.state)) return;
+	alert.notifiedAt = at;
+	alert.notifiedCount = alert.count;
+	alert.tellNext = true;
+}
+
 function end(alert: Alert, at: number, by?: string): void {
 	setState(alert, "resolved");
 	delete alert.resolvedFrom;
 	alert.resolvedAt = at;
 	alert.resolvedBy = by;
+	delete alert.tellNext;
 	// Due once more, so that its 30 days start now.
 	if (alert.sampleKey !== undefined) alert.sampleSavedAt ??= 0;
 	delete alert.sampleRetryAt;
@@ -201,6 +254,8 @@ export const sampleToRenew = (alert: Alert, at: number) =>
 /** Whether an alert is over, and was last seen and resolved before `time`, so it can be deleted. */
 export function isOldAndOver(alert: Alert, time: number): boolean {
 	const { state, lastSeenAt, resolvedAt = 0 } = alert;
+	// Deleted, its next error would email.
+	if (alert.mutedUntil !== undefined) return false;
 	if (state !== "resolved" && state !== "expired") return false;
 	// D1 has no resolve time for an alert resolved before the upgrade, which has no resolvedBy.
 	// Refusing on a time D1 can't show would have the same row picked on every run.
@@ -209,6 +264,7 @@ export function isOldAndOver(alert: Alert, time: number): boolean {
 
 /** Does whatever has fallen due. A "resolved" email means the alert has just resolved itself. */
 export function tick(alert: Alert, at: number): Email | undefined {
+	settleMute(alert, at);
 	if (reached(errorDueAt(alert), at)) {
 		delete alert.error;
 		// D1 has a copy of the message.
@@ -251,11 +307,14 @@ export function resolveDueAt({ state, rule, lastSeenAt, openedAt }: Alert): numb
 }
 
 export function reminderDueAt(alert: Alert): number | undefined {
-	const { state, rule, notifiedAt } = alert;
-	if (!isActive(state) || !rule.enabled) return;
-	const gap = hasNewErrors(alert) ? reminderGapMin(alert) : quietGapMin(rule);
-	return notifiedAt + gap * 60;
+	const { state, rule, notifiedAt, mutedUntil } = alert;
+	if (!isActive(state) || !rule.enabled || mutedUntil !== undefined) return;
+	if (!hasNewErrors(alert)) return notifiedAt + quietGapMin(rule) * 60;
+	return alert.tellNext ? notifiedAt : notifiedAt + reminderGapMin(alert) * 60;
 }
+
+const muteDueAt = ({ mutedUntil }: Alert) =>
+	mutedUntil === UNTIL_UNMUTED ? undefined : mutedUntil;
 
 export function nextDueAt(alert: Alert): number | undefined {
 	const due = [
@@ -264,6 +323,7 @@ export function nextDueAt(alert: Alert): number | undefined {
 		reminderDueAt(alert),
 		sampleDueAt(alert),
 		errorDueAt(alert),
+		muteDueAt(alert),
 	].filter((at) => at !== undefined);
 	return due.length > 0 ? Math.min(...due) : undefined;
 }
@@ -293,12 +353,15 @@ function remind(alert: Alert, at: number): Email | undefined {
 	return notify(alert, hasNewErrors(alert) ? "still_firing" : "still_open", at);
 }
 
-function notify(alert: Alert, transition: Transition, at: number): Email {
+/** Records that the team has been told, though a muted alert has no email to send. */
+function notify(alert: Alert, transition: Transition, at: number): Email | undefined {
 	alert.notifiedAt = at;
 	alert.notifiedCount = alert.count;
 	// A quiet reminder leaves the gaps for new errors where they were.
 	if (transition === "still_firing") alert.reminders = (alert.reminders ?? 0) + 1;
 	else if (transition !== "still_open") alert.reminders = 0;
+	delete alert.tellNext;
+	if (alert.mutedUntil !== undefined) return;
 	return {
 		transition,
 		at,

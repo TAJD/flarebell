@@ -22,6 +22,11 @@ async function sha256(value: string): Promise<string> {
 	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export const MUTED = {
+	"muted-week": "Error in GET /harmless-shutdown",
+	"muted-forever": "Error in job NightlyNoise",
+};
+
 export async function seed(server: TestHarness): Promise<void> {
 	const { DB, SAMPLES } = await server.getWorker<Env>().getEnv();
 	const now = Math.floor(Date.now() / 1000);
@@ -170,6 +175,23 @@ export async function seed(server: TestHarness): Promise<void> {
 			errorKind: "job",
 		}),
 		incident("observing"),
+		// Muted: one open for a while, one resolved until someone unmutes it.
+		...Object.entries(MUTED).map(([id, title]) =>
+			insert("incidents", {
+				id,
+				org_id: "default",
+				service_id: "my-api",
+				environment: "production",
+				fingerprint: id,
+				title,
+				state: id === "muted-week" ? "acked" : "resolved",
+				count: 3,
+				first_seen_at: now - 7200,
+				last_seen_at: now - 60,
+				muted_until: id === "muted-week" ? now + 7 * 86_400 : 253_402_300_799,
+				updated_at: now,
+			})
+		),
 		incident("expired"),
 		email("sent", "open", "sent"),
 		email("quiet", "open", "sent", { transition: "still_open" }),

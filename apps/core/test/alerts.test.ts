@@ -311,7 +311,7 @@ describe("list", () => {
 		const { text } = await get(`/admin/alerts${query}`);
 		expect(rows(text).every((title) => title.startsWith(tab))).toBe(true);
 		expect(rows(text)).toHaveLength(tab === "acked" ? 2 : 1);
-		expect(tabs(text)).toEqual(["To review 1", "Acknowledged 2", "Resolved 1"]);
+		expect(tabs(text)).toEqual(["To review 1", "Acknowledged 2", "Resolved 1", "Muted 0"]);
 		expect(selected(text)).toBe(
 			{ review: "To review 1", acked: "Acknowledged 2", resolved: "Resolved 1" }[tab]
 		);
@@ -326,7 +326,7 @@ describe("list", () => {
 		await incident({ title: "In svc2 b", service: "svc2", last: T0 + 2 });
 		const filtered = (await get("/admin/alerts?service=svc2")).text;
 		expect(filtered).toContain("<h1>2 alerts to review</h1>");
-		expect(tabs(filtered)).toEqual(["To review 2", "Acknowledged 0", "Resolved 0"]);
+		expect(tabs(filtered)).toEqual(["To review 2", "Acknowledged 0", "Resolved 0", "Muted 0"]);
 		expect(rows(filtered)).toEqual(["In svc2 b", "In svc2 a"]);
 		expect(filtered).toContain('<option value="svc2" selected>');
 		for (const bad of ["nope", "other-svc", ""]) {
@@ -455,7 +455,7 @@ describe("the kind filter", () => {
 		await incident({ title: "Old backup", kind: "job", state: "resolved" });
 		const jobs = (await get("/admin/alerts?kind=job")).text;
 		expect(rows(jobs)).toEqual(["Backup"]);
-		expect(tabs(jobs)).toEqual(["To review 1", "Acknowledged 0", "Resolved 1"]);
+		expect(tabs(jobs)).toEqual(["To review 1", "Acknowledged 0", "Resolved 1", "Muted 0"]);
 		expect(jobs).toContain('<option value="job" selected>Job</option>');
 		expect(jobs).toContain('href="/admin/alerts?state=resolved&amp;kind=job"');
 		expect(rows((await get("/admin/alerts?kind=request")).text)).toEqual(["Web"]);

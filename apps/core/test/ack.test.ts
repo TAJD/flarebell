@@ -209,7 +209,7 @@ describe("resolving from the page", () => {
 		expect(list).toContain(notice("Marked as resolved", id, "resolved"));
 
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(text).not.toContain('class="acts"');
+		expect(text).not.toContain(">Mark as resolved</button>");
 		expect(text).toContain("Marked as resolved by admin@x.test, <time");
 	});
 
@@ -249,8 +249,9 @@ describe("buttons", () => {
 				'<button class="ctl" type="submit" aria-describedby="actions-note">Mark as resolved</button>'
 			)
 		).toBe(resolve);
-		expect(text.includes('<p id="actions-note">')).toBe(resolve);
-		expect(text.includes("Acknowledge makes reminder emails come less often.")).toBe(ack);
+		expect(text).toContain('<p id="actions-note">');
+		expect(text).toContain(">Mute</button>");
+		expect(text.includes("reminder emails come less often.")).toBe(ack);
 		expect(text.includes("Mark as resolved ends the alert now, without an email.")).toBe(resolve);
 		expect(text).not.toContain('class="btn" href=');
 	});
