@@ -161,9 +161,9 @@ export default {
   counted and sent as one event. Errors are grouped by type, message (with numbers and IDs
   removed), top stack frame and route, as the middleware does. A `fingerprint` replaces all
   of that.
-- **Scrubs** email addresses and URL query strings before anything leaves your app, and
-  never sends headers, bodies or environment variables. Flarebell scrubs again when it
-  receives the event. It cuts a message at 2,048 characters and a stack at 4,096.
+- **Removes** [some personal data and secrets](/flarebell/personal-data/) before anything leaves
+  your app, and never sends headers, bodies or environment variables. Much personal data isn't
+  recognised, so [keep it out of your errors](/flarebell/personal-data/). It cuts a message at 2,048 characters and a stack at 4,096.
 - **Sends in batches** of up to 100 events and 256 KB, counted in bytes, one request at a
   time. Each request gives up after 5 seconds.
 - **Signs in for you.** It keeps the token in memory, renews it 5 minutes before it ends,

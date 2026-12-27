@@ -56,7 +56,7 @@ Do these steps in your own code.
    `message`, `stack`), `fingerprint`, `count`, `timestamp` (unix seconds), `version`
    (`id`, `tag`, `timestamp`) and `headers`. Without a `fingerprint`, errors are grouped by
    type, message, route and, when the stack has `at` lines, its top frame. Flarebell removes
-   email addresses and URL query strings again on its side. `service` and `environment` are
+   [some personal data and secrets](/flarebell/personal-data/) on its side. `service` and `environment` are
    ignored. How much of the stack is kept, and which stacks are shown in emails, is on
    [Supported languages](/flarebell/languages/#stack-traces).
 

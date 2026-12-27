@@ -6,6 +6,22 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
+## Next version
+
+**What you must do:** the usual upgrade. Then copy the new
+[`middleware/hono.ts`](/flarebell/send-hono/) or [`middleware/client.ts`](/flarebell/send-typescript/)
+into your apps, so that they remove the new things before sending. Flarebell removes them on
+arrival either way.
+
+**What's new:**
+
+- Card numbers, IP addresses, common tokens and the values in Postgres `Key (column)=(value)`
+  messages are now [removed from errors](/flarebell/personal-data/).
+- Some open alerts may open once more as new, because their error now reads differently. These
+  are errors with a token, an IPv6 address, a card number with spaces or hyphens, or a Postgres
+  `Key` value in the message, and errors with an IP address in the path or the top stack frame.
+  A plain card number or IPv4 address in the message doesn't change the grouping.
+
 ## v0.4.0
 
 **What you must do:** the usual upgrade, which includes database migrations. Old records

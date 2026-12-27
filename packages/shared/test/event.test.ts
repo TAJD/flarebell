@@ -72,6 +72,16 @@ describe("ErrorEventSchema", () => {
 			expect(parseStack(`${HEAD}${frames(3)}${long}`)).toContain("in f2\n    call(2)");
 		});
 
+		it("removes values from the frames it keeps, however long it is", () => {
+			const lines = '  File "a.py", line 1, in f\n    pay("4111 1111 1111 1111")\n';
+			for (const times of [80, 400]) {
+				const kept = parseStack(`${HEAD}${lines.repeat(times)}ValueError: boom`);
+				expect(kept).toMatch(/pay\("\[card\]"\)\n?$/);
+				expect(kept).not.toContain("1111");
+				expect(bytes(kept)).toBeLessThanOrEqual(STACK_MAX_BYTES);
+			}
+		});
+
 		it("leaves one that fits alone", () => {
 			const stack = `${HEAD}${frames(5)}ValueError: boom`;
 			expect(parseStack(stack)).toBe(stack);

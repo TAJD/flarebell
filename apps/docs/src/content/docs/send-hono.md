@@ -60,8 +60,9 @@ To alert for other environments, list them when you register the app (the form's
   Errors your app turns into a 4xx are not reported.
 - **Never gets in the way.** Reports are sent after the response, in `waitUntil`. If
   Flarebell is down or the binding is missing, nothing happens.
-- **Scrubs** email addresses and URL query strings before anything leaves your app, and
-  never sends headers or bodies. Flarebell scrubs again when it receives the event.
+- **Removes** [some personal data and secrets](/flarebell/personal-data/) before anything leaves
+  your app, and never sends headers or bodies. Much personal data isn't recognised, so
+  [keep it out of your errors](/flarebell/personal-data/).
 - **Limits traffic** to one report per distinct error every 10 seconds per isolate. Repeats
   are counted and sent as one report when the 10 seconds are up.
 

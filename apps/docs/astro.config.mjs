@@ -63,7 +63,12 @@ export default defineConfig({
 				},
 				{
 					label: "Send errors",
-					items: [{ slug: "send-hono" }, { slug: "send-typescript" }, { slug: "send-other" }],
+					items: [
+						{ slug: "send-hono" },
+						{ slug: "send-typescript" },
+						{ slug: "send-other" },
+						{ slug: "personal-data" },
+					],
 				},
 				{
 					label: "Use Flarebell",

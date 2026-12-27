@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { headOf, LONGEST, scrubText } from "./scrub";
 
 export const STACK_MAX_BYTES = 4096;
 
@@ -7,6 +8,13 @@ export function truncateBytes(value: string, max: number): string {
 	if (bytes.length <= max) return value;
 	return new TextDecoder().decode(bytes.subarray(0, max), { stream: true });
 }
+
+const fits = (value: string, max: number) => truncateBytes(value, max) === value;
+
+// Removing comes before cutting: half a value no longer looks like one. Text within the limit
+// is left for scrub(), so it comes out as it would have.
+const cutScrubbed = (value: string, max: number) =>
+	fits(value, max) ? value : truncateBytes(scrubText(headOf(value)), max);
 
 const PYTHON_FRAME = /^ *File "[^"]*", line \d+/;
 
@@ -19,17 +27,25 @@ function throughLastPythonFrame(stack: string): string {
 }
 
 function truncateStack(stack: string): string {
-	const bytes = new TextEncoder().encode(throughLastPythonFrame(stack));
-	if (bytes.length <= STACK_MAX_BYTES) return truncateBytes(stack, STACK_MAX_BYTES);
+	if (fits(stack, STACK_MAX_BYTES)) return stack;
+	const python = throughLastPythonFrame(stack);
+	if (fits(python, STACK_MAX_BYTES)) return cutScrubbed(stack, STACK_MAX_BYTES);
+	// Start on a whole line, so that no value is cut at its start either.
+	const start = python.length > LONGEST ? python.indexOf("\n", python.length - LONGEST - 1) + 1 : 0;
+	const clean = scrubText(headOf(python.slice(start)));
+	const bytes = new TextEncoder().encode(clean);
+	if (bytes.length <= STACK_MAX_BYTES) return clean;
 	const from = bytes.indexOf(10, bytes.length - STACK_MAX_BYTES - 1) + 1;
 	return truncateBytes(new TextDecoder().decode(bytes.subarray(from)), STACK_MAX_BYTES);
 }
 
 const capped = (max: number) => z.string().transform((s) => truncateBytes(s, max));
 
+const scrubbed = (max: number) => z.string().transform((s) => cutScrubbed(s, max));
+
 const ErrorInfoSchema = z.object({
 	name: capped(200),
-	message: capped(2048),
+	message: scrubbed(2048),
 	stack: z.string().transform(truncateStack).optional(),
 });
 
@@ -37,7 +53,7 @@ export const ErrorEventSchema = z.object({
 	service: z.string().min(1).max(100),
 	environment: z.string().min(1).max(50).default("production"),
 	route: capped(500).optional(),
-	path: capped(1000).optional(),
+	path: scrubbed(1000).optional(),
 	method: z.string().min(1).max(20),
 	fingerprint: z.string().min(1).max(200).optional(),
 	status: z.number().int().min(100).max(599),
@@ -49,7 +65,7 @@ export const ErrorEventSchema = z.object({
 			timestamp: capped(50).optional(),
 		})
 		.optional(),
-	headers: z.record(z.string().max(100), capped(500)).optional(),
+	headers: z.record(z.string().max(100), scrubbed(500)).optional(),
 	count: z.number().int().min(1).max(1_000_000).default(1),
 	timestamp: z
 		.number()

@@ -126,3 +126,24 @@ describe("fingerprint of a 5xx with no exception", () => {
 		expect(await at("/issues/1")).toBe(await at("/issues/2"));
 	});
 });
+
+// The raw text is what alerts were fingerprinted on before these values were removed.
+describe("fingerprint after removing personal data", () => {
+	it.each([
+		["declined 4111111111111111", "declined [card]"],
+		["refused 10.0.0.1:5432", "refused [ip]:5432"],
+		["from 192.168.1.255.", "from [ip]."],
+	])("groups %j as %j", async (before, after) => {
+		const of = (message: string) =>
+			fingerprint({ ...thrown, error: { name: "Error", message, stack: stack(1) } });
+		expect(await of(after)).toBe(await of(before));
+	});
+
+	it.each([
+		["/cards/4111111111111111", "/cards/[card]"],
+		["/reset/ghp_Abc123Def456", "/reset/[token]"],
+	])("groups the path %s as %s", async (before, after) => {
+		const of = (path: string) => fingerprint({ ...thrown, route: undefined, path });
+		expect(await of(after)).toBe(await of(before));
+	});
+});

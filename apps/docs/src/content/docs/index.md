@@ -72,8 +72,8 @@ when it starts, reminders while it lasts and one when it's over. The
 
 1. Your app reports an error or a 5xx response. A Hono Worker uses the middleware. Other
    TypeScript and JavaScript apps use the client file. Any other app uses the HTTP API.
-2. Flarebell removes email addresses and URL query strings, then gives the error a
-   fingerprint. Errors with the same fingerprint belong to one alert.
+2. Flarebell removes [some personal data and secrets](/flarebell/personal-data/), then gives
+   the error a fingerprint. Errors with the same fingerprint belong to one alert.
 3. When the errors reach a rule's limit, the alert opens and Flarebell emails the team's
    confirmed members. By default that is 5 of the same error in 5 minutes.
 4. While the error keeps happening, it sends [reminders](/flarebell/alerts/#reminders) that get
