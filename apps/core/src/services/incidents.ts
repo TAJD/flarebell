@@ -74,6 +74,8 @@ export interface AlertRow {
 	first_seen_version: string | null;
 	/** Whether the app lets error messages leave Flarebell. */
 	share_messages: number;
+	/** Who last acknowledged it, as the audit log has it. */
+	acked_by: string | null;
 	emails: number;
 	sends: number;
 	confirmed: number;
@@ -167,7 +169,10 @@ export function failingNow(
 
 // What the API gives of an alert beside what the pages show.
 const SHARED = `i.service_id, i.fingerprint, i.app_fingerprint, i.error_kind, i.opened_at, i.error_name,
-	i.error_message, i.first_seen_version, s.webhook_messages AS share_messages`;
+	i.error_message, i.first_seen_version, s.webhook_messages AS share_messages,
+	(SELECT a.actor FROM audit_log a
+		WHERE a.org_id = i.org_id AND a.target = i.id AND a.action = 'incident.ack'
+		ORDER BY a.at DESC, a.rowid DESC LIMIT 1) AS acked_by`;
 
 const sqlList = (states: readonly IncidentState[]) => `(${states.map((s) => `'${s}'`).join(", ")})`;
 
@@ -192,9 +197,6 @@ export async function listAlerts(
 				(SELECT d.tag FROM deployments d
 					WHERE d.org_id = i.org_id AND d.service_id = i.service_id
 						AND d.environment = i.environment AND d.version_id = i.first_seen_version) AS version_tag,
-				(SELECT a.actor FROM audit_log a
-					WHERE a.org_id = i.org_id AND a.target = i.id AND a.action = 'incident.ack'
-					ORDER BY a.at DESC, a.rowid DESC LIMIT 1) AS acked_by,
 				(SELECT COUNT(*) FROM notifications n
 					WHERE n.org_id = i.org_id AND n.incident_id = i.id
 						AND (n.status = 'sent' OR n.summary_id NOT LIKE 'muted:%')) AS emails
@@ -230,10 +232,7 @@ export async function listAlerts(
 		counts[tabOf(state, muted === 1)] += total;
 	}
 	return {
-		rows: rows.results as unknown as (AlertRow & {
-			version_tag: string | null;
-			acked_by: string | null;
-		})[],
+		rows: rows.results as unknown as (AlertRow & { version_tag: string | null })[],
 		counts,
 		/** Whether any of the app's alerts is for something other than a web request. */
 		otherKinds: otherKinds.results.length > 0,

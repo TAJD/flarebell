@@ -10,6 +10,7 @@ import worker from "../src/index";
 import { DEFAULT_RULE } from "../src/rules-cache";
 import { createKey } from "../src/services/api-keys";
 import type { ServiceCtx } from "../src/services/context";
+import { getAlert } from "../src/services/incidents";
 import { runDue, seedService } from "./helpers";
 
 const ORIGIN = "https://flarebell.test";
@@ -339,6 +340,44 @@ describe("changing alerts", () => {
 			{ by: { kind: "key", name }, text: "Hello" },
 		]);
 		expect((await audited()).map((row) => row.actor)).toEqual(Array(6).fill(`key:${name}`));
+	});
+
+	it("still says who has an alert after more changes than its page lists", async () => {
+		const id = await alert();
+		const { key, name } = await everything();
+		await call(key, "POST", `/alerts/${id}/acknowledge`);
+		for (let i = 0; i < 25; i++) {
+			await runOperation(alertOperations.mute, person, { alertId: id, for: "1h" });
+			await runOperation(alertOperations.unmute, person, { alertId: id });
+		}
+
+		const { body } = await call(key, "GET", `/alerts/${id}`);
+
+		expect(body.acknowledged_by).toEqual({ kind: "key", name });
+		const page = await getAlert(person, id);
+		expect(page.current?.ackedBy).toBe(`key:${name}`);
+	});
+
+	it("says who has an alert whose object holds nothing, however old the acknowledgement", async () => {
+		const audit = (action: string, at: number, actor: string) =>
+			env.DB.prepare(
+				`INSERT INTO audit_log (id, org_id, actor, action, target, at)
+				VALUES (?, 'default', ?, ?, 'held', ?)`
+			).bind(crypto.randomUUID(), actor, action, at);
+		await env.DB.batch([
+			env.DB.prepare(
+				`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state,
+					count, first_seen_at, last_seen_at, updated_at)
+				VALUES ('held', 'default', 'app-a', 'production', 'held', 'Old', 'acked', 1, 1, 2, 1)`
+			),
+			audit("incident.ack", 1, "key:sweeper"),
+			...Array.from({ length: 50 }, (_, i) => audit("incident.mute", 2 + i, PERSON)),
+		]);
+		const { key } = await everything();
+
+		const { body } = await call(key, "GET", "/alerts/held");
+
+		expect(body.acknowledged_by).toEqual({ kind: "key", name: "sweeper" });
 	});
 
 	it("says 409 when nothing changes, so that two can't both take an alert", async () => {

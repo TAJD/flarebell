@@ -378,7 +378,8 @@ type Told = Pick<
 	| "resolved_by"
 	| "resolve_after_min"
 	| "activity"
->;
+> &
+	Partial<Pick<Detail, "current">>;
 
 /** How the alert stands, in one or two sentences. */
 export function sentence(alert: Told, now: number): Content {
@@ -403,7 +404,11 @@ export function sentence(alert: Told, now: number): Content {
 			: "Failing now."
 		: `${back ? "Back again after being resolved, and quiet" : "Quiet"} for ${duration(now - last)}.`;
 	if (state !== "acked") return html`${lead} ${lastOne}`;
-	const ack = alert.activity.find((entry) => entry.action === "incident.ack");
+	const { ackedBy, ackedAt } = alert.current ?? {};
+	// The activity shown is only the latest, which the acknowledgement can be older than.
+	const ack =
+		alert.activity.find((entry) => entry.action === "incident.ack") ??
+		(ackedBy && ackedAt ? { actor: ackedBy, at: ackedAt } : undefined);
 	return html`${lead} ${lastOne} ${
 		ack ? html`Acknowledged by ${actorName(ack.actor)} ${ago(ack.at, now)}.` : "Acknowledged."
 	}`;

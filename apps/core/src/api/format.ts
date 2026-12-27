@@ -5,7 +5,6 @@ import type { Env } from "../env";
 import { stackFrames } from "../notifier/render";
 import { keyName } from "../services/context";
 import {
-	type AlertActivity,
 	type AlertNote,
 	type AlertRow,
 	type getAlert,
@@ -86,7 +85,6 @@ export function alertAnswer(found: Awaited<ReturnType<typeof getAlert>>, env: En
 		? { ...current.asSent, id: found.id }
 		: fromRow(found, found.version?.tag);
 	const object = shared(alert, current ? current.mutedUntil : found.muted_until, found, env);
-	const acker = found.activity.find((a: AlertActivity) => a.action === "incident.ack")?.actor;
 	const { error } = alert;
 	return {
 		...object,
@@ -97,7 +95,7 @@ export function alertAnswer(found: Awaited<ReturnType<typeof getAlert>>, env: En
 				MAX_FRAMES
 			),
 		},
-		acknowledged_by: acknowledged(alert.state, acker),
+		acknowledged_by: acknowledged(alert.state, current ? current.ackedBy : found.acked_by),
 		notes: found.notes.map(note).reverse(),
 	};
 }

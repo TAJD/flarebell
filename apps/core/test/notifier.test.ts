@@ -905,4 +905,60 @@ describe("the code positions of a stack", () => {
 			'File "/app/a.py", line 2, in run',
 		]);
 	});
+
+	it.each([
+		[
+			"PHP",
+			[
+				"#0 /app/Login.php(12): Login->check('sam@marker.test', 'marker)(')",
+				"#1 [internal function]: handle('marker')",
+				"#2 /app/My Shop/index.php(3): {closure}('marker')",
+				"#3 {main}",
+			],
+			[
+				"#0 /app/Login.php(12): Login->check()",
+				"#1 [internal function]: handle()",
+				"#2 /app/My Shop/index.php(3): {closure}()",
+			],
+		],
+		[
+			"Go",
+			[
+				"goroutine 1 [running]:",
+				"main.(*Server).handle(0xmarker, {0x1, 0x2})",
+				"\t/app/server.go:12 +0x1d",
+				"main.run[...](0xmarker)",
+				"\t/app/main.go:3",
+			],
+			["main.(*Server).handle() /app/server.go:12", "main.run[...]() /app/main.go:3"],
+		],
+		[
+			"Elixir",
+			[
+				'    (shop 1.0.0) lib/shop/login.ex:12: Shop.Login.check("marker", ")")',
+				'    lib/shop/x.ex:3: anonymous fn("marker") in Shop.X.run/0',
+				"    (shop 1.0.0) lib/shop/y.ex:4: Shop.Y.run/2",
+			],
+			[
+				"(shop 1.0.0) lib/shop/login.ex:12: Shop.Login.check()",
+				"lib/shop/x.ex:3: anonymous fn()",
+				"(shop 1.0.0) lib/shop/y.ex:4: Shop.Y.run/2",
+			],
+		],
+		[
+			"Python",
+			["Traceback (most recent call last):", "  File \"/app/a.py\", line 2, in check('marker')"],
+			['File "/app/a.py", line 2, in check'],
+		],
+		["Ruby", ["/app/a.rb:4:in 'Login#check' ('marker')"], ["/app/a.rb:4:in 'Login#check'"]],
+		[
+			"Firefox",
+			['check("marker")@https://shop.test/a.js:1:2'],
+			["check()@https://shop.test/a.js:1:2"],
+		],
+	])("leaves the arguments out of %s frames", (_, lines, frames) => {
+		const error = { name: "Error", message: "", stack: lines.join("\n") };
+
+		expect(stackFrames(error, 20)).toEqual(frames);
+	});
 });

@@ -191,6 +191,8 @@ export class Incident extends DurableObject<Env> {
 				asSent: this.asSent(s),
 				stack: s.error?.stack,
 				mutedUntil: s.mutedUntil,
+				ackedBy: s.ackedBy,
+				ackedAt: s.ackedAt,
 			}
 		);
 	}
