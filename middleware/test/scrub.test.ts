@@ -1,4 +1,4 @@
-import { scrub } from "@flarebell/shared";
+import { ErrorEventSchema, scrub } from "@flarebell/shared";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFlarebell } from "../client";
@@ -65,23 +65,29 @@ const KEPT = [
 	"Key columns (email) are required",
 ];
 
-async function viaHono(message: string): Promise<string> {
-	const sent: { error: { message: string } }[] = [];
+type Field = "message" | "stack";
+type Sent = { error: Record<Field, string> };
+
+const thrown = (text: string, field: Field) =>
+	Object.assign(new Error(field === "message" ? text : "m"), field === "stack" && { stack: text });
+
+async function viaHono(text: string, field: Field = "message"): Promise<string> {
+	const sent: Sent[] = [];
 	const pending: Promise<unknown>[] = [];
 	const app = new Hono();
 	app.use(flarebell({ service: "api" }));
 	app.get("/", () => {
-		throw new Error(message);
+		throw thrown(text, field);
 	});
 	const env = { FLAREBELL: { report: async (event: never) => void sent.push(event) } };
 	const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), props: {} };
 	await app.request("/", {}, env, ctx as never);
 	await Promise.all(pending);
-	return sent[0].error.message;
+	return sent[0].error[field];
 }
 
-async function viaClient(message: string): Promise<string> {
-	const sent: { error: { message: string } }[] = [];
+async function viaClient(text: string, field: Field = "message"): Promise<string> {
+	const sent: Sent[] = [];
 	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 		if (url.endsWith("/v1/auth/token")) {
 			return new Response(JSON.stringify({ token: "t" }), { status: 201 });
@@ -95,9 +101,9 @@ async function viaClient(message: string): Promise<string> {
 		keyId: "k",
 		privateKey: "AAAA",
 	});
-	client.report(new Error(message), { method: "GET" });
+	client.report(thrown(text, field), { method: "GET" });
 	await client.flush();
-	return sent[0].error.message;
+	return sent[0].error[field];
 }
 
 beforeEach(() => {
@@ -110,16 +116,50 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const shared = async (message: string) =>
-	scrub({
-		service: "api",
-		environment: "production",
-		method: "GET",
-		status: 500,
-		count: 1,
-		timestamp: 1,
-		error: { name: "Error", message },
-	}).error?.message;
+async function shared(text: string, field: Field = "message"): Promise<string | undefined> {
+	const error = { name: "Error", message: "m", [field]: text };
+	const event = ErrorEventSchema.parse({ service: "api", method: "GET", status: 500, error });
+	return scrub(event).error?.[field];
+}
+
+const LIMITS: [Field, number][] = [
+	["message", 2048],
+	["stack", 4096],
+];
+// How much of a longer text is read before it is cut to its limit.
+const LONGEST = 8192;
+const pad = (length: number) =>
+	". "
+		.repeat(length)
+		.slice(0, length - 1)
+		.concat(" ");
+
+// Each value, what it becomes, and how much of it is left before the limit.
+const AT_THE_LIMIT: [string, string, number][] = [
+	[JWT, "[token]", 40],
+	["4111111111111111", "[card]", 15],
+	["4111 1111 1111 1111", "[card]", 17],
+	["jane.example@example.com", "[email]", 13],
+	["Bearer abc123def456ghi", "Bearer [token]", 12],
+	["Key (email)=(Jane (Jr) Example) taken", "Key (email)=([value]) taken", 22],
+];
+
+// Each value, and how much of it is read before the rest is left unread.
+const AT_THE_END_OF_WHAT_IS_READ: [string, number][] = [
+	[JWT, 40],
+	[`${JWT.split(".")[0]}.eyJ${"a".repeat(2000)}.sig`, 1500],
+	["4111111111111111", 15],
+	["4111 1111 1111 1111", 17],
+	["jane.example@example.com", 13],
+	["Bearer abc123/def456/ghi789", 24],
+	["Key (email)=(Jane (Jr) Example) taken", 25],
+];
+
+// Removing these shrinks the text, so its far end comes within the limit.
+function shrinking(length: number): string {
+	const tokens = `${JWT} `.repeat(Math.floor(length / (JWT.length + 1)));
+	return tokens + " ".repeat(length - tokens.length);
+}
 
 describe.each([
 	["packages/shared", shared],
@@ -133,5 +173,27 @@ describe.each([
 
 	it.each(KEPT)("leaves %j alone", async (message) => {
 		expect(await run(message)).toBe(message);
+	});
+});
+
+describe.each([
+	["packages/shared", shared],
+	["hono.ts", viaHono],
+	["client.ts", viaClient],
+])("%s, when the text is cut", (_, run) => {
+	describe.each(LIMITS)("the %s", (field, max) => {
+		it.each(AT_THE_LIMIT)("removes %j from across the limit", async (value, placeholder, kept) => {
+			const sent = await run(`${pad(max - kept)}${value}`, field);
+			expect(sent).toBe(`${pad(max - kept)}${placeholder}`.slice(0, max));
+		});
+
+		it.each(AT_THE_END_OF_WHAT_IS_READ)(
+			"sends no part of %j left half read",
+			async (value, read) => {
+				const sent = await run(`${shrinking(LONGEST - read)}${value}`, field);
+				expect(sent).toContain("[token]");
+				expect(sent?.replaceAll("[token]", "")).not.toMatch(/eyJ|4111|jane|abc123|Jane|Jr|sig/);
+			}
+		);
 	});
 });

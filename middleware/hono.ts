@@ -87,6 +87,28 @@ function cards(run: string, offset: number, text: string): string {
 	return out;
 }
 
+// Longer text is read this far and no further.
+const LONGEST = 8192;
+const UNFINISHED_BEARER = /\bBearer[ \t]+[\w.~+/=-]*$/i;
+
+// The start of a long text, without anything at its end that may be half a value.
+function headOf(input: string): string {
+	if (input.length <= LONGEST) return input;
+	const head = input.slice(0, LONGEST);
+	const bearer = head.search(UNFINISHED_BEARER);
+	let end = bearer < 0 ? head.length : bearer;
+	const key = head.lastIndexOf("Key (", end);
+	if (key > head.lastIndexOf("\n", end)) end = key;
+	while (
+		end > 0 &&
+		(/[\w.+@:-]/.test(head.charAt(end - 1)) ||
+			(head.charAt(end - 1) === " " && /\d/.test(head.charAt(end - 2))))
+	) {
+		end--;
+	}
+	return head.slice(0, end);
+}
+
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const QUOTED = /(?<!\w)(["'`])(?:(?!\1)[^\n])*\1(?!\w)/g;
 const ID = /\b(?=\w*\d)(?=\w*[a-z])\w{8,}\b/gi;
@@ -134,8 +156,8 @@ function describe(thrown: unknown) {
 			: { name: "NonErrorThrown", message: String(thrown), stack: undefined };
 	return {
 		name,
-		message: scrub(message.slice(0, MESSAGE_MAX)),
-		...(stack && { stack: scrub(stack.slice(0, STACK_MAX)) }),
+		message: scrub(headOf(message)).slice(0, MESSAGE_MAX),
+		...(stack && { stack: scrub(headOf(stack)).slice(0, STACK_MAX) }),
 	};
 }
 

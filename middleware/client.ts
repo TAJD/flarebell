@@ -78,7 +78,6 @@ const MAX_EVENTS = 100;
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_HELD = 200;
 const MAX_WINDOWS = 300;
-const PARTIAL_MAX = 320;
 
 const MESSAGE_MAX = 2048;
 const STACK_MAX = 4096;
@@ -150,6 +149,28 @@ function cards(run: string, offset: number, text: string): string {
 	return out;
 }
 
+// Longer text is read this far and no further.
+const LONGEST = 8192;
+const UNFINISHED_BEARER = /\bBearer[ \t]+[\w.~+/=-]*$/i;
+
+// The start of a long text, without anything at its end that may be half a value.
+function headOf(input: string): string {
+	if (input.length <= LONGEST) return input;
+	const head = input.slice(0, LONGEST);
+	const bearer = head.search(UNFINISHED_BEARER);
+	let end = bearer < 0 ? head.length : bearer;
+	const key = head.lastIndexOf("Key (", end);
+	if (key > head.lastIndexOf("\n", end)) end = key;
+	while (
+		end > 0 &&
+		(/[\w.+@:-]/.test(head.charAt(end - 1)) ||
+			(head.charAt(end - 1) === " " && /\d/.test(head.charAt(end - 2))))
+	) {
+		end--;
+	}
+	return head.slice(0, end);
+}
+
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const QUOTED = /(?<!\w)(["'`])(?:(?!\1)[^\n])*\1(?!\w)/g;
 const ID = /\b(?=\w*\d)(?=\w*[a-z])\w{8,}\b/gi;
@@ -206,14 +227,7 @@ const text = (value: unknown) =>
 	typeof value === "string" ? value : value == null ? undefined : String(value);
 
 function clean(input: string, max: number, withoutQuery = false): string {
-	const bound = max * 2;
-	let head = input.slice(0, bound);
-	if (input.length > bound) {
-		let end = head.length;
-		const floor = head.length - Math.min(PARTIAL_MAX, max);
-		while (end > floor && /[\w.+@-]/.test(head.charAt(end - 1))) end -= 1;
-		head = head.slice(0, end);
-	}
+	let head = headOf(input);
 	const query = withoutQuery ? head.search(/[?#]/) : -1;
 	if (query >= 0) head = head.slice(0, query);
 	return cut(scrub(head), max);

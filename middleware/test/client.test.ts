@@ -780,9 +780,9 @@ describe("scrubbing", () => {
 	});
 
 	it("drops the unfinished word at the edge of very long input", async () => {
-		const shrinking = `http://h.example.com/p?${"q".repeat(1000)} `.repeat(3);
+		const shrinking = `http://h.example.com/p?${"q".repeat(1000)} `.repeat(7);
 		const text = `${shrinking}${" ".repeat(1018)}ada.lovelace@example.com and more words after it`;
-		expect(text.indexOf("ada.lovelace")).toBe(4090);
+		expect(text.indexOf("ada.lovelace")).toBe(8186);
 		const client = make();
 		client.report(new Error(text), context());
 		await client.flush();

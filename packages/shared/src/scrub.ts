@@ -72,7 +72,29 @@ function cards(run: string, offset: number, text: string): string {
 	return out;
 }
 
-const scrubText = (text: string) =>
+// Longer text is read this far and no further.
+export const LONGEST = 8192;
+const UNFINISHED_BEARER = /\bBearer[ \t]+[\w.~+/=-]*$/i;
+
+// The start of a long text, without anything at its end that may be half a value.
+export function headOf(input: string): string {
+	if (input.length <= LONGEST) return input;
+	const head = input.slice(0, LONGEST);
+	const bearer = head.search(UNFINISHED_BEARER);
+	let end = bearer < 0 ? head.length : bearer;
+	const key = head.lastIndexOf("Key (", end);
+	if (key > head.lastIndexOf("\n", end)) end = key;
+	while (
+		end > 0 &&
+		(/[\w.+@:-]/.test(head.charAt(end - 1)) ||
+			(head.charAt(end - 1) === " " && /\d/.test(head.charAt(end - 2))))
+	) {
+		end--;
+	}
+	return head.slice(0, end);
+}
+
+export const scrubText = (text: string) =>
 	text
 		.replace(URL_QUERY, "$1")
 		.replace(POSTGRES_KEY, (_, key: string, rest: string) => {
