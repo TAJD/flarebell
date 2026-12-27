@@ -2,8 +2,9 @@
 const SITE = "https://shop.example";
 const SCRIPTS = [SITE, "https://cdn.shop.example"];
 const MAX_BYTES = 16 * 1024;
-// The first frame with an address, as Chrome, Firefox and Safari write it.
-const TOP_SCRIPT = /^\s*(?:at (?:.*\()?|[^@\n]*@)(https?:\/\/[^\s)]+)/m;
+// A frame with an address, as Chrome, Firefox and Safari write it. Test one line at a time:
+// across a whole stack, a sender can make this pattern run for minutes.
+const FRAME = /^(?:\s*at (?:.*\()?|[^@]*@)(https?:\/\/[^\s)]+)/;
 
 export interface BrowserReport {
 	name: string;
@@ -42,7 +43,8 @@ export async function readReport(request: Request): Promise<BrowserReport | unde
 		return;
 	}
 	const stack = text(sent.stack);
-	const script = TOP_SCRIPT.exec(stack)?.[1];
+	const top = stack.split("\n").find((line) => FRAME.test(line));
+	const script = FRAME.exec(top ?? "")?.[1];
 	if (!script || !SCRIPTS.some((origin) => script.startsWith(`${origin}/`))) return;
 	const name = text(sent.name) || "Error";
 	return { name, message: text(sent.message), stack, path: text(sent.path) };

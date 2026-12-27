@@ -6,17 +6,29 @@ export function topFrame(stack: string | undefined): string {
 	return frame.replace(/(?::\d+){1,2}(?=\)?$)/, "").trim();
 }
 
+function firstMatch(lines: string[], pattern: RegExp): string | undefined {
+	for (const line of lines) {
+		const match = pattern.exec(line);
+		if (match) return match[1];
+	}
+	return;
+}
+
 // A browser's stack holds the site's address and the bundle's name, so only the function is kept.
 function functionName(stack = ""): string {
-	const chrome = /^\s+at (.*)$/m.exec(stack)?.[1];
+	// One line at a time and a capped length: a sender writes the stack, and a pattern that
+	// backtracks across it would use up the Worker's CPU time.
+	const lines = stack.split("\n");
+	const chrome = firstMatch(lines, /^\s+at (.{0,500})/);
 	const full =
 		chrome === undefined
-			? /^([^@\n]*)@(?:(?:blob:)?[a-z][a-z\d+.-]*:\/\/|\[native code\])/im.exec(stack)?.[1]
+			? firstMatch(lines, /^([^@]*)@(?:(?:blob:)?[a-z][a-z\d+.-]*:\/\/|\[native code\])/i)
 			: /^(?:(?:async|new) )*(.*?)(?: \[as [^\]]*\])? \(/.exec(chrome)?.[1];
 	// Firefox writes "async*name", and "outer/<" for a function with no name inside "outer".
 	const name =
 		full
-			?.replace(/^.*\*/, "")
+			?.slice(-200)
+			.replace(/^.*\*/, "")
 			.replace(/(?:\/<|<)+$/, "")
 			.split(/[./]/)
 			.pop() ?? "";

@@ -136,4 +136,14 @@ describe("fingerprint of a browser error", () => {
 			});
 		expect(await of("RangeError")).toBe(await of("TypeError"));
 	});
+
+	// A pattern that backtracks across lines or names takes minutes, and the test times out.
+	it.each([
+		["many empty lines", "\n".repeat(200_000)],
+		["many carriage returns", "\r".repeat(200_000)],
+		["a huge function name", `${"<".repeat(200_000)}a@https://shop.example/a.js:1:2`],
+	])("is quick with a stack of %s", async (_, stack) => {
+		const error = { name: "Error", message: "x", stack };
+		expect(await fingerprint({ service: "shop", errorKind: "browser", error })).toBeTruthy();
+	});
 });

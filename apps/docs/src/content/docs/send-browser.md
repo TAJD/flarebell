@@ -11,7 +11,7 @@ own app's server, which checks it and passes it on with the key or binding it al
 
 **Anyone can post made-up errors to that address.** A script can send whatever a browser can,
 including the `Origin` header. The checks below limit how much gets through, and keep other sites'
-pages out. They can't tell a real error from an invented one. Treat a browser alert as a report
+pages out. The limit is for each address, so someone with many addresses can send more. They can't tell a real error from an invented one. Treat a browser alert as a report
 from a stranger.
 
 ## 1. Add the file to your pages
@@ -48,8 +48,9 @@ app's own address and the addresses its scripts come from.
 const SITE = "https://shop.example";
 const SCRIPTS = [SITE, "https://cdn.shop.example"];
 const MAX_BYTES = 16 * 1024;
-// The first frame with an address, as Chrome, Firefox and Safari write it.
-const TOP_SCRIPT = /^\s*(?:at (?:.*\()?|[^@\n]*@)(https?:\/\/[^\s)]+)/m;
+// A frame with an address, as Chrome, Firefox and Safari write it. Test one line at a time:
+// across a whole stack, a sender can make this pattern run for minutes.
+const FRAME = /^(?:\s*at (?:.*\()?|[^@]*@)(https?:\/\/[^\s)]+)/;
 
 export interface BrowserReport {
   name: string;
@@ -88,7 +89,8 @@ export async function readReport(request: Request): Promise<BrowserReport | unde
     return;
   }
   const stack = text(sent.stack);
-  const script = TOP_SCRIPT.exec(stack)?.[1];
+  const top = stack.split("\n").find((line) => FRAME.test(line));
+  const script = FRAME.exec(top ?? "")?.[1];
   if (!script || !SCRIPTS.some((origin) => script.startsWith(`${origin}/`))) return;
   const name = text(sent.name) || "Error";
   return { name, message: text(sent.message), stack, path: text(sent.path) };
@@ -164,22 +166,31 @@ you create it. Save this as `server.ts`:
 import { readReport } from "./browser-report";
 import { flarebell } from "./flarebell";
 
-// Reports one visitor may send in a minute. Addresses are only held as salted hashes, in memory.
-const PER_MINUTE = 10;
+// Reports taken in a minute, from one visitor and from everyone, so that a flood can't crowd out
+// your server's own errors. Addresses are only held as salted hashes, in memory.
+const PER_VISITOR = 10;
+const IN_TOTAL = 60;
 const salt = crypto.randomUUID();
 const counts = new Map<string, number>();
 let minute = 0;
+let taken = 0;
 
 async function allowed(address: string): Promise<boolean> {
   const now = Math.floor(Date.now() / 60_000);
-  if (now !== minute) counts.clear();
+  if (now !== minute) {
+    counts.clear();
+    taken = 0;
+  }
   minute = now;
+  if (taken >= IN_TOTAL) return false;
   const bytes = new TextEncoder().encode(salt + address);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const key = String.fromCharCode(...new Uint8Array(digest));
   const count = (counts.get(key) ?? 0) + 1;
   counts.set(key, count);
-  return count <= PER_MINUTE;
+  if (count > PER_VISITOR) return false;
+  taken += 1;
+  return true;
 }
 
 export async function reportBrowserError(request: Request, address: string): Promise<Response> {
@@ -199,7 +210,8 @@ export async function reportBrowserError(request: Request, address: string): Pro
 Call it for a `POST` to `/errors`, with the visitor's address from your server, for example
 `reportBrowserError(request, address)`. Behind a proxy, use the address your proxy sets. Don't
 trust a header that the visitor can write. The limit is held in one process, so a serverless
-function limits each copy of itself on its own. It also has to wait for `flarebell.flush()`, as
+function limits each copy of itself on its own. It takes 60 reports a minute in all, and drops the
+rest. It also has to wait for `flarebell.flush()`, as
 described in [the client's guide](/flarebell/send-typescript/#a-serverless-function).
 
 The client removes [some personal data](/flarebell/personal-data/) before anything leaves your

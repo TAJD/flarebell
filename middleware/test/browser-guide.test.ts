@@ -119,6 +119,12 @@ describe.each(["Hono", "client.ts"])("the guide's server, with %s", (kind) => {
 		expect(seen).toEqual([]);
 	});
 
+	// A pattern that backtracks across lines takes minutes on this, and the test times out.
+	it("is quick with a stack made to be slow", async () => {
+		await post({ body: report({ stack: "\n".repeat(3000) + " ".repeat(3000) }) });
+		expect(seen).toEqual([]);
+	});
+
 	it("reads only text", async () => {
 		await post({ body: report({ name: 7, message: { toString: "x" }, path: ["/a"] }) });
 		expect(seen[0]).toMatchObject({ path: "", error: { name: "Error", message: "" } });
@@ -132,6 +138,14 @@ describe.each(["Hono", "client.ts"])("the guide's server, with %s", (kind) => {
 			expect(seen).toEqual([]);
 		});
 	} else {
+		it("takes 60 reports a minute from everyone together", async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date("2026-12-27T11:00:00Z"));
+			for (let i = 0; i < 70; i++) await post({ address: `203.0.113.${i}` });
+			expect(seen).toHaveLength(60);
+			vi.useRealTimers();
+		});
+
 		it("takes 10 reports a minute from each visitor", async () => {
 			vi.useFakeTimers();
 			vi.setSystemTime(new Date("2026-12-27T10:00:00Z"));

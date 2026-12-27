@@ -15,7 +15,8 @@ const STACK_MAX = 3500;
 const PATH_MAX = 500;
 
 // The scheme of the first frame with an address, in Chrome's form or in Firefox and Safari's.
-const TOP_SCHEME = /^\s*(?:at (?:.*\()?|[^@\n]*@)([a-z-]+):\/\//m;
+// Tested one line at a time: across lines it backtracks, and a long stack would freeze the page.
+const TOP_SCHEME = /^(?:\s*at (?:.*\()?|[^@]*@)([a-z-]+):\/\//;
 const NOT_THE_APP = /extension$|^webkit-masked-url$/;
 
 // The server removes secrets and personal data, and half a value no longer looks like one. So a
@@ -45,7 +46,8 @@ export function reportBrowserErrors({ to, limit = 5 }: BrowserErrorOptions): voi
 				error ? error.message : typeof thrown === "string" ? thrown : JSON.stringify(thrown)
 			);
 			const stack = String(error?.stack ?? "");
-			if (NOT_THE_APP.test(TOP_SCHEME.exec(stack)?.[1] ?? "")) return;
+			const top = stack.split("\n").find((line) => TOP_SCHEME.test(line));
+			if (NOT_THE_APP.test(TOP_SCHEME.exec(top ?? "")?.[1] ?? "")) return;
 			const key = JSON.stringify([name, message, stack]);
 			if (seen.has(key)) return;
 			seen.add(key);

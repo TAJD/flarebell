@@ -165,3 +165,16 @@ test("cuts long text on a boundary, and keeps the frames", async ({ page }) => {
 	expect(stack).toMatch(/^TypeError: (word )+word\n {4}at /);
 	expect(stack).not.toContain("4111");
 });
+
+test("is quick with a stack made to be slow", async ({ page }) => {
+	const { reports } = await open(page);
+	await inPage(
+		page,
+		`setTimeout(() => {
+			const error = new Error("slow");
+			error.stack = "\\n".repeat(12000) + " ".repeat(12000);
+			throw error;
+		})`
+	);
+	await last(page, reports);
+});
