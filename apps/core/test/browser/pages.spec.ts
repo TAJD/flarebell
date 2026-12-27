@@ -171,6 +171,11 @@ test.describe("with apps and alerts", () => {
 			status: 409,
 		},
 		{ name: "Worker app", open: at("/admin/apps/my-api"), see: "Latest test" },
+		{
+			name: "privacy level saved",
+			open: at("/admin/apps/my-api?saved=privacy"),
+			see: "Privacy level saved",
+		},
 		{ name: "app nobody hears from", open: at("/admin/apps/my-shop"), see: "Nobody gets alerts" },
 		{ name: "outside app without a key", open: at("/admin/apps/outside-new"), see: "Public key" },
 		{ name: "outside app with two keys", open: at("/admin/apps/outside-full"), see: "two keys" },

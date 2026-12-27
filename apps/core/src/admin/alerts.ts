@@ -304,7 +304,7 @@ function sampleBlock(sample: Detail["sample"]): Content {
 		return html`<p>No error was captured. The request was <strong>${sample.method}${where ? ` ${where}` : ""}</strong> and it returned status ${sample.status}.</p>`;
 	}
 	const { name, message, stack } = sample.error;
-	return html`<p><strong>${name}: ${message}</strong></p>${stack ? html`<pre>${stack}</pre>` : ""}`;
+	return html`<p><strong>${message ? `${name}: ${message}` : name}</strong></p>${stack ? html`<pre>${stack}</pre>` : ""}`;
 }
 
 type Told = Pick<

@@ -1,3 +1,4 @@
+import { PRIVACY_LEVELS } from "@flarebell/shared";
 import { z } from "zod";
 import type { ServiceRow } from "../db/schema";
 import { clearIntegrationStates, integrationIdsOf } from "../ingest/state";
@@ -11,6 +12,7 @@ const fields = {
 	teamId: z.string(),
 	workerScript: z.string().trim().min(1).max(100).nullable(),
 	alertEnvironments: z.array(z.string().trim().min(1).max(50)).max(20),
+	privacy: z.enum(PRIVACY_LEVELS),
 };
 
 export const ServiceId = z.strictObject({ serviceId: z.string() });
@@ -18,6 +20,7 @@ export const CreateService = z.strictObject({
 	...fields,
 	workerScript: fields.workerScript.default(null),
 	alertEnvironments: fields.alertEnvironments.default(["production"]),
+	privacy: fields.privacy.default("standard"),
 });
 export const UpdateService = z.strictObject(fields).partial().extend(ServiceId.shape);
 
@@ -29,6 +32,7 @@ const toService = (row: ServiceRow) => ({
 	teamId: row.team_id,
 	workerScript: row.worker_script,
 	alertEnvironments: JSON.parse(row.alert_environments_json) as string[],
+	privacy: row.privacy,
 	createdAt: row.created_at,
 	updatedAt: row.updated_at,
 });
@@ -59,8 +63,8 @@ export const serviceStatements = (
 ) => [
 	ctx.env.DB.prepare(
 		`INSERT INTO services (id, org_id, team_id, name, worker_script, alert_environments_json,
-			created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+			privacy, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	).bind(
 		serviceId,
 		ctx.orgId,
@@ -68,6 +72,7 @@ export const serviceStatements = (
 		input.name,
 		input.workerScript,
 		JSON.stringify(input.alertEnvironments),
+		input.privacy,
 		at,
 		at
 	),
@@ -93,13 +98,14 @@ export async function updateService(
 		ctx.env.DB.batch([
 			ctx.env.DB.prepare(
 				`UPDATE services SET team_id = ?, name = ?, worker_script = ?, alert_environments_json = ?,
-					updated_at = ?
+					privacy = ?, updated_at = ?
 				WHERE org_id = ? AND id = ?`
 			).bind(
 				next.teamId,
 				next.name,
 				next.workerScript,
 				JSON.stringify(next.alertEnvironments),
+				next.privacy,
 				now(),
 				ctx.orgId,
 				serviceId

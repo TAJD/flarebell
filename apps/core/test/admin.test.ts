@@ -404,6 +404,21 @@ describe("services and rules", () => {
 		).toBe(409);
 	});
 
+	it("sets an app's privacy level, with an audit entry", async () => {
+		const service = await createService();
+		expect(service).toMatchObject({ privacy: "standard" });
+		const path = `/services/${service.id}`;
+		expect((await api("PATCH", path, { privacy: "masked" })).body.privacy).toBe("masked");
+		expect((await api("PATCH", path, { workerScript: "w" })).body.privacy).toBe("masked");
+		expect((await api("PATCH", path, { privacy: "everything" })).status).toBe(400);
+		expect(await auditFor(service.id)).toEqual(
+			["service.create", "service.update", "service.update"].map((action) => ({
+				actor: ADMIN,
+				action,
+			}))
+		);
+	});
+
 	it("recognises a service as soon as it is created or renamed", async () => {
 		const [created, renamed] = [name("early"), name("early")];
 		expect(await recordEvents(env, [event(created), event(renamed)])).toEqual([true, true]);

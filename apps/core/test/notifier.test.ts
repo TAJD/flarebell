@@ -382,6 +382,23 @@ describe("rendering", () => {
 		]);
 	});
 
+	it("reads well for an error with no message", () => {
+		const { text } = render({
+			error: { name: "TypeError", message: "", stack: "    at a (src/a.ts:1:1)" },
+		});
+		expect(text.split("\n").slice(2)).toEqual([
+			"",
+			"312 errors since 14:02 UTC on 18 Dec 2026.",
+			"First seen 14:02 UTC on 18 Dec 2026 on version v0.14.0 (a1b2c3).",
+			"",
+			"See the alert: https://flarebell.test/admin/alerts/incident-projektor-api",
+			"",
+			"TypeError",
+			"  at a (src/a.ts:1:1)",
+			"",
+		]);
+	});
+
 	it("says when late errors happened", () => {
 		const since = message("projektor-api").incident.since;
 		const late = (lastSeenAt: number, count: number, transition: Transition = "open") =>

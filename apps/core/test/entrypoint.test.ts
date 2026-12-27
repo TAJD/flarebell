@@ -42,6 +42,7 @@ describe("report over RPC", () => {
 			error: { name: "Error", message: "no user [email]" },
 			count: 1,
 			timestamp: expect.any(Number),
+			group: expect.any(String),
 		});
 	});
 

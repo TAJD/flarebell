@@ -65,6 +65,20 @@ For an app outside Cloudflare, `POST` `{"environment": "production"}` to
 `$FB/services/$SERVICE_ID/integrations`, then `POST` `{"publicKey": "<PEM text>"}` to
 `$FB/services/$SERVICE_ID/integrations/<integration id>/keys`.
 
+## Set an app's privacy level
+
+`privacy` is `standard`, `masked` or `location`. See
+[Keep less from each error](/flarebell/personal-data/#keep-less-from-each-error) for what each
+one keeps. You can also send it when you register the service.
+
+```bash
+curl -X PATCH "$FB/services/$SERVICE_ID" \
+  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"privacy": "masked"}'
+```
+
 ## Rotate a key or stop an integration
 
 An integration holds up to two keys, so you can rotate without downtime: add the new key on

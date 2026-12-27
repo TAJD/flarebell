@@ -8,7 +8,7 @@ Read the section for every version between yours and the one you're moving to, t
 
 ## Next version
 
-**What you must do:** the usual upgrade. Then copy the new
+**What you must do:** the usual upgrade, which includes a database migration. Then copy the new
 [`middleware/hono.ts`](/flarebell/send-hono/) or [`middleware/client.ts`](/flarebell/send-typescript/)
 into your apps, so that they remove the new things before sending. Flarebell removes them on
 arrival either way.
@@ -17,6 +17,8 @@ arrival either way.
 
 - Card numbers, IP addresses, common tokens and the values in Postgres `Key (column)=(value)`
   messages are now [removed from errors](/flarebell/personal-data/).
+- You can [keep less from each error](/flarebell/personal-data/#keep-less-from-each-error) with
+  a privacy level for each app. Every app starts at Standard, which keeps what it kept before.
 - Some open alerts may open once more as new, because their error now reads differently. These
   are errors with a token, an IPv6 address, a card number with spaces or hyphens, or a Postgres
   `Key` value in the message, and errors with an IP address in the path or the top stack frame.

@@ -893,3 +893,41 @@ describe("a database failure", () => {
 		expect(res.status).toBe(500);
 	});
 });
+
+describe("an app's privacy level", () => {
+	const level = async (id: string) =>
+		(await rows<ServiceRow>("SELECT privacy FROM services WHERE id = ?", id))[0].privacy;
+
+	it("starts at standard and is saved from the app's page", async () => {
+		const { path, id } = await connect();
+		const before = (await get(path)).text;
+		expect(before).toContain('value="standard" checked');
+		expect(before).toContain("A change applies to new errors within about a minute.");
+
+		const { res } = await post(`${path}/privacy`, { privacy: "location" });
+		expect(res.status).toBe(303);
+		expect(res.headers.get("Location")).toBe(`${path}?saved=privacy`);
+		expect(await level(id)).toBe("location");
+		const after = (await get(`${path}?saved=privacy`)).text;
+		expect(after).toContain('value="location" checked');
+		expect(after).toContain("Privacy level saved");
+		const [entry] = await rows<AuditLogRow>(
+			"SELECT * FROM audit_log WHERE target = ? AND action = 'service.update'",
+			id
+		);
+		expect(entry.detail_json).toBe('{"privacy":"location"}');
+	});
+
+	it("turns away a level that doesn't exist, another site and a missing app", async () => {
+		const { path, id } = await connect();
+		expect((await post(`${path}/privacy`, { privacy: "none" })).res.status).toBe(422);
+		const cross = await post(
+			`${path}/privacy`,
+			{ privacy: "masked" },
+			{ origin: "https://evil.example" }
+		);
+		expect(cross.res.status).toBe(403);
+		expect((await post("/admin/apps/gone/privacy", { privacy: "masked" })).res.status).toBe(404);
+		expect(await level(id)).toBe("standard");
+	});
+});

@@ -1,3 +1,5 @@
+import type { PrivacyLevel } from "@flarebell/shared";
+
 export const DEFAULT_ORG_ID = "default";
 
 export type IncidentState = "observing" | "open" | "acked" | "resolved" | "regressed" | "expired";
@@ -28,6 +30,7 @@ export interface ServiceRow {
 	name: string;
 	worker_script: string | null;
 	alert_environments_json: string;
+	privacy: PrivacyLevel;
 	last_heard_at: number | null;
 	created_at: number;
 	updated_at: number;
