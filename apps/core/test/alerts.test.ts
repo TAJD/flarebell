@@ -1,13 +1,12 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { failingNow } from "../src/admin/alerts";
 import { ago } from "../src/admin/layout";
 import type { IncidentState } from "../src/db/schema";
 import { incidentName, type RuleConfig } from "../src/incident-types";
 import worker from "../src/index";
 import { DEFAULT_RULE } from "../src/rules-cache";
-import { getAlert } from "../src/services/incidents";
+import { failingNow, getAlert } from "../src/services/incidents";
 import { notifications, seedMember, seedService } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";

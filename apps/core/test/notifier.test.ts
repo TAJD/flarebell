@@ -304,7 +304,7 @@ describe("hourly cap", () => {
 		expect(received[2].subject).toBe("1 more alert, over your hourly limit");
 		const url = `https://flarebell.test/admin/alerts/incident-${service}`;
 		expect(received[2].text).toContain(
-			`- TypeError in GET /projects/:id\n  ${service}. Still failing, 0 errors, the last one at 00:00 UTC on 1 Jan 1970.\n  ${url}\n`
+			`- TypeError in GET /projects/:id\n  ${service}. Still open, 0 errors, the last one at 00:00 UTC on 1 Jan 1970.\n  ${url}\n`
 		);
 		expect(received[2].text.split(url)).toHaveLength(2);
 		expect(received[2].html).toContain(`<a href="${url}"`);
