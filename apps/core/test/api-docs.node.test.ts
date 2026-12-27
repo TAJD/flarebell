@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { ApiListQuery, alertOperations } from "../src/admin/operations";
 import { alertAnswer, listAnswer } from "../src/api/format";
+import { toolName } from "../src/api/mcp";
 import type { Env } from "../src/env";
 import { UNTIL_UNMUTED } from "../src/lifecycle";
 import { KEY_ACTIONS } from "../src/services/api-keys";
@@ -124,7 +125,7 @@ function route(operation: (typeof alertOperations)[keyof typeof alertOperations]
 	const where = api.method === "GET" ? "Query" : "Body (JSON)";
 	return [
 		`### \`${api.method} /api/v1${api.path}\``,
-		`${api.summary}. Needs: ${needs(name)}.`,
+		`${api.summary}. Needs: ${needs(name)}. MCP tool: \`${toolName(name)}\`.`,
 		fields.length
 			? [`| ${where} | Values | Required |`, "| --- | --- | --- |", ...fields].join("\n")
 			: "",
@@ -156,4 +157,18 @@ it("has the API reference that the code gives", async () => {
 	const after = page.slice(page.indexOf(END) + END.length);
 
 	await expect(`${before}${START}\n\n${reference()}\n\n${END}${after}`).toMatchFileSnapshot(PAGE);
+});
+
+it("shows no key or token written into an .mcp.json", () => {
+	const page = readFileSync(PAGE, "utf8").replaceAll("\r\n", "\n");
+	const files = [...page.matchAll(/```json\n(\{\s*"mcpServers"[\s\S]*?)\n```/g)];
+
+	expect(files).toHaveLength(2);
+	for (const [, file] of files) {
+		const { type, url, headers } = JSON.parse(file).mcpServers.flarebell;
+		expect([type, url]).toEqual(["http", "https://flarebell.example.com/api/mcp"]);
+		for (const value of Object.values(headers)) {
+			expect(value).toMatch(/^(Bearer )?\$\{[A-Z_]+\}$/);
+		}
+	}
 });

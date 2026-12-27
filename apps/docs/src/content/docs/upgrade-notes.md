@@ -27,6 +27,9 @@ namespace_id = "1002"
 - A tool or a coding agent can read alerts and take them through an API, with a key you make
   from **Keys for tools and agents** on the Apps page. A key works only for the apps and the
   actions you choose. See [Use alerts from a tool or agent](/flarebell/agents/).
+- A coding agent such as Claude Code can use those alerts as tools, through an MCP server at
+  `/api/mcp`, with the same keys. See
+  [Connect Claude Code](/flarebell/agents/#connect-claude-code).
 - An app can let its error messages be given to webhooks and the API, with **Include error
   messages in webhooks and the API** under **Privacy**. A message is marked `"untrusted": true`,
   as a visitor may have written it.

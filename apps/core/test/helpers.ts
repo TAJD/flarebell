@@ -1,7 +1,14 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import type { ErrorInfo } from "@flarebell/shared";
 import type { Incident } from "../src/incident";
-import type { NotificationMessage, QueuedEvent } from "../src/incident-types";
+import {
+	incidentName,
+	type NotificationMessage,
+	type QueuedEvent,
+	type Version,
+} from "../src/incident-types";
 import type { Email } from "../src/notifier/email";
+import { DEFAULT_RULE } from "../src/rules-cache";
 
 interface Recorder<T> {
 	sent(): Promise<T[]>;
@@ -53,4 +60,32 @@ export async function seedMember(
 	)
 		.bind(crypto.randomUUID(), org, `team-${service}`, email, verified ? 1 : null)
 		.run();
+}
+
+let nextAlert = 0;
+
+/** An open alert, made as ingest makes one. */
+export async function seedAlert(
+	app = "app-a",
+	error?: ErrorInfo,
+	version?: Version
+): Promise<string> {
+	const fingerprint = `fp-${nextAlert++}`;
+	const stub = env.INCIDENT.getByName(incidentName("default", app, "production", fingerprint));
+	const { incidentId } = await stub.record({
+		incident: {
+			orgId: "default",
+			serviceId: app,
+			serviceName: app,
+			environment: "production",
+			fingerprint,
+			appFingerprint: `theirs-${fingerprint}`,
+			title: "TypeError in GET /orders/:id",
+		},
+		rule: { ...DEFAULT_RULE, count: 1 },
+		muted: false,
+		events: [{ count: 1, timestamp: Math.floor(Date.now() / 1000), error, version }],
+	});
+	await runDue(stub);
+	return incidentId;
 }
