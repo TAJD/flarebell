@@ -36,6 +36,8 @@ const FRAMES = {
 	],
 	browser: [
 		"total@https://example.com/assets/app.js:1:2",
+		"a.prototype.total@https://example.com/assets/app.js:1:2",
+		"showTotal/a/<@https://example.com/assets/app.js:1:2",
 		"@https://example.com/assets/app.js:1:2",
 		"render/<@https://example.com/assets/app.js:12:3",
 		"async*load@https://example.com/assets/app.js:12:3",

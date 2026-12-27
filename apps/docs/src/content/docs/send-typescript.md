@@ -160,7 +160,8 @@ export default {
 
 - **Groups repeats.** The first of an error goes out at once. Repeats within 10 seconds are
   counted and sent as one event. Errors are grouped by type, message (with numbers and IDs
-  removed), top stack frame and route, as the middleware does. A `fingerprint` replaces all
+  removed), top stack frame and route, as the middleware does. It only counts two `browser` errors
+  as repeats when they are identical. A `fingerprint` replaces all
   of that.
 - **Removes** [some personal data and secrets](/flarebell/personal-data/) before anything leaves
   your app, and never sends headers, bodies or environment variables. Much personal data isn't

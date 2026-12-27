@@ -142,6 +142,7 @@ const RUST_FRAME = /^\s*\d+: \S/;
 const GO_LOCATION = /^\s+(\S+\.go:\d+)/;
 const RUBY_FRAME = /^\s*(?:from )?(\S+:\d+:in [`'][^']*')/;
 const PYTHON_FRAME = /^\s*File "[^"]*", line \d+/;
+const FIREFOX_FRAME = /^[^@\n]*@(?:(?:blob:)?[a-z][a-z\d+.-]*:\/\/|\[native code\])/i;
 
 const STACK_FORMATS: StackFormat[] = [
 	{
@@ -185,6 +186,8 @@ const STACK_FORMATS: StackFormat[] = [
 		detect: /^\s*(\([^)]*\) )?\S+:\d+: /,
 		frames: matching(/^\s*(\([^)]*\) )?\S+:\d+: /),
 	},
+	// Firefox and Safari. Last, so that a message quoting such a line hides no other frames.
+	{ detect: FIREFOX_FRAME, frames: matching(FIREFOX_FRAME) },
 ];
 
 function formatError({ name, message, stack }: ErrorInfo): string {

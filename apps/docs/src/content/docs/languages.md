@@ -7,8 +7,9 @@ There are two ready-made clients, each one file to copy: one for Hono on Cloudfl
 and one for any other TypeScript or JavaScript server. Every other language sends errors
 over the HTTP API, and writes its own code to do it.
 
-Browser errors aren't supported. The HTTP API needs a private key to sign in, and a web page
-can't keep one secret.
+Errors in a web page go through your app's own server, because a page can't keep a key secret.
+[From a web page](/flarebell/send-browser/) has the file to copy and what your server does. Mobile
+apps aren't supported.
 
 | Support | Languages and runtimes | How it reports | Stack in the email |
 | --- | --- | --- | --- |
@@ -27,6 +28,7 @@ of the stack text, so send the stack exactly as the language prints it.
 | Language | The format Flarebell reads | Frames shown |
 | --- | --- | --- |
 | JavaScript, Java, .NET | Frames that start with `at` | First five |
+| JavaScript in Firefox and Safari | `name@address:line:column` | First five |
 | Python | `Traceback` with `File "...", line N` lines. For chained exceptions, the last traceback. | Last five |
 | Ruby | ``file:line:in 'method'`` (Ruby 3.4) or ``file:line:in `method'`` (older) | First five |
 | Go | The output of `runtime/debug.Stack()`. The `goroutine`, `panic(` and `debug.Stack` entries are left out. | First five |

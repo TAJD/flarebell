@@ -1248,3 +1248,28 @@ describe("what reaches the console", () => {
 		for (const secret of secrets) expect(text).not.toContain(secret);
 	});
 });
+
+describe("browser errors", () => {
+	const stack = (fn: string) => `${fn}@https://shop.example/assets/app.js:1:64`;
+	const failure = (property: string, fn: string) =>
+		Object.assign(new TypeError(`Cannot read properties of undefined (reading '${property}')`), {
+			stack: stack(fn),
+		});
+	const browser = context({ errorKind: "browser" });
+
+	it("leaves it to Flarebell to group two that read alike", async () => {
+		const client = make();
+		client.report(failure("total", "addItem"), browser);
+		client.report(failure("label", "addItem"), browser);
+		client.report(failure("total", "removeItem"), browser);
+		await client.flush();
+		expect(sent().map((event) => event.count)).toEqual([1, 1, 1]);
+	});
+
+	it("still counts the same one as a repeat", async () => {
+		const client = make();
+		for (let i = 0; i < 3; i++) client.report(failure("total", "addItem"), browser);
+		await client.flush();
+		expect(sent().map((event) => event.count)).toEqual([1, 2]);
+	});
+});

@@ -12,7 +12,8 @@ An app is anything that reports its errors to Flarebell. Connecting one has two 
 1. Register it in Flarebell, with the dashboard form or the [admin API](/flarebell/admin-api/).
 2. Make the app report its errors, with the [Hono middleware](/flarebell/send-hono/) or the [HTTP API](#send-errors-over-the-http-api). The HTTP API has a ready-made [TypeScript client](/flarebell/send-typescript/).
 
-Which one fits your app is on [Supported languages](/flarebell/languages/).
+Which one fits your app is on [Supported languages](/flarebell/languages/). Once it is connected,
+you can also report the errors [in its web pages](/flarebell/send-browser/).
 
 ## Use the dashboard form
 

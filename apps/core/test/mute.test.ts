@@ -22,7 +22,6 @@ import { emails, notifications, seedMember, seedService } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";
 const ORIGIN = "https://flarebell.test";
-// The next 03:00 UTC but one, so that the sign-in token made at the start still holds.
 const START = Math.floor(Date.now() / 1000);
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
@@ -336,16 +335,17 @@ describe("a muted alert", () => {
 
 	it("doesn't lose a press made while the alert is being saved", async () => {
 		const { stub, record, row } = await setup();
-		const { writing, release } = await runInDurableObject(stub, (object) => {
+		const { writing, release, spy } = await runInDurableObject(stub, (object) => {
 			const db = (object as unknown as { env: Env }).env.DB;
 			const prepare = db.prepare.bind(db);
 			let release = () => {};
 			const gate = new Promise<void>((done) => {
 				release = done;
 			});
+			const spy = vi.spyOn(db, "prepare");
 			const writing = new Promise<void>((started) => {
 				let held = false;
-				vi.spyOn(db, "prepare").mockImplementation((sql) => {
+				spy.mockImplementation((sql) => {
 					const statement = prepare(sql);
 					if (held || !sql.includes("INSERT INTO incidents")) return statement;
 					held = true;
@@ -360,22 +360,25 @@ describe("a muted alert", () => {
 					} as unknown as D1PreparedStatement;
 				});
 			});
-			return { writing, release };
+			return { writing, release, spy };
 		});
-		// Past the gap between saves, so that this error is saved.
-		advance(10 * 60);
-		const late = record();
-		await writing;
-		const press = stub.mute(HOUR, "sam@x.test");
-		await vi.waitFor(async () =>
-			expect(
-				await runInDurableObject(stub, (_, state) => state.storage.kv.get("incident"))
-			).toHaveProperty("mutedUntil")
-		);
-		await runInDurableObject(stub, () => release());
-		await Promise.all([late, press]);
-		expect((await row())?.muted_until).toBe(seconds() + HOUR);
-		vi.restoreAllMocks();
+		try {
+			// Past the gap between saves, so that this error is saved.
+			advance(10 * 60);
+			const late = record();
+			await writing;
+			const press = stub.mute(HOUR, "sam@x.test");
+			await vi.waitFor(async () =>
+				expect(
+					await runInDurableObject(stub, (_, state) => state.storage.kv.get("incident"))
+				).toHaveProperty("mutedUntil")
+			);
+			await runInDurableObject(stub, () => release());
+			await Promise.all([late, press]);
+			expect((await row())?.muted_until).toBe(seconds() + HOUR);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	it("is not deleted each night, nor picked again", async () => {
