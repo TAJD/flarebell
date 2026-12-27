@@ -43,6 +43,56 @@ A tool that works on an alert usually does this:
 
 An acknowledged alert still gets reminders, so people notice if the tool stops working on it.
 
+## Connect Claude Code
+
+The same operations are tools on an [MCP](https://modelcontextprotocol.io) server at
+`/api/mcp`, so an agent can use them with nothing to write. A tool works with the same keys, apps,
+actions and rate limit as the API, and answers with the same JSON. A key is offered only the tools
+it may use.
+
+Put this in `.mcp.json` at the root of your project, with your own host:
+
+```json
+{
+  "mcpServers": {
+    "flarebell": {
+      "type": "http",
+      "url": "https://flarebell.example.com/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FLAREBELL_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+Claude Code fills `${FLAREBELL_API_KEY}` in from the environment it was started in, so set the
+variable first. **Never write the key into the file**, which people commit.
+
+If the API is [behind Access](#put-the-api-behind-access), send its token too:
+
+```json
+{
+  "mcpServers": {
+    "flarebell": {
+      "type": "http",
+      "url": "https://flarebell.example.com/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FLAREBELL_API_KEY}",
+        "CF-Access-Client-Id": "${CF_ACCESS_CLIENT_ID}",
+        "CF-Access-Client-Secret": "${CF_ACCESS_CLIENT_SECRET}"
+      }
+    }
+  }
+}
+```
+
+Start Claude Code in the project, approve the server when asked and check it with `/mcp`. There is
+no sign-in: the key is the login.
+
+Other MCP clients need the same URL and headers, and must support Streamable HTTP.
+Every message an MCP client sends counts towards the 60 requests a minute, listing the tools too.
+
 ## Don't trust the text of an alert
 
 An alert holds text from outside: the error's name and message, its title, the version's name,
@@ -62,7 +112,7 @@ request without its token never reaches Flarebell.
 1. In **Zero Trust** > **Access controls** > **Service credentials** > **Service Tokens**, create
    a token for this tool alone. Save the Client ID and Client Secret.
 2. In **Access controls** > **Applications**, create a self-hosted application for your host with
-   the path `api`.
+   the path `api`. It covers the MCP server too.
 3. Add one policy: action **Service Auth**, Include **Service Token**, and name that token.
 4. In the application's settings, turn on **401 Response for Service Auth policies**, so that a
    refused tool gets a `401` and no login page.
@@ -111,7 +161,7 @@ notes, oldest first.
 
 ### `GET /api/v1/alerts`
 
-List alerts. Needs: any key.
+List alerts. Needs: any key. MCP tool: `alert_list`.
 
 | Query | Values | Required |
 | --- | --- | --- |
@@ -120,23 +170,23 @@ List alerts. Needs: any key.
 
 ### `GET /api/v1/alerts/:alertId`
 
-Read an alert. Needs: any key.
+Read an alert. Needs: any key. MCP tool: `alert_read`.
 
 ### `POST /api/v1/alerts/:alertId/acknowledge`
 
-Acknowledge an alert. Needs: **Acknowledge**.
+Acknowledge an alert. Needs: **Acknowledge**. MCP tool: `alert_ack`.
 
 ### `POST /api/v1/alerts/:alertId/resolve`
 
-Mark an alert as resolved. Needs: **Resolve (with undo)**.
+Mark an alert as resolved. Needs: **Resolve (with undo)**. MCP tool: `alert_resolve`.
 
 ### `POST /api/v1/alerts/:alertId/undo-resolve`
 
-Undo a resolve. Needs: **Resolve (with undo)**.
+Undo a resolve. Needs: **Resolve (with undo)**. MCP tool: `alert_undo_resolve`.
 
 ### `POST /api/v1/alerts/:alertId/notes`
 
-Add a note. Needs: **Add notes**.
+Add a note. Needs: **Add notes**. MCP tool: `alert_note`.
 
 | Body (JSON) | Values | Required |
 | --- | --- | --- |
@@ -144,7 +194,7 @@ Add a note. Needs: **Add notes**.
 
 ### `POST /api/v1/alerts/:alertId/mute`
 
-Mute an alert. Needs: **Mute (with unmute)**.
+Mute an alert. Needs: **Mute (with unmute)**. MCP tool: `alert_mute`.
 
 | Body (JSON) | Values | Required |
 | --- | --- | --- |
@@ -152,7 +202,7 @@ Mute an alert. Needs: **Mute (with unmute)**.
 
 ### `POST /api/v1/alerts/:alertId/unmute`
 
-Unmute an alert. Needs: **Mute (with unmute)**.
+Unmute an alert. Needs: **Mute (with unmute)**. MCP tool: `alert_unmute`.
 
 ### A list of alerts
 

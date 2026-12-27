@@ -114,15 +114,15 @@ function operation<S extends z.ZodObject, R>(
 	return declared;
 }
 
+export const mayRun = ({ access }: ServiceCtx, { name, forKeys }: Operation) =>
+	access === "full" || (!!forKeys && access.actions.includes(name));
+
 export async function runOperation<S extends z.ZodObject, R>(
 	operation: Operation<S, R>,
 	ctx: ServiceCtx,
 	input: z.input<S>
 ): Promise<R> {
-	const { access } = ctx;
-	if (access !== "full" && !(operation.forKeys && access.actions.includes(operation.name))) {
-		throw new ForbiddenError("Not allowed");
-	}
+	if (!mayRun(ctx, operation)) throw new ForbiddenError("Not allowed");
 	const parsed = operation.input.safeParse(input);
 	if (!parsed.success) throw ValidationError.fromZod(parsed.error);
 	return (runs.get(operation) as Run)(ctx, parsed.data) as Promise<R>;

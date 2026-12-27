@@ -5,13 +5,11 @@ import type { ErrorInfo } from "@flarebell/shared";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { alertOperations, operations, runOperation } from "../src/admin/operations";
 import type { Env } from "../src/env";
-import { incidentName, type Version } from "../src/incident-types";
 import worker from "../src/index";
-import { DEFAULT_RULE } from "../src/rules-cache";
 import { createKey } from "../src/services/api-keys";
 import type { ServiceCtx } from "../src/services/context";
 import { getAlert } from "../src/services/incidents";
-import { runDue, seedService } from "./helpers";
+import { seedAlert as alert, seedService } from "./helpers";
 
 const ORIGIN = "https://flarebell.test";
 const RECIPIENT = "recipient-marker@example.com";
@@ -47,32 +45,6 @@ async function keyFor(apps: string[], actions: ("ack" | "note" | "resolve" | "mu
 }
 
 const everything = (apps = ["app-a"]) => keyFor(apps, ["ack", "note", "resolve", "mute"]);
-
-const stubFor = (app: string, fingerprint: string) =>
-	env.INCIDENT.getByName(incidentName("default", app, "production", fingerprint));
-
-let nextAlert = 0;
-
-async function alert(app = "app-a", error?: ErrorInfo, version?: Version): Promise<string> {
-	const fingerprint = `fp-${nextAlert++}`;
-	const stub = stubFor(app, fingerprint);
-	const { incidentId } = await stub.record({
-		incident: {
-			orgId: "default",
-			serviceId: app,
-			serviceName: app,
-			environment: "production",
-			fingerprint,
-			appFingerprint: `theirs-${fingerprint}`,
-			title: "TypeError in GET /orders/:id",
-		},
-		rule: { ...DEFAULT_RULE, count: 1 },
-		muted: false,
-		events: [{ count: 1, timestamp: Math.floor(Date.now() / 1000), error, version }],
-	});
-	await runDue(stub);
-	return incidentId;
-}
 
 const shareMessages = (on: boolean) =>
 	env.DB.prepare("UPDATE services SET share_messages = ?").bind(Number(on)).run();
