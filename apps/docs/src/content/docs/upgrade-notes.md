@@ -6,9 +6,9 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
-## Next version
+## v0.4.0
 
-**What you must do:** the usual upgrade, which includes a database migration. Old records
+**What you must do:** the usual upgrade, which includes database migrations. Old records
 start to be deleted after it. An alert that resolved before you upgrade is deleted by when
 its error was last seen. To keep alerts for more than 180 days, or the audit log for more
 than 365, set [the retention settings](/flarebell/alerts/#how-long-alerts-are-kept) before you
