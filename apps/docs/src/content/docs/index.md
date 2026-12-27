@@ -89,7 +89,8 @@ error. See [how long](/flarebell/alerts/#how-long-error-details-are-kept).
 ## Current limits
 
 - There are two ready-made clients: one for Hono on Cloudflare Workers and one for other
-  TypeScript and JavaScript servers. Other languages use the HTTP API. Browser errors aren't
+  TypeScript and JavaScript servers. Other languages use the HTTP API.
+  [Web pages](/flarebell/send-browser/) report through your own server. Mobile apps aren't
   supported. See [Supported languages](/flarebell/languages/).
 - Flarebell keeps 4 KB of a stack trace and doesn't map bundled or minified code back to
   source files.

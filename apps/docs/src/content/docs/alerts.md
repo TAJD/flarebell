@@ -6,6 +6,7 @@ description: See every alert, and acknowledge, resolve or mute one.
 An alert is one email-worthy problem: a group of errors with the same fingerprint, in one
 app and one environment. Errors are grouped by their error type, message, route and, when
 the stack has `at` lines, its top frame. An app can also set its own `fingerprint`.
+[Browser errors](/flarebell/send-browser/#how-browser-errors-are-grouped) are grouped differently.
 Flarebell emails the team once when the alert opens, not once per error.
 
 Later emails about the same alert, such as reminders and "resolved", join the first one in a

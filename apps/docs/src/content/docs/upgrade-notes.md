@@ -15,6 +15,10 @@ arrival either way.
 
 **What's new:**
 
+- Your apps can [report the errors in their web pages](/flarebell/send-browser/), with the new
+  `middleware/browser.ts` and a few lines on your own server. Upgrade Flarebell first. To use it
+  with the TypeScript client, copy the new `client.ts`.
+- Alert emails show the stack frames of errors from Firefox and Safari.
 - You can [mute an alert](/flarebell/alerts/#mute) for an hour, a day, a week or until someone
   unmutes it. Muted alerts are in a new **Muted** tab and send no email. **If you go back to an
   earlier version**, unmute them first: it doesn't know about muting and emails about them again.

@@ -283,10 +283,15 @@ function toEvent(thrown: unknown, context: unknown, version: EventBody["version"
 	};
 }
 
-function groupKey({ route, path, method, status, fingerprint, error }: EventBody): string {
+function groupKey(event: EventBody): string {
+	const { errorKind, route, path, method, status, fingerprint, error } = event;
 	if (fingerprint) return JSON.stringify(["fingerprint", fingerprint]);
 	const template = route && route !== "*" && route !== "/*" ? route : collapsePath(path ?? "");
 	if (!error) return JSON.stringify([method, template, status]);
+	// Flarebell groups these by parts that this file doesn't read, so merge only identical ones.
+	if (errorKind === "browser") {
+		return JSON.stringify([error.name, error.message, error.stack, template]);
+	}
 	const frame = error.stack?.match(/^\s+at (.+)$/m)?.[1]?.replace(/(?::\d+){1,2}(?=\)?$)/, "");
 	return JSON.stringify([error.name, normalize(error.message), frame, template]);
 }

@@ -66,6 +66,7 @@ export default defineConfig({
 					items: [
 						{ slug: "send-hono" },
 						{ slug: "send-typescript" },
+						{ slug: "send-browser" },
 						{ slug: "send-other" },
 						{ slug: "personal-data" },
 					],

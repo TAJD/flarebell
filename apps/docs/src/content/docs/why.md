@@ -26,7 +26,8 @@ code is open.
 
 - **You run it.** A coding agent can [deploy it](/flarebell/deploy/), but upgrades are yours to
   do, and nobody is on call for you.
-- **Server errors only.** Browser and mobile app errors aren't supported.
+- **No mobile apps.** Errors in [web pages](/flarebell/send-browser/) go through your own server,
+  and mobile app errors aren't supported.
 - **No source maps.** Stack traces from bundled or minified code show the built file names
   and line numbers.
 - **Email only.** There are no chat messages, phone calls or on-call rotas.
@@ -48,7 +49,7 @@ Workers, and an email is enough to get you to look. Hono apps are the easiest: y
 ready-made file, and any other language can use the HTTP API. You still need a Cloudflare
 account and a domain on it. See [Supported languages](/flarebell/languages/).
 
-**Use something else** if you need browser or mobile errors, readable stack traces from
+**Use something else** if you need mobile errors, readable stack traces from
 minified code, someone paged at 3am, or a vendor with a support contract.
 
 If it fits, [deploy it](/flarebell/deploy/).

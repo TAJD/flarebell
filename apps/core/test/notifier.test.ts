@@ -661,6 +661,18 @@ describe("rendering", () => {
 			}
 		});
 
+		it.each([
+			["Firefox", ["showTotal@URL:1:64", "run/<@URL:1:145", "async*boot@URL:1:189"]],
+			["Safari", ["showTotal@URL:1:64", "@URL:1:145", "global code@URL:1:189"]],
+			["a browser's own code", ["forEach@[native code]", "run@URL:1:145"]],
+		])("shows the frames of a stack from %s", (_, given) => {
+			const frames = given.map((f) => f.replace("URL", "https://shop.example/assets/app.js"));
+			expect(shown(`${frames.join("\n")}\n`)).toEqual([
+				"Error: m",
+				...frames.map((frame) => `  ${frame}`),
+			]);
+		});
+
 		it("shows only the name and message of an unrecognised stack", () => {
 			expect(shown("something went wrong\nin some way")).toEqual(["Error: m"]);
 		});

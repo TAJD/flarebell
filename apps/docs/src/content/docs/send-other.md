@@ -65,7 +65,8 @@ Do these steps in your own code.
    `path`, `error` (`name`, `message`, `stack`), `fingerprint`, `count`, `timestamp` (unix seconds), `version`
    (`id`, `tag`, `timestamp`) and `headers`. Without a `fingerprint`, errors are grouped by
    type, message, route and, when the stack has `at` lines, its top frame. The kind doesn't
-   group errors: an alert takes the latest one. Flarebell removes
+   group errors: an alert takes the latest one. `browser` is the exception, and is
+   [grouped by the function's name](/flarebell/send-browser/#how-browser-errors-are-grouped). Flarebell removes
    [some personal data and secrets](/flarebell/personal-data/) on its side. `service` and `environment` are
    ignored. How much of the stack is kept, and which stacks are shown in emails, is on
    [Supported languages](/flarebell/languages/#stack-traces).
