@@ -17,6 +17,7 @@ import {
 	sampleSaved,
 	sampleToRenew,
 	tick,
+	undoResolve,
 } from "../src/lifecycle";
 
 const T = 1_800_000_000;
@@ -195,7 +196,15 @@ describe.each(STATES)("a person's actions on a %s alert", (state) => {
 		const a = alert(state);
 		expect(resolve(a, T + 1)).toBe(active);
 		expect(a).toEqual(
-			active ? { ...alert(state), state: "resolved", resolvedAt: T + 1, dirty: true } : alert(state)
+			active
+				? {
+						...alert(state),
+						state: "resolved",
+						resolvedAt: T + 1,
+						resolvedFrom: { state, total: 10 },
+						dirty: true,
+					}
+				: alert(state)
 		);
 	});
 });
@@ -410,5 +419,84 @@ describe("deleting an old alert", () => {
 
 	it("goes by last seen for an alert resolved before the upgrade", () => {
 		expect(isOldAndOver(alert("resolved", { resolvedAt: T + DAY }), T + 1)).toBe(true);
+	});
+});
+
+describe("undoResolve", () => {
+	const HOUR = 60 * MIN;
+	const resolved = (state: IncidentState, extra: Partial<Alert> = {}) => {
+		const a = alert(state, { since: T - 60, openedAt: T - 60, ...extra });
+		resolve(a, T + 1, "sam");
+		return a;
+	};
+
+	it.each(["open", "regressed", "acked"] as const)("puts an %s alert back as it was", (state) => {
+		const before = alert(state, { since: T - 60, ackedBy: "kim", reminders: 2 });
+		const a = resolved(state, { ackedBy: "kim", reminders: 2 });
+		a.dirty = false;
+		expect(undoResolve(a, T + 2)).toBe(true);
+		expect(a).toEqual({ ...before, openedAt: T + 2, dirty: true });
+		expect(a.resolvedAt).toBeUndefined();
+		expect("resolvedBy" in a).toBe(false);
+	});
+
+	it("counts the errors that arrived while it was resolved", () => {
+		const a = resolved("open");
+		receive(a, errors(T + 2, 4), T + 2);
+		undoResolve(a, T + 3);
+		expect(a).toMatchObject({ count: 14, total: 14, notifiedCount: 7 });
+	});
+
+	it("starts the quiet time again, however long the alert has been quiet", () => {
+		const a = resolved("open");
+		undoResolve(a, T + 10 * HOUR);
+		expect(resolveDueAt(a)).toBe(T + 11 * HOUR);
+		expect(tick(a, T + 10 * HOUR)).toBeUndefined();
+		expect(a.state).toBe("open");
+	});
+
+	it("keeps the time of a reminder that isn't due yet", () => {
+		const a = resolved("open");
+		const due = reminderDueAt(alert("open"));
+		undoResolve(a, T + 2);
+		expect(reminderDueAt(a)).toBe(due);
+	});
+
+	it("puts off a reminder that fell due while the alert was resolved", () => {
+		const a = resolved("open");
+		undoResolve(a, T + 100 * HOUR);
+		expect(a.notifiedAt).toBe(T + 100 * HOUR);
+		expect(reminderDueAt(a)).toBeGreaterThan(T + 100 * HOUR);
+	});
+
+	it("does nothing the second time", () => {
+		const a = resolved("acked");
+		undoResolve(a, T + 2);
+		const once = structuredClone(a);
+		expect(undoResolve(a, T + 3)).toBe(false);
+		expect(a).toEqual(once);
+	});
+
+	it("does nothing once the error has come back", () => {
+		const a = resolved("open");
+		open(a, { since: T + 5, count: 5 }, T + 5);
+		const back = structuredClone(a);
+		expect(undoResolve(a, T + 6)).toBe(false);
+		expect(a).toEqual(back);
+	});
+
+	it("has nothing to undo after the alert resolves itself, even one undone before", () => {
+		const a = resolved("open");
+		undoResolve(a, T + 2);
+		expect(tick(a, T + 2 + HOUR)).toMatchObject({ transition: "resolved" });
+		expect(undoResolve(a, T + 3 + HOUR)).toBe(false);
+	});
+
+	it("has nothing to undo after it came back and then resolved itself", () => {
+		const a = resolved("open");
+		open(a, { since: T + 5, count: 5 }, T + 5);
+		tick(a, T + 10 * HOUR);
+		expect(a.state).toBe("resolved");
+		expect(undoResolve(a, T + 11 * HOUR)).toBe(false);
 	});
 });

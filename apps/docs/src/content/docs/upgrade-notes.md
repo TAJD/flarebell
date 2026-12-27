@@ -18,6 +18,8 @@ deploy.
 
 - An alert's page now starts with how it stands, the buttons and the error message, and lists its
   emails under [What happened](/flarebell/alerts/#an-alerts-page).
+- You can [undo](/flarebell/alerts/#undo) **Mark as resolved**. This doesn't work for an alert
+  marked as resolved before you upgraded.
 - The summary, catch-up and "already open" emails now say an open alert is **Still open**, not
   **Still failing**, when it has had no recent errors.
 - An alert's page now shows its fingerprint, so you can

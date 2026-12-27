@@ -40,6 +40,8 @@ export interface Alert {
 	resolvedAt?: number;
 	/** Who resolved it. Present but undefined when it resolved itself. */
 	resolvedBy?: string;
+	/** What undo puts back. Only kept when a person resolved it. */
+	resolvedFrom?: { state: IncidentState; total: number };
 	openedAt?: number;
 	reminders?: number;
 	ackedAt?: number;
@@ -142,15 +144,39 @@ export function acknowledge(alert: Alert, by: string | undefined, at: number): b
 	return true;
 }
 
+/** A person resolves it. An alert that resolves itself has no undo. */
 export function resolve(alert: Alert, at: number, by?: string): boolean {
 	if (!isActive(alert.state)) return false;
+	const resolvedFrom = { state: alert.state, total: alert.total };
+	end(alert, at, by);
+	alert.resolvedFrom = resolvedFrom;
+	return true;
+}
+
+/** Puts a resolved alert back as if it hadn't been, without an email. */
+export function undoResolve(alert: Alert, at: number): boolean {
+	const from = alert.resolvedFrom;
+	if (alert.state !== "resolved" || !from) return false;
+	setState(alert, from.state);
+	alert.count += alert.total - from.total;
+	delete alert.resolvedFrom;
+	delete alert.resolvedAt;
+	delete alert.resolvedBy;
+	// The quiet time starts again, or an alert quiet for long enough would resolve at once.
+	alert.openedAt = at;
+	// A reminder that fell due meanwhile waits its full gap.
+	if (reached(reminderDueAt(alert), at)) alert.notifiedAt = at;
+	return true;
+}
+
+function end(alert: Alert, at: number, by?: string): void {
 	setState(alert, "resolved");
+	delete alert.resolvedFrom;
 	alert.resolvedAt = at;
 	alert.resolvedBy = by;
 	// Due once more, so that its 30 days start now.
 	if (alert.sampleKey !== undefined) alert.sampleSavedAt ??= 0;
 	delete alert.sampleRetryAt;
-	return true;
 }
 
 export function sampleSaved(alert: Alert, at: number): void {
@@ -194,7 +220,7 @@ export function tick(alert: Alert, at: number): Email | undefined {
 		return;
 	}
 	if (reached(resolveDueAt(alert), at)) {
-		resolve(alert, at);
+		end(alert, at);
 		return notify(alert, "resolved", at);
 	}
 	return remind(alert, at);

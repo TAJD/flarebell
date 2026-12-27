@@ -123,6 +123,16 @@ test.describe("with apps and alerts", () => {
 			see: "Marked as resolved:",
 		},
 		{
+			name: "nothing to undo",
+			open: at("/admin/alerts/resolved?notice=notundone"),
+			see: "There is nothing to undo",
+		},
+		{
+			name: "undo after signing in again",
+			open: at("/admin/alerts?notice=undosignin&alert=resolved"),
+			see: "press Undo again",
+		},
+		{
 			name: "alert already resolved",
 			open: at("/admin/alerts/resolved?notice=unchanged"),
 			see: "Nothing changed",

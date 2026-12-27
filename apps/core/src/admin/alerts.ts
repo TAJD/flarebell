@@ -17,6 +17,7 @@ import {
 	listServiceOptions,
 	resolveAlert,
 	tabOf,
+	undoResolveAlert,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
 import {
@@ -43,9 +44,19 @@ interface Filters {
 	service: string | null;
 }
 
-type Notice = "acked" | "resolved" | "unchanged" | "signin";
+type Notice = "acked" | "resolved" | "unchanged" | "signin" | "undone" | "notundone" | "undosignin";
 
-const NOTICES: readonly string[] = ["acked", "resolved", "unchanged", "signin"];
+const NOTICES: readonly string[] = [
+	"acked",
+	"resolved",
+	"unchanged",
+	"signin",
+	"undone",
+	"notundone",
+	"undosignin",
+];
+
+type DoneNotice = "acked" | "resolved" | "undosignin";
 
 interface Page {
 	filters: Filters;
@@ -55,7 +66,7 @@ interface Page {
 	view: "list" | "detail";
 	notice?: Notice;
 	/** The alert just acknowledged or resolved, to say so above the list. */
-	done?: { id: string; title: string; notice: "acked" | "resolved" };
+	done?: { id: string; title: string; notice: DoneNotice };
 	now: number;
 }
 
@@ -108,6 +119,7 @@ const css = raw(`
 .lede { margin: 0 0 16px; font-weight: 700; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .acts form { margin: 0; }
+.notice form { margin: 8px 0 0; }
 .acts .ctl { border-color: var(--ink); color: var(--ink); }
 .acts + p { margin: 8px 0 0; }
 .happened > li { border-top: 1px solid currentColor; }
@@ -148,7 +160,7 @@ const listHref = (filters: Filters, notice?: Notice, alert?: string) =>
 	`/admin/alerts${query(filters, notice, alert)}`;
 const alertHref = (id: string, filters: Filters, notice?: Notice) =>
 	`/admin/alerts/${encodeURIComponent(id)}${query(filters, notice)}`;
-const actionHref = (id: string, action: "ack" | "resolve", filters: Filters) =>
+const actionHref = (id: string, action: "ack" | "resolve" | "undo", filters: Filters) =>
 	`/admin/alerts/${encodeURIComponent(id)}/${action}${query(filters)}`;
 
 function frame(
@@ -339,6 +351,7 @@ export function sentence(alert: Told, now: number): Content {
 const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
 	"incident.ack": "Acknowledged",
 	"incident.resolve": "Marked as resolved",
+	"incident.undo_resolve": "Resolve undone",
 };
 
 const EMAIL_LINE: Record<string, string> = {
@@ -444,6 +457,14 @@ function noticeText(detail: Detail, notice: Notice | undefined): string | undefi
 	if (notice === "unchanged" && (detail.state === "acked" || detail.state === "resolved")) {
 		return `Nothing changed. This alert was already ${STATE_WORDS[detail.state].toLowerCase()}.`;
 	}
+	if (notice === "undone" && detail.activity[0]?.action === "incident.undo_resolve") {
+		return "Undone. This alert is as it was before it was marked as resolved.";
+	}
+	if (notice === "notundone") {
+		return detail.state === "resolved"
+			? "Nothing changed. There is nothing to undo on this alert."
+			: "Nothing changed. This alert is already open again: the error came back, or Undo was already pressed.";
+	}
 }
 
 const canEmail = (detail: Detail) => Boolean(detail.sends && detail.confirmed);
@@ -527,21 +548,31 @@ ${ownPage ? html`<p>All times are in UTC.</p>` : ""}
 </section>`;
 }
 
-const DONE_WORDS = { acked: "Acknowledged", resolved: "Marked as resolved" };
+const DONE_WORDS: Record<DoneNotice, string> = {
+	acked: "Acknowledged",
+	resolved: "Marked as resolved",
+	undosignin: "Nothing was undone. If you had to sign in again, press Undo again. Still resolved",
+};
+
+function doneMessage({ done, filters }: Page): Content | "" {
+	if (!done) return "";
+	const tab = done.notice === "acked" ? "acked" : "resolved";
+	return html`<div class="notice" role="status"><p>${DONE_WORDS[done.notice]}: <a href="${alertHref(done.id, { ...filters, tab })}">${done.title}</a></p>${
+		tab === "resolved"
+			? html`<form method="post" action="${actionHref(done.id, "undo", filters)}"><button class="ctl" type="submit">Undo</button></form>`
+			: ""
+	}</div>`;
+}
 
 export function renderAlerts(page: Page): Content {
-	const { filters, list, detail, view, done } = page;
+	const { list, detail, view } = page;
 	const chosen = detail?.id;
 	const ownPage = view === "detail" && detail !== null;
 	return frame(
 		ownPage ? detail.title : heading(list.counts.review),
 		filterControls(page, ownPage),
 		view,
-		html`${
-			done
-				? html`<div class="notice" role="status"><p>${DONE_WORDS[done.notice]}: <a href="${alertHref(done.id, { ...filters, tab: tabOf(done.notice) })}">${done.title}</a></p></div>`
-				: ""
-		}
+		html`${doneMessage(page)}
 ${ownPage ? "" : html`<p class="note">All times are in UTC. Counts and last seen times in the list can be a few minutes behind.</p>`}
 <div class="cols">
 <div class="list">
@@ -605,8 +636,8 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	}
 	let done: Page["done"];
 	const doneId = c.req.query("alert");
-	if (!id && doneId && (notice === "acked" || notice === "resolved")) {
-		const title = await alertTitle(ctx, doneId, notice);
+	if (!id && doneId && (notice === "acked" || notice === "resolved" || notice === "undosignin")) {
+		const title = await alertTitle(ctx, doneId, notice === "acked" ? "acked" : "resolved");
 		if (title !== null) done = { id: doneId, title, notice };
 	}
 	return c.html(
@@ -628,12 +659,17 @@ for (const guard of formGuards) alertPages.post("*", guard);
 alertPages.get("/", (c) => show(c, undefined));
 alertPages.get("/:id", (c) => show(c, c.req.param("id")));
 
-async function press(c: Context<AdminEnv>, action: "ack" | "resolve") {
+const PRESSES = { ack: acknowledgeAlert, resolve: resolveAlert, undo: undoResolveAlert };
+
+async function press(c: Context<AdminEnv>, action: keyof typeof PRESSES) {
 	const ctx = ctxOf(c);
 	const id = c.req.param("id") ?? "";
 	const filters = readFilters(c, await listServiceOptions(ctx));
 	try {
-		const changed = await (action === "ack" ? acknowledgeAlert : resolveAlert)(ctx, id);
+		const changed = await PRESSES[action](ctx, id);
+		if (action === "undo") {
+			return c.redirect(alertHref(id, filters, changed ? "undone" : "notundone"), 303);
+		}
 		const done = action === "ack" ? "acked" : "resolved";
 		return c.redirect(
 			changed ? listHref(filters, done, id) : alertHref(id, filters, "unchanged"),
@@ -653,5 +689,11 @@ async function lost(c: Context<AdminEnv>) {
 
 alertPages.get("/:id/ack", lost);
 alertPages.get("/:id/resolve", lost);
+// Undo is on the list, so that's where it can be pressed again.
+alertPages.get("/:id/undo", async (c) => {
+	const filters = readFilters(c, await listServiceOptions(ctxOf(c)));
+	return c.redirect(listHref(filters, "undosignin", c.req.param("id")), 303);
+});
+alertPages.post("/:id/undo", (c) => press(c, "undo"));
 alertPages.post("/:id/ack", (c) => press(c, "ack"));
 alertPages.post("/:id/resolve", (c) => press(c, "resolve"));
