@@ -188,15 +188,15 @@ async function allowed(address: string): Promise<boolean> {
   const key = String.fromCharCode(...new Uint8Array(digest));
   const count = (counts.get(key) ?? 0) + 1;
   counts.set(key, count);
-  if (count > PER_VISITOR) return false;
-  taken += 1;
-  return true;
+  return count <= PER_VISITOR;
 }
 
 export async function reportBrowserError(request: Request, address: string): Promise<Response> {
   try {
     const report = (await allowed(address)) ? await readReport(request) : undefined;
-    if (report) {
+    // Counted here, with nothing to wait for in between, so only good reports use up the total.
+    if (report && taken < IN_TOTAL) {
+      taken += 1;
       const error = new Error(report.message);
       error.name = report.name;
       error.stack = report.stack;
