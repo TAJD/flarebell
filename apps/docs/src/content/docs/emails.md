@@ -18,7 +18,7 @@ Flarebell. Use that address in mail rules.
 | --- | --- |
 | New alert | The rule's limit was reached. |
 | Still failing | The alert is open or acknowledged, more errors arrived, and the [reminder gap](/flarebell/alerts/#reminders) has passed. It says who acknowledged it and when the next one can come. |
-| Still open | The alert is open or acknowledged and no new errors have arrived, a day after the last email or acknowledgement. It says when the last error was and who acknowledged it, if anyone did. See [Reminders](/flarebell/alerts/#reminders). |
+| Still open | The alert is open or acknowledged and no new errors have arrived, a day after the last email or acknowledgement, and it won't resolve itself within another day. It says when the last error was and who acknowledged it, if anyone did. See [Reminders](/flarebell/alerts/#reminders). |
 | Back again | The alert was resolved and the error is failing again. |
 | Resolved | No error for the resolve time, so the alert ended. It gives the total errors and the first and last time. |
 

@@ -144,7 +144,7 @@ and press **Mute**. You can mute an open, acknowledged or resolved alert.
 - **Unmute** ends it early.
 - When the time is up, or you unmute it, the errors so far count as seen. If the alert is open
   or acknowledged, the next new error emails at once. With no new error, the daily reminder
-  comes 24 hours later. If it is resolved, you hear of it when it comes back.
+  comes 24 hours later, unless [it's about to resolve itself](#reminders). If it is resolved, you hear of it when it comes back.
 - Muting covers one alert. To silence a group of errors, set that group to never alert in the
   [alert settings](/flarebell/alert-settings/).
 
@@ -163,7 +163,7 @@ Alerts resolved before this was recorded just say **Resolved**.
 ## Reminders
 
 While errors keep arriving, Flarebell emails the team again, less and less often. An open alert
-with no new errors gets one reminder a day.
+with no new errors gets one reminder a day, unless it's about to resolve itself.
 
 | Alert | Time before each reminder |
 | --- | --- |
@@ -174,6 +174,11 @@ with no new errors gets one reminder a day.
   acknowledged.
 - Without new errors, a reminder is sent 24 hours after the last email or acknowledgement,
   acknowledged or not, until the alert is resolved.
+- That reminder is skipped if the alert will
+  [resolve itself](#how-an-alert-ends) within another 24 hours, so a job that fails every night
+  isn't called **Still open** just before it fails again. The last reminder before this says when
+  the alert resolves itself instead of when the next one comes. With `autoResolve` off, or a
+  longer wait to resolve, the daily reminder is sent as above.
 - If the errors stopped for longer than the current gap, the next one sends a reminder straight
   away.
 - The gaps start again when an alert comes back or is acknowledged.

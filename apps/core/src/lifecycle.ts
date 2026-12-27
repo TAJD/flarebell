@@ -396,7 +396,12 @@ export function resolveDueAt({ state, rule, lastSeenAt, openedAt }: Alert): numb
 export function reminderDueAt(alert: Alert): number | undefined {
 	const { state, rule, notifiedAt, mutedUntil } = alert;
 	if (!isActive(state) || !rule.enabled || mutedUntil !== undefined) return;
-	if (!hasNewErrors(alert)) return notifiedAt + quietGapMin(rule) * 60;
+	if (!hasNewErrors(alert)) {
+		const due = notifiedAt + quietGapMin(rule) * 60;
+		const ends = resolveDueAt(alert);
+		// Not worth sending to say an alert is still open when it is about to end by itself.
+		return ends !== undefined && ends <= due + QUIET_GAP_MIN * 60 ? undefined : due;
+	}
 	return alert.tellNext ? notifiedAt : notifiedAt + reminderGapMin(alert) * 60;
 }
 
@@ -449,6 +454,8 @@ function notify(alert: Alert, transition: Transition, at: number): Email | undef
 	else if (transition !== "still_open") alert.reminders = 0;
 	delete alert.tellNext;
 	if (alert.mutedUntil !== undefined) return;
+	// No quiet reminder follows this one.
+	const last = transition === "still_open" && reminderDueAt(alert) === undefined;
 	return {
 		transition,
 		at,
@@ -468,6 +475,7 @@ function notify(alert: Alert, transition: Transition, at: number): Email | undef
 						nextInMin:
 							transition === "still_open" ? quietGapMin(alert.rule) : reminderGapMin(alert),
 						acked: alert.state === "acked" ? { by: alert.ackedBy, at: alert.ackedAt } : undefined,
+						resolvesAt: last ? resolveDueAt(alert) : undefined,
 					}
 				: undefined,
 	};
