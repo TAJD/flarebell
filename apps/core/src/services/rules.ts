@@ -8,7 +8,7 @@ import { getService, ServiceId } from "./services";
 
 const WEEK_MIN = 7 * 24 * 60;
 
-const fields = {
+export const ruleFields = {
 	routePattern: z
 		.string()
 		.max(500)
@@ -26,19 +26,23 @@ const fields = {
 
 export const RuleId = ServiceId.extend({ ruleId: z.string() });
 export const CreateRule = ServiceId.extend({
-	routePattern: fields.routePattern.default(null),
-	errorKind: fields.errorKind.default(null),
-	count: fields.count.default(DEFAULT_RULE.count),
-	windowMin: fields.windowMin.default(DEFAULT_RULE.windowMin),
-	cooldownMin: fields.cooldownMin.default(DEFAULT_RULE.cooldownMin),
-	resolveAfterMin: fields.resolveAfterMin.default(DEFAULT_RULE.resolveAfterMin),
-	hourlyCap: fields.hourlyCap.default(DEFAULT_RULE.hourlyCap),
-	enabled: fields.enabled.default(DEFAULT_RULE.enabled),
-	autoResolve: fields.autoResolve.default(DEFAULT_RULE.autoResolve),
+	routePattern: ruleFields.routePattern.default(null),
+	errorKind: ruleFields.errorKind.default(null),
+	count: ruleFields.count.default(DEFAULT_RULE.count),
+	windowMin: ruleFields.windowMin.default(DEFAULT_RULE.windowMin),
+	cooldownMin: ruleFields.cooldownMin.default(DEFAULT_RULE.cooldownMin),
+	resolveAfterMin: ruleFields.resolveAfterMin.default(DEFAULT_RULE.resolveAfterMin),
+	hourlyCap: ruleFields.hourlyCap.default(DEFAULT_RULE.hourlyCap),
+	enabled: ruleFields.enabled.default(DEFAULT_RULE.enabled),
+	autoResolve: ruleFields.autoResolve.default(DEFAULT_RULE.autoResolve),
 });
-export const UpdateRule = z.strictObject(fields).partial().extend(RuleId.shape);
+export const UpdateRule = z.strictObject(ruleFields).partial().extend(RuleId.shape);
 
 const TARGET_TAKEN = "This service already has a rule for that kind of error and route pattern";
+
+/** The rule for the errors that no narrower rule covers. */
+export const isMainRule = (rule: { routePattern: string | null; errorKind: string | null }) =>
+	rule.routePattern === null && rule.errorKind === null;
 
 const toRule = (row: RuleRow) => {
 	const { count, windowMin } = JSON.parse(row.params_json) as { count: number; windowMin: number };

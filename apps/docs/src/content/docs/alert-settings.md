@@ -3,6 +3,28 @@ title: Alert settings
 description: The rules that say when an alert opens, how often it reminds and when it ends.
 ---
 
+## In the dashboard
+
+Open an app under **Apps** and press **Change alert settings**. Each set of settings reads as a
+sentence, such as "Alerts after 5 of the same error in 5 minutes. Ends after 30 minutes without
+an error."
+
+**Most errors** has one set. To treat some errors differently, press **Add a group** and choose
+them by kind of error, by name, or both. A name is a job's name or a path, such as
+`Shop.Workers.*` or `/orders/:id`, with `*` only at the end. The groups are listed in the order
+they're checked: an error gets the first group that covers it.
+
+Each set answers two questions:
+
+- **When to alert:** on the first error, when the same error keeps happening (a number of
+  errors and a period), or never. With **Never**, those errors don't show on the Alerts page
+  either.
+- **When an alert ends:** by itself after a quiet period, or only when someone resolves it.
+
+Open alerts follow the new settings too, as [described below](#rules). The page leaves a rule's
+`cooldownMin` and `hourlyCap` as they are; change those with the
+[admin API](/flarebell/admin-api/).
+
 ## Rules
 
 A rule says when an alert opens, how often it reminds, and when it ends. An app with no rule
@@ -13,8 +35,10 @@ uses the default rule:
 - Resolve it after **30** minutes without an error.
 - Send each person at most **20** alert emails an hour.
 
-The form's **When to alert** setting chooses between the default and a rule that alerts on
-the first error. Anything else needs the [admin API](/flarebell/admin-api/).
+Each group on the dashboard is a rule, and **Most errors** is the app's own rule, the one with
+no `errorKind` or `routePattern`. When you connect an app, **When to alert** chooses between the
+default and a rule that alerts on the first error.
+
 Services and rules are cached, so a change takes a minute or two.
 
 A change also applies to alerts that are already open, at their next error or the next time
@@ -33,7 +57,7 @@ reaches it within a day, unless `cooldownMin` is longer or the rule is switched 
 | `resolveAfterMin` | Minutes without an error before the alert resolves itself. | 30 | 1 to 10,080 |
 | `autoResolve` | Set to `false` to keep alerts open until a person resolves them. `resolveAfterMin` then ends nothing. See [How an alert ends](/flarebell/alerts/#how-an-alert-ends). | `true` | `true` or `false` |
 | `hourlyCap` | The most alert emails one person gets in an hour. Extra alerts are held back and replaced by one summary email. | 20 | 1 to 1,000 |
-| `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. With the app's own rule off, the Apps list and the app's page say alerts are switched off; if a rule for a route or a kind is still on, the page says only some errors alert. | `true` | `true` or `false` |
+| `enabled` | Set to `false` to switch the rule off. No alert opens or reminds. With the app's own rule off and no rule for a route or a kind on, the Apps list says alerts are switched off. | `true` | `true` or `false` |
 | `routePattern` | The routes the rule covers: a path such as `/orders/:id`, or a name such as a job's. End it with `*` to cover everything that starts that way. `null` means every route. | `null` | `*` only at the end, not on its own |
 | `errorKind` | The [kind of error](/flarebell/send-other/) the rule covers. `null` means every kind. | `null` | `request`, `page`, `job`, `process`, `log` or `browser` |
 

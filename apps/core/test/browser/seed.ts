@@ -2,6 +2,9 @@ import type { TestHarness } from "wrangler";
 import type { IncidentState } from "../../src/db/schema";
 import type { Env } from "../../src/env";
 
+/** Long and unbroken, so that the page scan proves it wraps. */
+export const LONG_NAME = `Shop.Workers.${"ReconcileEveryOpenOrder".repeat(8)}`;
+
 export const VERIFY = { pending: "a".repeat(64), confirmed: "b".repeat(64) };
 
 /** One incident for every state, so that a new state can't be added without appearing here. */
@@ -131,6 +134,23 @@ export async function seed(server: TestHarness): Promise<void> {
 		key("key-1", "int-full"),
 		key("key-2", "int-full"),
 		insert("rules", { id: "off", service_id: "quiet-app", enabled: 0, ...stamps }),
+		insert("rules", { id: "most", service_id: "my-api", ...stamps }),
+		insert("rules", {
+			id: "long",
+			service_id: "my-api",
+			error_kind: "job",
+			route_pattern: LONG_NAME,
+			auto_resolve: 0,
+			...stamps,
+		}),
+		insert("rules", { id: "pages", service_id: "my-api", error_kind: "page", ...stamps }),
+		insert("rules", {
+			id: "hooks",
+			service_id: "my-api",
+			route_pattern: "/webhooks/*",
+			enabled: 0,
+			...stamps,
+		}),
 		insert("unregistered_services", {
 			org_id: "default",
 			name: "forgotten-worker",

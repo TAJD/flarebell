@@ -1,7 +1,6 @@
 import { PRIVACY_LEVELS, type PrivacyLevel } from "@flarebell/shared";
 import { type Context, Hono } from "hono";
 import { html, raw } from "hono/html";
-import { DEFAULT_ORG_ID } from "../db/schema";
 import { listUnregistered, type UnregisteredRow } from "../services/activity";
 import { type App, type AppRow, getApp, listApps, listTeamOptions } from "../services/apps";
 import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
@@ -11,7 +10,19 @@ import { PLAN_RESTRICTED, updateMember } from "../services/members";
 import { UpdateService, updateService } from "../services/services";
 import { NoConfirmedMembers, sendTestAlert, TestTooSoon } from "../services/test-alert";
 import type { AdminEnv } from "./access";
+import { alertSettingsPages } from "./app-alerts";
+import {
+	appHref,
+	ctxOf,
+	describedBy,
+	errorSummary,
+	fieldError,
+	formText,
+	type Problem,
+	renderMissingApp,
+} from "./forms";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
+import { ruleSentence } from "./rule-words";
 
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
 const CLIENT_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/client.ts";
@@ -23,7 +34,6 @@ const FIELDS = ["name", "runsOn", "team", "teamName", "email", "environment", "a
 
 type Field = (typeof FIELDS)[number];
 type Values = Record<Field, string>;
-type Problem = { message: string; link?: { href: string; text: string } };
 type Problems = Partial<Record<Field, Problem>>;
 type Teams = Awaited<ReturnType<typeof listTeamOptions>>;
 
@@ -59,21 +69,7 @@ main > h2 { margin-top: 32px; }
 const page = (title: string, content: Content, extra: { button?: boolean; active?: "apps" } = {}) =>
 	shell({ title, active: "apps", css, content, ...extra });
 
-const setupHref = (id: string) => `/admin/apps/${encodeURIComponent(id)}`;
-
 const code = (text: string) => html`<pre>${text}</pre>`;
-
-const errorText = ({ message, link }: Problem) =>
-	html`<strong>Error:</strong> ${message}${link ? html` <a href="${link.href}">${link.text}</a>` : ""}`;
-
-function fieldError(id: string, problem: Problem | undefined): Content | "" {
-	return problem ? html`<p class="err" id="${id}-error">${errorText(problem)}</p>` : "";
-}
-
-const describedBy = (id: string, problem: unknown, hint = true) => {
-	const ids = [hint && `${id}-hint`, problem && `${id}-error`].filter(Boolean).join(" ");
-	return raw(`${ids ? `aria-describedby="${ids}"` : ""}${problem ? ' aria-invalid="true"' : ""}`);
-};
 
 function textField(
 	id: Field,
@@ -121,17 +117,12 @@ const FIELD_TARGET: Record<Field, (teams: Teams) => string> = {
 };
 
 function summary(problems: Problems, teams: Teams): Content | "" {
-	const items = FIELDS.flatMap((field) => {
-		const problem = problems[field];
-		return problem
-			? [html`<li><a href="#${FIELD_TARGET[field](teams)}">${problem.message}</a></li>`]
-			: [];
-	});
-	if (items.length === 0) return "";
-	return html`<div class="summary" role="group" aria-labelledby="summary-title" tabindex="-1" autofocus>
-<h2 id="summary-title">There is a problem</h2>
-<ul>${items}</ul>
-</div>`;
+	return errorSummary(
+		FIELDS.flatMap((field): [string, Problem][] => {
+			const problem = problems[field];
+			return problem ? [[FIELD_TARGET[field](teams), problem]] : [];
+		})
+	);
 }
 
 function teamBlock(teams: Teams, values: Values, problems: Problems): Content {
@@ -199,7 +190,7 @@ ${choices(
 }
 
 function appRow(app: AppRow): Content {
-	return html`<li><a class="app" href="${setupHref(app.id)}">
+	return html`<li><a class="app" href="${appHref(app.id)}">
 <span class="t">${app.name}</span>
 <span class="meta">
 ${app.alertsSomeone ? "" : html`<span><strong>Nobody gets alerts</strong></span>`}
@@ -266,16 +257,6 @@ function emailNotice(code: EmailCode | undefined): Content | "" {
 		: html`<div class="notice"><h2>Confirmation email not sent</h2><p>The confirmation email could not be sent. ${NOT_SENT[code]}</p></div>`;
 }
 
-function alertWords(after: App["alertAfter"]): string {
-	if (after === "never") return "Never. Alerts are switched off for this app.";
-	if (after === "some-routes")
-		return "Only for some errors. Alerts are switched off for the rest of this app.";
-	const { count, windowMin } = after;
-	return count === 1
-		? "On the first error"
-		: `After ${count} of the same error in ${windowMin} ${windowMin === 1 ? "minute" : "minutes"}`;
-}
-
 function status(app: App): Content {
 	return html`<h2>Status</h2>
 <dl>
@@ -289,7 +270,7 @@ ${
 }
 
 function resendForm(app: App, { id, email }: App["members"][number]): Content {
-	return html`<form class="act" method="post" action="${setupHref(app.id)}/members/${encodeURIComponent(id)}/resend">
+	return html`<form class="act" method="post" action="${appHref(app.id)}/members/${encodeURIComponent(id)}/resend">
 <button class="ctl" type="submit">Send a new link<span class="sr"> to ${email}</span></button>
 </form>`;
 }
@@ -300,7 +281,7 @@ function testAlert(app: App, problem: string | undefined): Content {
 ${problem ? html`<div class="notice" role="alert"><p>${problem}</p></div>` : ""}
 ${
 	app.members.some((m) => m.confirmed)
-		? html`<form class="act" method="post" action="${setupHref(app.id)}/test">
+		? html`<form class="act" method="post" action="${appHref(app.id)}/test">
 <button class="ctl" type="submit" aria-describedby="test-hint">Send a test email</button>
 <p id="test-hint">Sends a test email to everyone confirmed on the team. It doesn't check that the app can report errors.</p>
 </form>`
@@ -334,8 +315,9 @@ function people(app: App): Content {
 <dl>
 <dt>Team</dt><dd>${app.team}</dd>
 <dt>Environments</dt><dd>${app.environments.join(", ")}</dd>
-<dt>Alerts</dt><dd>${alertWords(app.alertAfter)}</dd>
+<dt>Alerts</dt><dd>${ruleSentence(app.mainRule)}${app.groups ? html`<br>And ${plural(app.groups, "group")} for some errors.` : ""}</dd>
 </dl>
+<a class="link" href="${appHref(app.id)}/alerts">Change alert settings</a>
 <h3>Members</h3>
 ${
 	app.members.length
@@ -365,7 +347,7 @@ const PRIVACY: Record<PrivacyLevel, [name: string, keeps: string]> = {
 
 function privacyForm(app: App): Content {
 	return html`<h2>Privacy</h2>
-<form class="stack privacy" method="post" action="${setupHref(app.id)}/privacy">
+<form class="stack privacy" method="post" action="${appHref(app.id)}/privacy">
 <fieldset aria-describedby="privacy-hint">
 <legend>What Flarebell keeps from each error</legend>
 <p class="hint" id="privacy-hint">A change applies to new errors within about a minute. Details already stored or emailed stay until they expire. <a href="${DOCS_URL}/personal-data/">Keep personal data out</a></p>
@@ -409,7 +391,7 @@ ${code("wrangler deploy --tag v1.0.0")}</li>
 
 function keyBox(app: App, integrationId: string, problem: string | undefined): Content {
 	const id = "publicKey";
-	return html`<form class="stack" method="post" action="${setupHref(app.id)}/integrations/${encodeURIComponent(integrationId)}/keys" novalidate>
+	return html`<form class="stack" method="post" action="${appHref(app.id)}/integrations/${encodeURIComponent(integrationId)}/keys" novalidate>
 <div class="field">
 <label for="${id}">Public key</label>
 <p class="hint" id="${id}-hint">The contents of client-public.pem, starting with BEGIN PUBLIC KEY.</p>
@@ -475,27 +457,11 @@ ${app.integration ? outsideSteps(app, env, notes.keyProblem) : workerSteps(app)}
 	);
 }
 
-function renderMissing(): Content {
-	return page(
-		"App not found",
-		html`<p>This app doesn't exist. <a href="/admin/apps">Back to all apps</a></p>`
-	);
-}
-
 export const appPages = new Hono<AdminEnv>();
 
 appPages.use(...pageHeaders);
 
-const ctxOf = (c: Context<AdminEnv>) => ({
-	env: c.env,
-	orgId: DEFAULT_ORG_ID,
-	actor: c.get("actor"),
-});
-
 for (const guard of formGuards) appPages.post("*", guard);
-
-const formText = (body: Record<string, unknown>, name: string, fallback = "") =>
-	typeof body[name] === "string" ? (body[name] as string) : fallback;
 
 appPages.get("/", async (c) => {
 	const ctx = ctxOf(c);
@@ -515,10 +481,7 @@ appPages.post("/", async (c) => {
 	) as Values;
 	try {
 		const { serviceId, emailFailure } = await connectApp(ctx, values);
-		return c.redirect(
-			`${setupHref(serviceId)}${emailFailure ? `?email=${emailFailure}` : ""}`,
-			303
-		);
+		return c.redirect(`${appHref(serviceId)}${emailFailure ? `?email=${emailFailure}` : ""}`, 303);
 	} catch (err) {
 		const problems: Problems = {};
 		let status: 409 | 422 = 422;
@@ -529,7 +492,7 @@ appPages.post("/", async (c) => {
 			problems[err.field] = err.serviceId
 				? {
 						message: "An app with this name is already connected.",
-						link: { href: setupHref(err.serviceId), text: "Open its setup page" },
+						link: { href: appHref(err.serviceId), text: "Open its setup page" },
 					}
 				: { message: "A team with this name already exists. Choose it from the list." };
 		} else throw err;
@@ -544,12 +507,14 @@ async function showSetup(
 	status: 200 | 409 | 422 | 429 = 200
 ) {
 	const app = await getApp(ctxOf(c), serviceId);
-	if (!app) return c.html(renderMissing(), 404);
+	if (!app) return c.html(renderMissingApp(), 404);
 	const code = c.req.query("email");
 	const email = code === "sent" || code === "restricted" || code === "failed" ? code : undefined;
 	const privacySaved = c.req.query("saved") === "privacy";
 	return c.html(renderSetup(app, c.env, { ...notes, email, privacySaved }), status);
 }
+
+appPages.route("/:serviceId/alerts", alertSettingsPages);
 
 appPages.get("/:serviceId", (c) => showSetup(c, c.req.param("serviceId")));
 
@@ -561,19 +526,19 @@ appPages.post("/:serviceId/privacy", async (c) => {
 	try {
 		await updateService(ctxOf(c), parsed.data);
 	} catch (err) {
-		if (err instanceof NotFoundError) return c.html(renderMissing(), 404);
+		if (err instanceof NotFoundError) return c.html(renderMissingApp(), 404);
 		throw err;
 	}
-	return c.redirect(`${setupHref(serviceId)}?saved=privacy`, 303);
+	return c.redirect(`${appHref(serviceId)}?saved=privacy`, 303);
 });
 
 appPages.post("/:serviceId/test", async (c) => {
 	const serviceId = c.req.param("serviceId");
 	try {
 		await sendTestAlert(ctxOf(c), serviceId);
-		return c.redirect(setupHref(serviceId), 303);
+		return c.redirect(appHref(serviceId), 303);
 	} catch (err) {
-		if (err instanceof NotFoundError) return c.html(renderMissing(), 404);
+		if (err instanceof NotFoundError) return c.html(renderMissingApp(), 404);
 		if (err instanceof TestTooSoon) {
 			const testProblem =
 				"A test was sent less than a minute ago. Wait a moment, then send another.";
@@ -592,7 +557,7 @@ appPages.post("/:serviceId/members/:memberId/resend", async (c) => {
 	const { serviceId, memberId } = c.req.param();
 	const ctx = ctxOf(c);
 	const app = await getApp(ctx, serviceId);
-	if (!app?.members.some((m) => m.id === memberId)) return c.html(renderMissing(), 404);
+	if (!app?.members.some((m) => m.id === memberId)) return c.html(renderMissingApp(), 404);
 	const member = await updateMember(ctx, { teamId: app.teamId, memberId });
 	const confirmation = "confirmation" in member ? member.confirmation : undefined;
 	let code = "";
@@ -600,7 +565,7 @@ appPages.post("/:serviceId/members/:memberId/resend", async (c) => {
 	else if (confirmation) {
 		code = confirmation.error === PLAN_RESTRICTED ? "?email=restricted" : "?email=failed";
 	}
-	return c.redirect(`${setupHref(serviceId)}${code}`, 303);
+	return c.redirect(`${appHref(serviceId)}${code}`, 303);
 });
 
 appPages.post("/:serviceId/integrations/:integrationId/keys", async (c) => {
@@ -614,14 +579,14 @@ appPages.post("/:serviceId/integrations/:integrationId/keys", async (c) => {
 	try {
 		if (!parsed.success) throw ValidationError.fromZod(parsed.error);
 		await addKey(ctxOf(c), parsed.data);
-		return c.redirect(setupHref(serviceId), 303);
+		return c.redirect(appHref(serviceId), 303);
 	} catch (err) {
 		if (err instanceof ValidationError) {
 			return showSetup(c, serviceId, { keyProblem: err.issues[0].message }, 422);
 		}
 		if (err instanceof ConflictError)
 			return showSetup(c, serviceId, { keyProblem: err.message }, 409);
-		if (err instanceof NotFoundError) return c.html(renderMissing(), 404);
+		if (err instanceof NotFoundError) return c.html(renderMissingApp(), 404);
 		throw err;
 	}
 });

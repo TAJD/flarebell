@@ -651,7 +651,7 @@ describe("the setup page", () => {
 		expect(res.status).toBe(200);
 		expect(text).toContain("<h1>my-api</h1>");
 		expect(text).toContain("<dt>Team</dt><dd>Platform</dd>");
-		expect(text).toContain("<dt>Alerts</dt><dd>On the first error</dd>");
+		expect(text).toContain("<dt>Alerts</dt><dd>Alerts on the first error.");
 		expect(text).toContain("oncall@example.test: Waiting for them to confirm");
 		expect(text).toContain("check Junk and, on Microsoft 365, quarantine");
 		expect(text).toContain("Connect your Worker");
@@ -667,7 +667,7 @@ describe("the setup page", () => {
 		const { id } = await connect();
 		await env.DB.prepare("UPDATE team_members SET verified_at = 5").run();
 		const { text } = await get(`/admin/apps/${id}`);
-		expect(text).toContain("<dt>Alerts</dt><dd>After 5 of the same error in 5 minutes</dd>");
+		expect(text).toContain("<dt>Alerts</dt><dd>Alerts after 5 of the same error in 5 minutes.");
 		expect(text).toContain("oncall@example.test: Confirmed");
 		expect(text).not.toContain("quarantine");
 	});
