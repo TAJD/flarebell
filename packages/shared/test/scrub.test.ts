@@ -64,3 +64,35 @@ it("adds no fields to an event that has none to scrub", () => {
 	const bare = ErrorEventSchema.parse({ service: "api", method: "GET", status: 500 });
 	expect(scrub(bare)).toEqual(bare);
 });
+
+it.each([
+	"eyJ",
+	"eyJa.eyJ",
+	"Key (",
+	"Key (a)=(",
+	"Bearer ",
+	"ghp_",
+	"github_pat_",
+	"sk-",
+	"fbt_",
+	"xoxb-",
+	"a/",
+	"a./1",
+	"1.",
+	"1.1.1.",
+	":",
+	"a:",
+	"1::",
+	"1",
+	"1 ",
+	"4 ",
+	"4111 ",
+])("gets through a megabyte of %j", (unit) => {
+	const message = unit.repeat(Math.ceil(1_000_000 / unit.length));
+	expect(() => scrub({ ...event, error: { name: "E", message } })).not.toThrow();
+});
+
+it("gets through a megabyte of spaces after Bearer", () => {
+	const message = `Bearer ${" ".repeat(1_000_000)}`;
+	expect(scrub({ ...event, error: { name: "E", message } }).error?.message).toBe(message);
+});
