@@ -123,7 +123,28 @@ export async function seed(server: TestHarness): Promise<void> {
 			...extra,
 		});
 
+	const history = (
+		id: string,
+		kind: "open" | "resolved" | "regressed" | "note",
+		ago: number,
+		body: string | null = null
+	) =>
+		insert("incident_history", {
+			id,
+			org_id: "default",
+			incident_id: "open",
+			kind,
+			actor: body && "a-rather-long-name@engineering.example.com",
+			body,
+			at: now - ago,
+		});
+
 	await DB.batch([
+		history("h1", "open", 7200),
+		history("h2", "resolved", 5000),
+		history("h3", "regressed", 4000),
+		// Long and unbroken, with a line break, so that the page scan proves it wraps.
+		history("h4", "note", 1000, `Rolled back to v1.2.2\n${"deploy".repeat(40)}`),
 		team("platform", "Platform"),
 		team("shop", "Shop"),
 		await member("m1", "platform", "oncall@example.com", true, VERIFY.confirmed),

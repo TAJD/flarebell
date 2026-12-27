@@ -131,10 +131,12 @@ export async function deleteService(ctx: ServiceCtx, { serviceId }: z.output<typ
 	const { DB } = ctx.env;
 	const integrationIds = await integrationIdsOf(DB, ctx.orgId, serviceId);
 	await DB.batch([
-		DB.prepare(
-			`DELETE FROM notifications WHERE org_id = ?1 AND incident_id IN
-				(SELECT id FROM incidents WHERE org_id = ?1 AND service_id = ?2)`
-		).bind(ctx.orgId, serviceId),
+		...["notifications", "incident_history"].map((table) =>
+			DB.prepare(
+				`DELETE FROM ${table} WHERE org_id = ?1 AND incident_id IN
+					(SELECT id FROM incidents WHERE org_id = ?1 AND service_id = ?2)`
+			).bind(ctx.orgId, serviceId)
+		),
 		DB.prepare(
 			`DELETE FROM integration_keys WHERE org_id = ?1 AND integration_id IN
 				(SELECT id FROM integrations WHERE org_id = ?1 AND service_id = ?2)`

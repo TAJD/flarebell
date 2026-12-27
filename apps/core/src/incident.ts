@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import type { IncidentHistoryRow, IncidentState } from "./db/schema";
 import type { Env } from "./env";
 import type {
 	IncidentIdentity,
@@ -13,6 +14,7 @@ import {
 	forgetSample,
 	isActive,
 	isOldAndOver,
+	momentOf,
 	mute,
 	newAlert,
 	nextDueAt,
@@ -49,6 +51,8 @@ interface Stored extends Alert {
 	retryAt?: number;
 }
 
+type Moment = Pick<IncidentHistoryRow, "id" | "kind" | "at">;
+
 const now = () => Math.floor(Date.now() / 1000);
 
 export class Incident extends DurableObject<Env> {
@@ -62,6 +66,9 @@ export class Incident extends DurableObject<Env> {
 		ctx.storage.sql.exec(
 			"CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT NOT NULL)"
 		);
+		ctx.storage.sql.exec(
+			"CREATE TABLE IF NOT EXISTS moments (seq INTEGER PRIMARY KEY AUTOINCREMENT, moment TEXT NOT NULL)"
+		);
 	}
 
 	async record(input: RecordInput): Promise<RecordResult> {
@@ -69,6 +76,7 @@ export class Incident extends DurableObject<Env> {
 		const s = this.load() ?? this.create(input, at);
 		Object.assign(s, { incident: input.incident, muted: input.muted });
 		if (input.route !== undefined) s.route = input.route;
+		const before = s.state;
 		const { uncounted, email } = receive(s, input, at);
 		for (const { second, count } of uncounted) {
 			this.ctx.storage.sql.exec(
@@ -80,7 +88,8 @@ export class Incident extends DurableObject<Env> {
 		this.queue(s, email);
 		if (uncounted.length > 0) {
 			const seconds = uncounted.map((u) => u.second);
-			this.openIfOverThreshold(s, at, Math.min(...seconds), Math.max(...seconds));
+			const messageId = this.openIfOverThreshold(s, at, Math.min(...seconds), Math.max(...seconds));
+			this.keepMoment(before, s.state, at, messageId);
 		}
 
 		this.save(s);
@@ -181,11 +190,12 @@ export class Incident extends DurableObject<Env> {
 			s.rule = pickRule(config, s.route, s.incident.errorKind ?? "request");
 			s.muted = !config.alertEnvironments.includes(s.incident.environment);
 		}
-		const wasActive = isActive(s.state);
-		const email = tick(s, now());
+		const was = s.state;
+		const at = now();
+		const email = tick(s, at);
 		// Not told by the email: a muted alert resolves without one.
-		if (wasActive && s.state === "resolved") this.clearCounts();
-		this.queue(s, email);
+		if (isActive(was) && s.state === "resolved") this.clearCounts();
+		this.keepMoment(was, s.state, at, this.queue(s, email));
 		this.save(s);
 		// Only here: a person or a new error must not wait for the bucket.
 		await this.flush(true);
@@ -232,7 +242,7 @@ export class Incident extends DurableObject<Env> {
 		this.ctx.storage.sql.exec("DELETE FROM buckets");
 	}
 
-	private openIfOverThreshold(s: Stored, at: number, from: number, to: number): void {
+	private openIfOverThreshold(s: Stored, at: number, from: number, to: number): string | undefined {
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM buckets WHERE second < ?", oldestCounted(at));
 		if (!s.rule.enabled) return;
@@ -255,10 +265,11 @@ export class Incident extends DurableObject<Env> {
 		const { count } = sql
 			.exec<{ count: number }>("SELECT SUM(count) AS count FROM buckets WHERE second >= ?", since)
 			.one();
-		this.queue(s, open(s, { since, count }, at));
+		return this.queue(s, open(s, { since, count }, at));
 	}
 
-	private queue(s: Stored, email: Email | undefined): void {
+	/** Returns the message's id, if there is one to send. */
+	private queue(s: Stored, email: Email | undefined): string | undefined {
 		if (!email || s.muted) return;
 		const message: NotificationMessage = {
 			id: crypto.randomUUID(),
@@ -266,6 +277,20 @@ export class Incident extends DurableObject<Env> {
 			incident: { ...s.incident, id: s.id, ...email.incident },
 		};
 		this.ctx.storage.sql.exec("INSERT INTO outbox (message) VALUES (?)", JSON.stringify(message));
+		return message.id;
+	}
+
+	/** Kept here until D1 has it. It takes its email's id, so that the two show as one. */
+	private keepMoment(
+		before: IncidentState,
+		after: IncidentState,
+		at: number,
+		id: string = crypto.randomUUID()
+	): void {
+		const kind = momentOf(before, after);
+		if (!kind) return;
+		const moment: Moment = { id, kind, at };
+		this.ctx.storage.sql.exec("INSERT INTO moments (moment) VALUES (?)", JSON.stringify(moment));
 	}
 
 	private flush(renew = false): Promise<void> {
@@ -276,11 +301,17 @@ export class Incident extends DurableObject<Env> {
 	private async syncAndSend(renew: boolean): Promise<void> {
 		try {
 			const s = this.load();
-			if (s && (s.dirty || this.syncIsDue(s)) && !(await this.syncToD1(s))) {
+			// Read before the write: an email queued during it must wait for its moment to be saved.
+			const emails = this.pending();
+			if (
+				s &&
+				(s.dirty || this.syncIsDue(s) || this.moments().length > 0) &&
+				!(await this.syncToD1(s))
+			) {
 				await this.forget();
 				return;
 			}
-			for (const { seq, message } of this.pending()) {
+			for (const { seq, message } of emails) {
 				await this.env.NOTIFICATIONS.send(JSON.parse(message));
 				this.ctx.storage.sql.exec("DELETE FROM outbox WHERE seq = ?", seq);
 			}
@@ -340,6 +371,7 @@ export class Incident extends DurableObject<Env> {
 		this.ctx.storage.kv.delete("incident");
 		this.ctx.storage.sql.exec("DELETE FROM buckets");
 		this.ctx.storage.sql.exec("DELETE FROM outbox");
+		this.ctx.storage.sql.exec("DELETE FROM moments");
 		await this.ctx.storage.deleteAlarm();
 	}
 
@@ -356,6 +388,12 @@ export class Incident extends DurableObject<Env> {
 			.toArray();
 	}
 
+	private moments(): { seq: number; moment: string }[] {
+		return this.ctx.storage.sql
+			.exec<{ seq: number; moment: string }>("SELECT seq, moment FROM moments ORDER BY seq")
+			.toArray();
+	}
+
 	private syncIsDue(s: Stored): boolean {
 		return isActive(s.state) && s.total > s.syncedTotal && now() >= s.syncedAt + SYNC_INTERVAL_SEC;
 	}
@@ -364,7 +402,8 @@ export class Incident extends DurableObject<Env> {
 		const at = now();
 		// An alert resolved before this was kept has no resolvedBy, and nothing is guessed about it.
 		const ended = s.state === "resolved" && "resolvedBy" in s;
-		const row = await this.env.DB.prepare(
+		const moments = this.moments();
+		const upsert = this.env.DB.prepare(
 			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
 				first_seen_at, last_seen_at, first_seen_version, sample_r2_key, updated_at, count_since_open,
 				resolved_at, resolved_by, app_fingerprint, error_message, resolve_after_min, error_kind,
@@ -384,33 +423,55 @@ export class Incident extends DurableObject<Env> {
 				last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at,
 				sample_r2_key = COALESCE(excluded.sample_r2_key, sample_r2_key)
 			RETURNING id`
-		)
-			.bind(
-				s.id,
-				s.incident.orgId,
-				s.incident.serviceId,
-				s.incident.environment,
-				s.incident.fingerprint,
-				s.incident.title,
-				s.state,
-				s.total,
-				s.firstSeenAt,
-				s.lastSeenAt,
-				s.firstSeenVersion?.id ?? null,
-				s.sampleKey ?? null,
-				at,
-				s.count,
-				ended ? (s.resolvedAt ?? null) : null,
-				ended ? (s.resolvedBy ?? null) : null,
-				s.incident.appFingerprint ?? null,
-				// Half of a two-part character is no use.
-				s.error?.message.slice(0, LIST_MESSAGE_CHARS).replace(/[\uD800-\uDBFF]$/, "") ?? null,
-				s.rule.resolveAfterMin,
-				s.incident.errorKind ?? null,
-				s.mutedUntil ?? null
-			)
-			.first<{ id: string }>();
+		).bind(
+			s.id,
+			s.incident.orgId,
+			s.incident.serviceId,
+			s.incident.environment,
+			s.incident.fingerprint,
+			s.incident.title,
+			s.state,
+			s.total,
+			s.firstSeenAt,
+			s.lastSeenAt,
+			s.firstSeenVersion?.id ?? null,
+			s.sampleKey ?? null,
+			at,
+			s.count,
+			ended ? (s.resolvedAt ?? null) : null,
+			ended ? (s.resolvedBy ?? null) : null,
+			s.incident.appFingerprint ?? null,
+			// Half of a two-part character is no use.
+			s.error?.message.slice(0, LIST_MESSAGE_CHARS).replace(/[\uD800-\uDBFF]$/, "") ?? null,
+			s.rule.resolveAfterMin,
+			s.incident.errorKind ?? null,
+			s.mutedUntil ?? null
+		);
+		const [written] = await this.env.DB.batch<{ id: string }>([
+			upsert,
+			// Found by its unique columns: D1's id for the alert can differ from this object's.
+			...moments.map(({ moment }) => {
+				const { id, kind, at } = JSON.parse(moment) as Moment;
+				return this.env.DB.prepare(
+					`INSERT OR IGNORE INTO incident_history (id, org_id, incident_id, kind, at)
+					SELECT ?1, org_id, id, ?2, ?3 FROM incidents
+					WHERE org_id = ?4 AND service_id = ?5 AND environment = ?6 AND fingerprint = ?7`
+				).bind(
+					id,
+					kind,
+					at,
+					s.incident.orgId,
+					s.incident.serviceId,
+					s.incident.environment,
+					s.incident.fingerprint
+				);
+			}),
+		]);
+		const [row] = written.results;
 		if (!row) return false;
+		for (const { seq } of moments) {
+			this.ctx.storage.sql.exec("DELETE FROM moments WHERE seq = ?", seq);
+		}
 		this.settle((latest) => {
 			latest.id = row.id;
 			latest.syncedAt = at;

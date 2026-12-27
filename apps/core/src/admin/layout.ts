@@ -65,7 +65,7 @@ export const pageHeaders: MiddlewareHandler[] = [
 
 const sameOrigin = csrf({ secFetchSite: () => false });
 
-export const formGuards: MiddlewareHandler[] = [
+export const formGuardsUpTo = (maxSize: number): MiddlewareHandler[] => [
 	async (c, next) => {
 		try {
 			return await sameOrigin(c, next);
@@ -80,8 +80,10 @@ export const formGuards: MiddlewareHandler[] = [
 		}
 		await next();
 	},
-	bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.text("The form is too large", 413) }),
+	bodyLimit({ maxSize, onError: (c) => c.text("The form is too large", 413) }),
 ];
+
+export const formGuards = formGuardsUpTo(16 * 1024);
 
 const css = raw(`
 :root { color-scheme: light dark; --page: #fff; --ink: #43271c; --focus: #43271c; --err: #c4122f; }

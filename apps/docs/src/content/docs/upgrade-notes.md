@@ -6,6 +6,16 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
+## Next version
+
+**What you must do:** the usual upgrade, which includes a database migration.
+
+**What's new:**
+
+- You can [add notes to an alert](/flarebell/alerts/#notes-and-the-timeline), and its page shows
+  when it opened, came back and resolved by itself, even when nobody was emailed. For alerts
+  from before you upgrade, only what was emailed is shown.
+
 ## v0.5.0
 
 **What you must do:** the usual upgrade, which includes database migrations. Then copy the new

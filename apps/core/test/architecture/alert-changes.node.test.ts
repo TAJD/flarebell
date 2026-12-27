@@ -102,6 +102,7 @@ describe("alerts are changed only through operations", () => {
 	it("finds the changes", () => {
 		expect([...functions].sort()).toEqual([
 			"acknowledgeAlert",
+			"addNote",
 			"muteAlert",
 			"resolveAlert",
 			"undoResolveAlert",
@@ -114,6 +115,7 @@ describe("alerts are changed only through operations", () => {
 
 	it.each([
 		`import { muteAlert } ${from}`,
+		`import { addNote } ${from}`,
 		`import { MUTE_LENGTHS, resolveAlert as done } ${from}`,
 		`import * as actions ${from}`,
 		`export * ${from}`,

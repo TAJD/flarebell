@@ -124,7 +124,7 @@ describe("a caller limited to one app", () => {
 		audit: (await env.DB.prepare("SELECT action FROM audit_log WHERE target = ?").bind(id).all())
 			.results,
 	});
-	const { ack, resolve, undoResolve, mute, unmute } = alertOperations;
+	const { ack, resolve, undoResolve, mute, unmute, note } = alertOperations;
 	const change = (ctx: ServiceCtx, alertId: string) => ({
 		ack: () => runOperation(ack, ctx, { alertId }),
 		resolve: () => runOperation(resolve, ctx, { alertId }),
@@ -142,6 +142,23 @@ describe("a caller limited to one app", () => {
 			expect(await change(limited, mine)[step](), step).toBe(true);
 			expect(await change(person, theirs)[step](), step).toBe(true);
 		}
+	});
+
+	it("adds a note to its own app's alerts and not another's", async () => {
+		const notes = async (id: string) =>
+			(
+				await env.DB.prepare(
+					"SELECT actor, body FROM incident_history WHERE incident_id = ? AND kind = 'note'"
+				)
+					.bind(id)
+					.all()
+			).results;
+		await expect(runOperation(note, limited, { alertId: theirs, text: "no" })).rejects.toThrow(
+			NotFoundError
+		);
+		expect(await notes(theirs)).toEqual([]);
+		await runOperation(note, limited, { alertId: mine, text: "yes" });
+		expect(await notes(mine)).toEqual([{ actor: "key", body: "yes" }]);
 	});
 
 	it("sees another app's title no more than its alerts", async () => {

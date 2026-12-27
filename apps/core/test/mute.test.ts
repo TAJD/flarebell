@@ -337,27 +337,17 @@ describe("a muted alert", () => {
 		const { stub, record, row } = await setup();
 		const { writing, release, spy } = await runInDurableObject(stub, (object) => {
 			const db = (object as unknown as { env: Env }).env.DB;
-			const prepare = db.prepare.bind(db);
+			const batch = db.batch.bind(db);
 			let release = () => {};
 			const gate = new Promise<void>((done) => {
 				release = done;
 			});
-			const spy = vi.spyOn(db, "prepare");
+			const spy = vi.spyOn(db, "batch");
 			const writing = new Promise<void>((started) => {
-				let held = false;
-				spy.mockImplementation((sql) => {
-					const statement = prepare(sql);
-					if (held || !sql.includes("INSERT INTO incidents")) return statement;
-					held = true;
-					return {
-						bind: (...values: unknown[]) => ({
-							first: async () => {
-								started();
-								await gate;
-								return statement.bind(...values).first();
-							},
-						}),
-					} as unknown as D1PreparedStatement;
+				spy.mockImplementationOnce(async (statements) => {
+					started();
+					await gate;
+					return batch(statements);
 				});
 			});
 			return { writing, release, spy };

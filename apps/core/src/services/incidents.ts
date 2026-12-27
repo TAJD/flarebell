@@ -1,6 +1,6 @@
 import type { ErrorEvent, ErrorKind } from "@flarebell/shared";
 import { z } from "zod";
-import type { IncidentRow, IncidentState } from "../db/schema";
+import type { IncidentHistoryRow, IncidentRow, IncidentState } from "../db/schema";
 import { incidentName } from "../incident-types";
 import { DEFAULT_RULE } from "../rules-cache";
 import { appsOf, now, type ServiceCtx } from "./context";
@@ -35,6 +35,8 @@ export async function getIncident(ctx: ServiceCtx, { incidentId }: z.output<type
 const ALERT_LIMIT = 50;
 const EMAIL_LIMIT = 100;
 const ACTIVITY_LIMIT = 50;
+const MOMENT_LIMIT = 50;
+const NOTE_LIMIT = 100;
 // Whether the incident's environment sends email, and whether anyone on the team can get it.
 const REACH = `EXISTS (SELECT 1 FROM json_each(s.alert_environments_json) WHERE value = i.environment) AS sends,
 	EXISTS (SELECT 1 FROM team_members m
@@ -68,6 +70,16 @@ export interface AlertEmail {
 	sent_at: number;
 	missed_since: number | null;
 	summary_id: string | null;
+}
+
+export type AlertMoment = Pick<IncidentHistoryRow, "id" | "at"> & {
+	kind: Exclude<IncidentHistoryRow["kind"], "note">;
+};
+
+export interface AlertNote {
+	actor: string;
+	body: string;
+	at: number;
 }
 
 export interface AlertActivity {
@@ -212,7 +224,7 @@ async function currentNumbers(
 
 export async function getAlert(ctx: ServiceCtx, id: string) {
 	const { env, orgId } = ctx;
-	const [found, emails, activity] = await env.DB.batch([
+	const [found, emails, activity, moments, notes] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
 				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
@@ -234,6 +246,17 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 			WHERE org_id = ?1 AND target = ?2 AND action IN
 				('incident.ack', 'incident.resolve', 'incident.undo_resolve', 'incident.mute', 'incident.unmute')
 			ORDER BY at DESC, rowid DESC LIMIT ${ACTIVITY_LIMIT}`
+		).bind(orgId, id),
+		// Apart, so that an alert that keeps coming back doesn't push its notes out.
+		env.DB.prepare(
+			`SELECT id, kind, at FROM incident_history
+			WHERE org_id = ?1 AND incident_id = ?2 AND kind != 'note'
+			ORDER BY at DESC, rowid DESC LIMIT ${MOMENT_LIMIT}`
+		).bind(orgId, id),
+		env.DB.prepare(
+			`SELECT actor, body, at FROM incident_history
+			WHERE org_id = ?1 AND incident_id = ?2 AND kind = 'note'
+			ORDER BY at DESC, rowid DESC LIMIT ${NOTE_LIMIT + 1}`
 		).bind(orgId, id),
 	]);
 	const row = found.results[0] as
@@ -264,5 +287,8 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 		emails: emails.results.slice(0, EMAIL_LIMIT) as unknown as AlertEmail[],
 		olderEmails: emails.results.length > EMAIL_LIMIT,
 		activity: activity.results as unknown as AlertActivity[],
+		moments: moments.results as unknown as AlertMoment[],
+		notes: notes.results.slice(0, NOTE_LIMIT) as unknown as AlertNote[],
+		olderNotes: notes.results.length > NOTE_LIMIT,
 	};
 }
