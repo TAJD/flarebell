@@ -71,9 +71,10 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 		JOIN team_members m ON m.team_id = s.team_id AND m.org_id = i.org_id
 			AND m.email = ? AND m.verified_at IS NOT NULL
 		WHERE i.org_id = ? AND i.id IN (SELECT value FROM json_each(?))
+			AND COALESCE(i.muted_until <= ?, 1)
 		ORDER BY i.last_seen_at DESC`
 	)
-		.bind(recipient, orgId, JSON.stringify(unsent.map((u) => u.incident_id)))
+		.bind(recipient, orgId, JSON.stringify(unsent.map((u) => u.incident_id)), at)
 		.all<AlertStanding>();
 
 	const theirs = new Set(alerts.map((a) => a.id));

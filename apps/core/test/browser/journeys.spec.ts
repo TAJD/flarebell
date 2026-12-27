@@ -135,6 +135,37 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 		await expect(page.getByText("All errors get the same settings.")).toBeVisible();
 	});
 
+	await test.step("mute it for a day, then unmute it, by keyboard", async () => {
+		// The link from the list ends in a #row- fragment. The jump to it takes the focus away from
+		// anything focused before the page has finished loading.
+		const enter = async () => {
+			const loaded = page.waitForEvent("load");
+			await page.keyboard.press("Enter");
+			await loaded;
+		};
+		await page.goto("/admin/alerts?state=resolved");
+		await page.getByRole("link", { name: ALERT }).focus();
+		await enter();
+		await page.getByLabel("How long").focus();
+		await page.keyboard.type("1 day");
+		await page.keyboard.press("Tab");
+		await enter();
+		await expect(page.getByRole("status")).toContainText(`Muted: ${ALERT}`);
+		await page.getByRole("link", { name: "Muted 1" }).focus();
+		await enter();
+		await expect(
+			page
+				.getByText(/^Muted until \d/)
+				.filter({ visible: true })
+				.first()
+		).toBeVisible();
+		await page.getByRole("link", { name: ALERT }).focus();
+		await enter();
+		await page.getByRole("button", { name: "Unmute" }).focus();
+		await enter();
+		await expect(page.getByRole("status")).toContainText("Unmuted.");
+	});
+
 	await test.step("find it under Resolved", async () => {
 		await page.goto("/admin/alerts");
 		await expect(page.getByText("Nothing to review.")).toBeVisible();

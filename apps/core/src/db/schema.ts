@@ -100,6 +100,8 @@ export interface IncidentRow {
 	resolved_at: number | null;
 	/** Null when the alert resolved itself. */
 	resolved_by: string | null;
+	/** Muted until then. Null when not muted. */
+	muted_until: number | null;
 }
 
 export interface DeploymentRow {

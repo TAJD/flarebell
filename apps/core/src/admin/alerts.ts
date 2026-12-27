@@ -2,7 +2,8 @@ import { ERROR_KINDS, type ErrorKind } from "@flarebell/shared";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { html, raw } from "hono/html";
-import { DEFAULT_ORG_ID, type IncidentState } from "../db/schema";
+import type { IncidentState } from "../db/schema";
+import { UNTIL_UNMUTED } from "../lifecycle";
 import { NotFoundError } from "../services/errors";
 import {
 	ALERT_TABS,
@@ -14,13 +15,18 @@ import {
 	alertTitle,
 	failingNow,
 	getAlert,
+	isMuted,
 	listAlerts,
 	listServiceOptions,
+	MUTE_LENGTHS,
+	muteAlert,
 	resolveAlert,
 	tabOf,
 	undoResolveAlert,
+	unmuteAlert,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
+import { ctxOf, formText } from "./forms";
 import {
 	ago,
 	type Content,
@@ -46,19 +52,23 @@ interface Filters {
 	kind: ErrorKind | null;
 }
 
-type Notice = "acked" | "resolved" | "unchanged" | "signin" | "undone" | "notundone" | "undosignin";
-
-const NOTICES: readonly string[] = [
+const NOTICES = [
 	"acked",
 	"resolved",
+	"muted",
+	"unmuted",
 	"unchanged",
+	"stillmuted",
+	"notmuted",
 	"signin",
 	"undone",
 	"notundone",
 	"undosignin",
-];
+] as const;
 
-type DoneNotice = "acked" | "resolved" | "undosignin";
+type Notice = (typeof NOTICES)[number];
+
+type DoneNotice = "acked" | "resolved" | "muted" | "undosignin";
 
 interface Page {
 	filters: Filters;
@@ -67,7 +77,7 @@ interface Page {
 	detail: Detail | null;
 	view: "list" | "detail";
 	notice?: Notice;
-	/** The alert just acknowledged or resolved, to say so above the list. */
+	/** The alert just acknowledged, resolved or muted, to say so above the list. */
 	done?: { id: string; title: string; notice: DoneNotice };
 	now: number;
 }
@@ -131,7 +141,9 @@ const css = raw(`
 .acts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .acts form { margin: 0; }
 .notice form { margin: 8px 0 0; }
+.acts .mute { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .acts .ctl { border-color: var(--ink); color: var(--ink); }
+.acts select.ctl { max-width: 12rem; color: #43271c; }
 .acts + p { margin: 8px 0 0; }
 .happened > li { border-top: 1px solid currentColor; }
 .happened > li.action { padding: 10px 0; }
@@ -172,7 +184,7 @@ const listHref = (filters: Filters, notice?: Notice, alert?: string) =>
 	`/admin/alerts${query(filters, notice, alert)}`;
 const alertHref = (id: string, filters: Filters, notice?: Notice) =>
 	`/admin/alerts/${encodeURIComponent(id)}${query(filters, notice)}`;
-const actionHref = (id: string, action: "ack" | "resolve" | "undo", filters: Filters) =>
+const actionHref = (id: string, action: keyof typeof PRESSES | "mute", filters: Filters) =>
 	`/admin/alerts/${encodeURIComponent(id)}/${action}${query(filters)}`;
 
 function frame(
@@ -240,6 +252,9 @@ ${ERROR_KINDS.map(
 const heading = (toReview: number) =>
 	toReview === 0 ? "Nothing to review" : `${plural(toReview, "alert")} to review`;
 
+const mutedWords = (until: number) =>
+	until >= UNTIL_UNMUTED ? html`Muted until someone unmutes it` : html`Muted until ${time(until)}`;
+
 function row(alert: AlertRow, filters: Filters, chosen: string | undefined, now: number): Content {
 	const service =
 		alert.environment === "production" ? alert.service : `${alert.service} (${alert.environment})`;
@@ -257,8 +272,10 @@ function row(alert: AlertRow, filters: Filters, chosen: string | undefined, now:
 <span class="t">${alert.title}</span>
 ${alert.error_message ? html`<span class="msg">${alert.error_message}</span>` : ""}
 <span class="meta">
+${isMuted(alert, now) ? html`<span class="state">${mutedWords(alert.muted_until as number)}</span>` : ""}
 ${status}
 ${alert.state === "regressed" ? html`<span class="state">${STATE_WORDS.regressed}</span>` : ""}
+${alert.state === "acked" && filters.tab === "muted" ? html`<span class="state">${STATE_WORDS.acked}</span>` : ""}
 ${
 	alert.emails === 0 && alert.sends && !alert.confirmed
 		? html`<strong class="nobody">Nobody was emailed</strong>`
@@ -287,6 +304,7 @@ const EMPTY_TAB: Record<AlertTab, (forApp: string) => string> = {
 	review: (forApp) => `Nothing to review${forApp}.`,
 	acked: (forApp) => `No alerts${forApp} are acknowledged.`,
 	resolved: (forApp) => `No alerts${forApp} are resolved.`,
+	muted: (forApp) => `No alerts${forApp} are muted.`,
 };
 
 function emptyList({ filters, services, list }: Page): Content {
@@ -383,6 +401,8 @@ const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
 	"incident.ack": "Acknowledged",
 	"incident.resolve": "Marked as resolved",
 	"incident.undo_resolve": "Resolve undone",
+	"incident.mute": "Muted",
+	"incident.unmute": "Unmuted",
 };
 
 const EMAIL_LINE: Record<string, string> = {
@@ -481,7 +501,13 @@ ${lines.map((line) =>
 }`;
 }
 
-function noticeText(detail: Detail, notice: Notice | undefined): string | undefined {
+function noticeText(detail: Detail, notice: Notice | undefined, now: number): string | undefined {
+	const muted = isMuted(detail, now);
+	if (notice === "stillmuted" && muted) return "Nothing changed. This alert was already muted.";
+	if (notice === "notmuted" && !muted) return "Nothing changed. This alert wasn't muted.";
+	if (notice === "unmuted" && !muted && detail.activity[0]?.action === "incident.unmute") {
+		return "Unmuted. The next new error sends an email.";
+	}
 	if (notice === "signin") {
 		return "Nothing was changed. If you pressed a button and then had to sign in again, press it again if it's still here.";
 	}
@@ -509,28 +535,46 @@ function reach(detail: Detail): Content | "" {
 	return html`<div class="notice"><p><strong>Nobody was emailed:</strong> no one on this app's team has confirmed their address. <a href="/admin/apps/${encodeURIComponent(detail.service_id)}">See the app's page</a></p></div>`;
 }
 
-function actions(detail: Detail, filters: Filters): Content | "" {
+function actions(detail: Detail, filters: Filters, now: number): Content {
 	const firing = detail.state === "open" || detail.state === "regressed";
-	if (!firing && detail.state !== "acked") return "";
-	const emails = canEmail(detail);
+	const active = firing || detail.state === "acked";
+	const muted = isMuted(detail, now);
+	const emails = canEmail(detail) && !muted;
+	const resolving = muted
+		? "Mark as resolved ends the alert now. It stays muted."
+		: emails
+			? "Mark as resolved ends the alert now, without an email. If the error comes back, you get an email again."
+			: "Mark as resolved ends the alert now. If the error comes back, the alert reopens.";
 	const note = [
 		firing &&
 			(emails
-				? "Acknowledge makes reminder emails come less often."
+				? "Acknowledge means \u201cI'm on it\u201d: reminder emails come less often."
 				: "Acknowledge records that you've seen it."),
-		emails
-			? "Mark as resolved ends the alert now, without an email. If the error comes back, you get an email again."
-			: "Mark as resolved ends the alert now. If the error comes back, the alert reopens.",
-		detail.autoResolve &&
+		!muted && "Mute means \u201cthis isn't a problem\u201d: emails stop.",
+		muted &&
+			(active
+				? "Unmute to get emails again. The next new error sends one."
+				: "Unmute to get emails again if the error comes back."),
+		active && resolving,
+		active &&
+			detail.autoResolve &&
 			`Left alone, it still resolves by itself when the error stops${emails ? " and sends the usual email" : ""}.`,
 	];
-	const form = (action: "ack" | "resolve", look: string, label: string) =>
+	const form = (action: "ack" | "resolve" | "unmute", look: string, label: string) =>
 		html`<form method="post" action="${actionHref(detail.id, action, filters)}">
 <button class="${look}" type="submit" aria-describedby="actions-note">${label}</button>
 </form>`;
+	const muteForm = html`<form class="mute" method="post" action="${actionHref(detail.id, "mute", filters)}">
+<label for="mute-for">How long</label>
+<select class="ctl" id="mute-for" name="for">
+${MUTE_LENGTHS.map(({ id, label }) => html`<option value="${id}">${label}</option>`)}
+</select>
+<button class="ctl" type="submit" aria-describedby="actions-note">Mute</button>
+</form>`;
 	return html`<div class="acts">
 ${firing ? form("ack", "btn", "Acknowledge") : ""}
-${form("resolve", "ctl", "Mark as resolved")}
+${active ? form("resolve", "ctl", "Mark as resolved") : ""}
+${muted ? form("unmute", "ctl", "Unmute") : muteForm}
 </div>
 <p id="actions-note">${note.filter(Boolean).join(" ")}</p>`;
 }
@@ -558,7 +602,7 @@ ${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}`;
 }
 
 function details(detail: Detail, { filters, notice, now }: Page, ownPage: boolean): Content {
-	const noticeLine = noticeText(detail, notice);
+	const noticeLine = noticeText(detail, notice, now);
 	// Focusable, because it scrolls on its own beside the list.
 	return html`<section class="detail" id="alert" tabindex="0" aria-labelledby="detail-title">
 ${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>` : ""}
@@ -569,8 +613,13 @@ ${
 		: html`<h2 id="detail-title">${detail.title}</h2>`
 }
 <p class="lede">${sentence(detail, now)}</p>
+${
+	isMuted(detail, now)
+		? html`<p class="lede">${mutedWords(detail.muted_until as number)}. No emails are sent about it.</p>`
+		: ""
+}
 ${reach(detail)}
-${actions(detail, filters)}
+${actions(detail, filters, now)}
 <h3>Error</h3>
 ${sampleBlock(detail.sample)}
 ${facts(detail)}
@@ -582,12 +631,13 @@ ${ownPage ? html`<p>All times are in UTC.</p>` : ""}
 const DONE_WORDS: Record<DoneNotice, string> = {
 	acked: "Acknowledged",
 	resolved: "Marked as resolved",
+	muted: "Muted",
 	undosignin: "Nothing was undone. If you had to sign in again, press Undo again. Still resolved",
 };
 
 function doneMessage({ done, filters }: Page): Content | "" {
 	if (!done) return "";
-	const tab = done.notice === "acked" ? "acked" : "resolved";
+	const tab = done.notice === "undosignin" ? "resolved" : done.notice;
 	return html`<div class="notice" role="status"><p>${DONE_WORDS[done.notice]}: <a href="${alertHref(done.id, { ...filters, tab })}">${done.title}</a></p>${
 		tab === "resolved"
 			? html`<form method="post" action="${actionHref(done.id, "undo", filters)}"><button class="ctl" type="submit">Undo</button></form>`
@@ -628,12 +678,6 @@ export const alertPages = new Hono<AdminEnv>();
 
 alertPages.use(...pageHeaders);
 
-const ctxOf = (c: Context<AdminEnv>) => ({
-	env: c.env,
-	orgId: DEFAULT_ORG_ID,
-	actor: c.get("actor"),
-});
-
 function readFilters(c: Context<AdminEnv>, services: Service[]): Filters {
 	const { state, service, kind } = c.req.query();
 	return {
@@ -648,7 +692,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	const services = await listServiceOptions(ctx);
 	const filters = readFilters(c, services);
 	const code = c.req.query("notice") ?? "";
-	const notice = NOTICES.includes(code) ? (code as Notice) : undefined;
+	const notice = NOTICES.find((known) => known === code);
 	const read = async (alertId: string) => {
 		try {
 			return await getAlert(ctx, alertId);
@@ -660,7 +704,8 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	// An alert's own page selects the tab the alert is in, whatever the address says.
 	let detail = id ? await read(id) : null;
 	if (id && !detail) return c.html(renderNotFound(filters), 404);
-	if (detail) filters.tab = tabOf(detail.state);
+	const at = Math.floor(Date.now() / 1000);
+	if (detail) filters.tab = tabOf(detail.state, isMuted(detail, at));
 	const list = await listAlerts(ctx, filters.service, filters.tab, filters.kind);
 	if (!id && list.rows[0]) {
 		detail = await read(list.rows[0].id);
@@ -668,8 +713,12 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	}
 	let done: Page["done"];
 	const doneId = c.req.query("alert");
-	if (!id && doneId && (notice === "acked" || notice === "resolved" || notice === "undosignin")) {
-		const title = await alertTitle(ctx, doneId, notice === "acked" ? "acked" : "resolved");
+	if (
+		!id &&
+		doneId &&
+		(notice === "acked" || notice === "resolved" || notice === "muted" || notice === "undosignin")
+	) {
+		const title = await alertTitle(ctx, doneId, notice === "undosignin" ? "resolved" : notice);
 		if (title !== null) done = { id: doneId, title, notice };
 	}
 	return c.html(
@@ -681,7 +730,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 			detail,
 			view: id ? "detail" : "list",
 			notice,
-			now: Math.floor(Date.now() / 1000),
+			now: at,
 		})
 	);
 }
@@ -691,27 +740,37 @@ for (const guard of formGuards) alertPages.post("*", guard);
 alertPages.get("/", (c) => show(c, undefined));
 alertPages.get("/:id", (c) => show(c, c.req.param("id")));
 
-const PRESSES = { ack: acknowledgeAlert, resolve: resolveAlert, undo: undoResolveAlert };
+const PRESSES = {
+	ack: acknowledgeAlert,
+	resolve: resolveAlert,
+	undo: undoResolveAlert,
+	unmute: unmuteAlert,
+};
 
-async function press(c: Context<AdminEnv>, action: keyof typeof PRESSES) {
+/** Runs one button's change, then says what came of it. */
+async function press(
+	c: Context<AdminEnv>,
+	change: (ctx: ReturnType<typeof ctxOf>, id: string) => Promise<boolean>,
+	then: (id: string, filters: Filters, changed: boolean) => string
+) {
 	const ctx = ctxOf(c);
 	const id = c.req.param("id") ?? "";
 	const filters = readFilters(c, await listServiceOptions(ctx));
 	try {
-		const changed = await PRESSES[action](ctx, id);
-		if (action === "undo") {
-			return c.redirect(alertHref(id, filters, changed ? "undone" : "notundone"), 303);
-		}
-		const done = action === "ack" ? "acked" : "resolved";
-		return c.redirect(
-			changed ? listHref(filters, done, id) : alertHref(id, filters, "unchanged"),
-			303
-		);
+		return c.redirect(then(id, filters, await change(ctx, id)), 303);
 	} catch (err) {
 		if (!(err instanceof NotFoundError)) throw err;
 		return c.html(renderNotFound(filters), 404);
 	}
 }
+
+/** To the list, which names the alert, or back to the alert if nothing changed. */
+const toList =
+	(done: DoneNotice, unchanged: Notice) => (id: string, filters: Filters, changed: boolean) =>
+		changed ? listHref(filters, done, id) : alertHref(id, filters, unchanged);
+const toAlert =
+	(done: Notice, unchanged: Notice) => (id: string, filters: Filters, changed: boolean) =>
+		alertHref(id, filters, changed ? done : unchanged);
 
 // Access drops the POST when it sends someone to sign in, then brings them back here with GET.
 async function lost(c: Context<AdminEnv>) {
@@ -721,11 +780,20 @@ async function lost(c: Context<AdminEnv>) {
 
 alertPages.get("/:id/ack", lost);
 alertPages.get("/:id/resolve", lost);
+alertPages.get("/:id/mute", lost);
+alertPages.get("/:id/unmute", lost);
 // Undo is on the list, so that's where it can be pressed again.
 alertPages.get("/:id/undo", async (c) => {
 	const filters = readFilters(c, await listServiceOptions(ctxOf(c)));
 	return c.redirect(listHref(filters, "undosignin", c.req.param("id")), 303);
 });
-alertPages.post("/:id/undo", (c) => press(c, "undo"));
-alertPages.post("/:id/ack", (c) => press(c, "ack"));
-alertPages.post("/:id/resolve", (c) => press(c, "resolve"));
+alertPages.post("/:id/undo", (c) => press(c, PRESSES.undo, toAlert("undone", "notundone")));
+alertPages.post("/:id/ack", (c) => press(c, PRESSES.ack, toList("acked", "unchanged")));
+alertPages.post("/:id/resolve", (c) => press(c, PRESSES.resolve, toList("resolved", "unchanged")));
+alertPages.post("/:id/unmute", (c) => press(c, PRESSES.unmute, toAlert("unmuted", "notmuted")));
+alertPages.post("/:id/mute", async (c) => {
+	const chosen = formText(await c.req.parseBody(), "for");
+	const length = MUTE_LENGTHS.find(({ id }) => id === chosen);
+	if (!length) return c.text("Choose how long to mute the alert for", 400);
+	return press(c, (ctx, id) => muteAlert(ctx, id, length.seconds), toList("muted", "stillmuted"));
+});

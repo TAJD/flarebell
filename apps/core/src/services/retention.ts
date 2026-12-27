@@ -11,7 +11,7 @@ const ALERTS_PER_RUN = 25;
 const ROWS_PER_RUN = 1000;
 const DAY_SEC = 24 * 60 * 60;
 const OVER = `state IN ('resolved', 'expired') AND last_seen_at < ?2
-	AND (resolved_at IS NULL OR resolved_at < ?2)`;
+	AND (resolved_at IS NULL OR resolved_at < ?2) AND muted_until IS NULL`;
 
 const SETTINGS = { INCIDENT_RETENTION_DAYS: 180, AUDIT_RETENTION_DAYS: 365 };
 

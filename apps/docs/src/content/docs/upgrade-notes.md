@@ -15,6 +15,9 @@ arrival either way.
 
 **What's new:**
 
+- You can [mute an alert](/flarebell/alerts/#mute) for an hour, a day, a week or until someone
+  unmutes it. Muted alerts are in a new **Muted** tab and send no email. **If you go back to an
+  earlier version**, unmute them first: it doesn't know about muting and emails about them again.
 - Each app has an [alert settings page](/flarebell/alert-settings/#in-the-dashboard), so you no
   longer need the admin API to change when it alerts and when an alert ends. The app's page now
   says both, and how many groups of errors have their own settings.
