@@ -9,7 +9,7 @@ export const ALERTS: Record<IncidentState, string> = {
 	open: "TypeError in GET /orders/:id",
 	regressed: "500 from POST /checkout",
 	acked: "TimeoutError in GET /search",
-	resolved: "RangeError in GET /reports",
+	resolved: "RangeError in job ReportWorker",
 	observing: "Error in GET /observing",
 	expired: "Error in GET /expired",
 };
@@ -72,6 +72,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			appFingerprint = null as string | null,
 			message = null as string | null,
 			quietFor = 60,
+			errorKind = null as string | null,
 		} = {}
 	) =>
 		insert("incidents", {
@@ -82,6 +83,7 @@ export async function seed(server: TestHarness): Promise<void> {
 			fingerprint: state,
 			app_fingerprint: appFingerprint,
 			title: ALERTS[state],
+			error_kind: errorKind,
 			state,
 			count: 1234,
 			count_since_open: sinceOpen,
@@ -143,7 +145,10 @@ export async function seed(server: TestHarness): Promise<void> {
 		}),
 		incident("regressed", { service: "my-shop", sinceOpen: 12, quietFor: 5 * 3600 }),
 		incident("acked", { sample: "status-only", environment: "staging" }),
-		incident("resolved", { resolvedBy: "a-rather-long-name@engineering.example.com" }),
+		incident("resolved", {
+			resolvedBy: "a-rather-long-name@engineering.example.com",
+			errorKind: "job",
+		}),
 		incident("observing"),
 		incident("expired"),
 		email("sent", "open", "sent"),

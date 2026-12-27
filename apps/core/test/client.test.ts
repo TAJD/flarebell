@@ -124,6 +124,19 @@ describe("the copy-paste client against the Worker", () => {
 		expect((await errorEvents.sent()).map((event) => event.count)).toEqual([1, 4]);
 	});
 
+	it("sends a kind, with no method or status for work that isn't a request", async () => {
+		const settings = await connect("svc-client-kinds");
+		const client = createFlarebell(settings);
+		client.report(new Error("no file"), { errorKind: "job", route: "Backup" });
+		client.report(new Error("no user"), { errorKind: "request", method: "GET" });
+		await client.flush();
+		const [job, request] = await errorEvents.sent();
+		expect(job).toMatchObject({ errorKind: "job", route: "Backup" });
+		expect(job.method).toBeUndefined();
+		expect(job.status).toBeUndefined();
+		expect(request).toMatchObject({ errorKind: "request", method: "GET", status: 500 });
+	});
+
 	it("records nothing and doesn't throw when the server doesn't know the key", async () => {
 		const settings = await connect("svc-client-unknown", false);
 		const client = createFlarebell(settings);

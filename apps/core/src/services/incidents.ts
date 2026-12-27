@@ -1,4 +1,4 @@
-import type { ErrorEvent } from "@flarebell/shared";
+import type { ErrorEvent, ErrorKind } from "@flarebell/shared";
 import { z } from "zod";
 import type { IncidentRow, IncidentState } from "../db/schema";
 import { incidentName } from "../incident-types";
@@ -112,9 +112,11 @@ const sqlList = (states: readonly IncidentState[]) => `(${states.map((s) => `'${
 export async function listAlerts(
 	{ env, orgId }: ServiceCtx,
 	serviceId: string | null,
-	tab: AlertTab
+	tab: AlertTab,
+	errorKind: ErrorKind | null
 ) {
-	const [rows, byState] = await env.DB.batch([
+	const listed = sqlList(ALERT_TABS.flatMap((t) => t.states));
+	const [rows, byState, otherKinds] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service,
 				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at,
@@ -126,21 +128,34 @@ export async function listAlerts(
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.state IN ${sqlList(ALERT_TABS.find((t) => t.id === tab)?.states ?? [])}
 				AND (?2 IS NULL OR i.service_id = ?2)
+				AND (?3 IS NULL OR COALESCE(i.error_kind, 'request') = ?3)
 			ORDER BY i.last_seen_at DESC
 			LIMIT ${ALERT_LIMIT}`
-		).bind(orgId, serviceId),
+		).bind(orgId, serviceId, errorKind),
 		env.DB.prepare(
 			`SELECT state, COUNT(*) AS total FROM incidents
-			WHERE org_id = ?1 AND state IN ${sqlList(ALERT_TABS.flatMap((t) => t.states))}
+			WHERE org_id = ?1 AND state IN ${listed}
 				AND (?2 IS NULL OR service_id = ?2)
+				AND (?3 IS NULL OR COALESCE(error_kind, 'request') = ?3)
 			GROUP BY state`
+		).bind(orgId, serviceId, errorKind),
+		env.DB.prepare(
+			`SELECT 1 FROM incidents
+			WHERE org_id = ?1 AND state IN ${listed} AND (?2 IS NULL OR service_id = ?2)
+				AND error_kind IS NOT NULL
+			LIMIT 1`
 		).bind(orgId, serviceId),
 	]);
 	const counts: Record<AlertTab, number> = { review: 0, acked: 0, resolved: 0 };
 	for (const { state, total } of byState.results as { state: IncidentState; total: number }[]) {
 		counts[tabOf(state)] += total;
 	}
-	return { rows: rows.results as unknown as AlertRow[], counts };
+	return {
+		rows: rows.results as unknown as AlertRow[],
+		counts,
+		/** Whether any of the app's alerts is for something other than a web request. */
+		otherKinds: otherKinds.results.length > 0,
+	};
 }
 
 /** The alert's title, if it is in that state now. */

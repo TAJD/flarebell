@@ -7,6 +7,7 @@ import { describeError } from "./notifier/email";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 import { markHeard, noteUnregistered } from "./services/activity";
+import { errorTitle } from "./title";
 
 const SAMPLE_RATE = 0.01;
 
@@ -112,7 +113,8 @@ async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null
 			environment: group.environment,
 			fingerprint: group.fingerprint,
 			appFingerprint: first.fingerprint,
-			title: `${first.error?.name ?? first.status} in ${first.method} ${route}`,
+			errorKind: first.errorKind === "request" ? undefined : first.errorKind,
+			title: errorTitle(first, route),
 		},
 		route,
 		rule: pickRule(config, route),

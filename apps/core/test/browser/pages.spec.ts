@@ -95,6 +95,16 @@ test.describe("with apps and alerts", () => {
 			open: at("/admin/alerts?service=quiet-app"),
 			see: "Nothing to review for quiet-app.",
 		},
+		{
+			name: "alerts of one kind",
+			open: at("/admin/alerts?state=resolved&kind=job"),
+			see: ALERTS.resolved,
+		},
+		{
+			name: "nothing to review of a kind",
+			open: at("/admin/alerts?kind=job"),
+			see: "Nothing to review for jobs.",
+		},
 		{ name: "open alert", open: at("/admin/alerts/open"), see: "waiting to be sent" },
 		{
 			name: "open alert with an email opened",

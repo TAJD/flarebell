@@ -1,4 +1,4 @@
-import type { ErrorEvent, ErrorInfo } from "@flarebell/shared";
+import type { ErrorEvent, ErrorInfo, ErrorKind } from "@flarebell/shared";
 import type { IncidentState } from "./db/schema";
 
 export const incidentName = (
@@ -27,6 +27,8 @@ export interface IncidentIdentity {
 	fingerprint: string;
 	/** The app's own, as sent. `fingerprint` is a hash, which the app can't look up. */
 	appFingerprint?: string;
+	/** Missing means a web request. */
+	errorKind?: ErrorKind;
 	title: string;
 }
 
@@ -35,7 +37,9 @@ export interface Version {
 	tag?: string;
 }
 
-export type QueuedEvent = ErrorEvent & {
+export type QueuedEvent = Omit<ErrorEvent, "errorKind"> & {
+	/** Missing on messages queued before the upgrade. */
+	errorKind?: ErrorKind;
 	/** The fingerprint, set by Flarebell. Missing on messages queued before the upgrade. */
 	group?: string;
 };

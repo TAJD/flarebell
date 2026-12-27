@@ -49,14 +49,18 @@ const ErrorInfoSchema = z.object({
 	stack: z.string().transform(truncateStack).optional(),
 });
 
-export const ErrorEventSchema = z.object({
+export const ERROR_KINDS = ["request", "page", "job", "process", "log", "browser"] as const;
+export type ErrorKind = (typeof ERROR_KINDS)[number];
+
+const EventFields = z.object({
 	service: z.string().min(1).max(100),
 	environment: z.string().min(1).max(50).default("production"),
 	route: capped(500).optional(),
 	path: scrubbed(1000).optional(),
-	method: z.string().min(1).max(20),
+	errorKind: z.enum(ERROR_KINDS).default("request"),
+	method: z.string().min(1).max(20).optional(),
 	fingerprint: z.string().min(1).max(200).optional(),
-	status: z.number().int().min(100).max(599),
+	status: z.number().int().min(100).max(599).optional(),
 	error: ErrorInfoSchema.optional(),
 	version: z
 		.object({
@@ -72,6 +76,18 @@ export const ErrorEventSchema = z.object({
 		.int()
 		.positive()
 		.default(() => Math.floor(Date.now() / 1000)),
+});
+
+// Only a web request has a method and a status, so any other kind must say what failed.
+export const ErrorEventSchema = EventFields.superRefine((event, ctx) => {
+	const missing = (path: string, expected: "string" | "number" | "object") => {
+		if (event[path as keyof typeof event] === undefined) {
+			ctx.addIssue({ code: "invalid_type", expected, path: [path] });
+		}
+	};
+	if (event.errorKind !== "request") return missing("error", "object");
+	missing("method", "string");
+	missing("status", "number");
 });
 
 export type ErrorInfo = z.output<typeof ErrorInfoSchema>;

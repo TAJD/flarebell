@@ -39,9 +39,8 @@ Do these steps in your own code.
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"events": [{
-       "method": "JOB",
+       "errorKind": "job",
        "route": "MyApp.Workers.SendDigest",
-       "status": 500,
        "fingerprint": "send-digest-failed",
        "error": {
          "name": "RuntimeError",
@@ -51,11 +50,22 @@ Do these steps in your own code.
      }]}'
    ```
 
-   `method` and `status` are required. The rest is optional: `route` (a template such as
-   `/orders/:id`, or any name for work that isn't a request), `path`, `error` (`name`,
-   `message`, `stack`), `fingerprint`, `count`, `timestamp` (unix seconds), `version`
+   `errorKind` says what failed. It is one of these, and an alert's title names it:
+
+   | `errorKind` | Title, with the route `X` | Required |
+   | --- | --- | --- |
+   | `request` (the default) | `KeyError in GET X` | `method`, `status` |
+   | `page` | `KeyError in page X` | `error` |
+   | `job` | `KeyError in job X` | `error` |
+   | `process` | `KeyError in process X` | `error` |
+   | `log` | `KeyError logged by X` | `error` |
+   | `browser` | `KeyError in the browser on X` | `error` |
+
+   The rest is optional: `route` (a template such as `/orders/:id`, or a name such as a job's),
+   `path`, `error` (`name`, `message`, `stack`), `fingerprint`, `count`, `timestamp` (unix seconds), `version`
    (`id`, `tag`, `timestamp`) and `headers`. Without a `fingerprint`, errors are grouped by
-   type, message, route and, when the stack has `at` lines, its top frame. Flarebell removes
+   type, message, route and, when the stack has `at` lines, its top frame. The kind doesn't
+   group errors: an alert takes the latest one. Flarebell removes
    [some personal data and secrets](/flarebell/personal-data/) on its side. `service` and `environment` are
    ignored. How much of the stack is kept, and which stacks are shown in emails, is on
    [Supported languages](/flarebell/languages/#stack-traces).

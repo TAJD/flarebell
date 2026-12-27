@@ -1,4 +1,4 @@
-import type { PrivacyLevel } from "@flarebell/shared";
+import type { ErrorKind, PrivacyLevel } from "@flarebell/shared";
 
 export const DEFAULT_ORG_ID = "default";
 
@@ -79,6 +79,8 @@ export interface IncidentRow {
 	/** Null when the app sends none, and on rows last written before it was kept. */
 	app_fingerprint: string | null;
 	title: string;
+	/** Null for a web request, and on rows last written before it was kept. */
+	error_kind: ErrorKind | null;
 	state: IncidentState;
 	count: number;
 	/** Null on rows last written by v0.3.0 and earlier. */
