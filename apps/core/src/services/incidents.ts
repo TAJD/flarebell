@@ -3,17 +3,18 @@ import { z } from "zod";
 import type { IncidentRow, IncidentState } from "../db/schema";
 import { incidentName } from "../incident-types";
 import { DEFAULT_RULE } from "../rules-cache";
-import { audit, now, type ServiceCtx } from "./context";
+import { appsOf, now, type ServiceCtx } from "./context";
 import { NotFoundError } from "./errors";
 
 export const IncidentId = z.strictObject({ incidentId: z.string() });
 
-export async function getIncident(
-	{ env, orgId }: ServiceCtx,
-	{ incidentId }: z.output<typeof IncidentId>
-) {
-	const row = await env.DB.prepare("SELECT * FROM incidents WHERE org_id = ? AND id = ?")
-		.bind(orgId, incidentId)
+export async function getIncident(ctx: ServiceCtx, { incidentId }: z.output<typeof IncidentId>) {
+	const { env, orgId } = ctx;
+	const row = await env.DB.prepare(
+		`SELECT * FROM incidents WHERE org_id = ?1 AND id = ?2
+			AND (?3 IS NULL OR service_id IN (SELECT value FROM json_each(?3)))`
+	)
+		.bind(orgId, incidentId, appsOf(ctx))
 		.first<IncidentRow>();
 	if (!row) throw new NotFoundError("Incident not found");
 	const sample = row.sample_r2_key ? await env.SAMPLES.get(row.sample_r2_key) : null;
@@ -80,11 +81,14 @@ export interface AlertActivity {
 	at: number;
 }
 
-export async function listServiceOptions({ env, orgId }: ServiceCtx) {
+export async function listServiceOptions(ctx: ServiceCtx) {
+	const { env, orgId } = ctx;
 	const { results } = await env.DB.prepare(
-		"SELECT id, name FROM services WHERE org_id = ? ORDER BY name"
+		`SELECT id, name FROM services WHERE org_id = ?1
+			AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2)))
+		ORDER BY name`
 	)
-		.bind(orgId)
+		.bind(orgId, appsOf(ctx))
 		.all<{ id: string; name: string }>();
 	return results;
 }
@@ -123,11 +127,13 @@ export function failingNow(
 const sqlList = (states: readonly IncidentState[]) => `(${states.map((s) => `'${s}'`).join(", ")})`;
 
 export async function listAlerts(
-	{ env, orgId }: ServiceCtx,
+	ctx: ServiceCtx,
 	serviceId: string | null,
 	tab: AlertTab,
 	errorKind: ErrorKind | null
 ) {
+	const { env, orgId } = ctx;
+	const apps = appsOf(ctx);
 	const listed = sqlList(ALERT_TABS.flatMap((t) => t.states));
 	const at = now();
 	// Judged by the time, so that a mute that has just run out counts before the row is saved again.
@@ -146,22 +152,25 @@ export async function listAlerts(
 				AND ${muted} = ${Number(tab === "muted")}
 				AND (?2 IS NULL OR i.service_id = ?2)
 				AND (?3 IS NULL OR COALESCE(i.error_kind, 'request') = ?3)
+				AND (?5 IS NULL OR i.service_id IN (SELECT value FROM json_each(?5)))
 			ORDER BY i.last_seen_at DESC
 			LIMIT ${ALERT_LIMIT}`
-		).bind(orgId, serviceId, errorKind, at),
+		).bind(orgId, serviceId, errorKind, at, apps),
 		env.DB.prepare(
 			`SELECT i.state, ${muted} AS muted, COUNT(*) AS total FROM incidents i
 			WHERE i.org_id = ?1 AND i.state IN ${listed}
 				AND (?2 IS NULL OR i.service_id = ?2)
 				AND (?3 IS NULL OR COALESCE(i.error_kind, 'request') = ?3)
+				AND (?5 IS NULL OR i.service_id IN (SELECT value FROM json_each(?5)))
 			GROUP BY 1, 2`
-		).bind(orgId, serviceId, errorKind, at),
+		).bind(orgId, serviceId, errorKind, at, apps),
 		env.DB.prepare(
 			`SELECT 1 FROM incidents
 			WHERE org_id = ?1 AND state IN ${listed} AND (?2 IS NULL OR service_id = ?2)
 				AND error_kind IS NOT NULL
+				AND (?3 IS NULL OR service_id IN (SELECT value FROM json_each(?3)))
 			LIMIT 1`
-		).bind(orgId, serviceId),
+		).bind(orgId, serviceId, apps),
 	]);
 	const counts: Record<AlertTab, number> = { review: 0, acked: 0, resolved: 0, muted: 0 };
 	type Counted = { state: IncidentState; muted: number; total: number };
@@ -177,14 +186,14 @@ export async function listAlerts(
 }
 
 /** The alert's title, if it is acknowledged, resolved or muted now, whichever is asked. */
-export async function alertTitle(
-	{ env, orgId }: ServiceCtx,
-	id: string,
-	is: "acked" | "resolved" | "muted"
-) {
-	const [condition, value] = is === "muted" ? ["muted_until > ?", now()] : ["state = ?", is];
-	return env.DB.prepare(`SELECT title FROM incidents WHERE org_id = ? AND id = ? AND ${condition}`)
-		.bind(orgId, id, value)
+export async function alertTitle(ctx: ServiceCtx, id: string, is: "acked" | "resolved" | "muted") {
+	const { env, orgId } = ctx;
+	const [condition, value] = is === "muted" ? ["muted_until > ?3", now()] : ["state = ?3", is];
+	return env.DB.prepare(
+		`SELECT title FROM incidents WHERE org_id = ?1 AND id = ?2 AND ${condition}
+			AND (?4 IS NULL OR service_id IN (SELECT value FROM json_each(?4)))`
+	)
+		.bind(orgId, id, value, appsOf(ctx))
 		.first<string>("title");
 }
 
@@ -201,7 +210,8 @@ async function currentNumbers(
 	}
 }
 
-export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
+export async function getAlert(ctx: ServiceCtx, id: string) {
+	const { env, orgId } = ctx;
 	const [found, emails, activity] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
@@ -210,8 +220,9 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 				i.muted_until, ${REACH}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
-			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
-		).bind(orgId, id),
+			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')
+				AND (?3 IS NULL OR i.service_id IN (SELECT value FROM json_each(?3)))`
+		).bind(orgId, id, appsOf(ctx)),
 		env.DB.prepare(
 			`SELECT message_id, transition, recipient, status, error, sent_at, missed_since, summary_id
 			FROM notifications
@@ -255,55 +266,3 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		activity: activity.results as unknown as AlertActivity[],
 	};
 }
-
-type Stub = ReturnType<ServiceCtx["env"]["INCIDENT"]["getByName"]>;
-
-async function changeAlert(
-	ctx: ServiceCtx,
-	id: string,
-	action: AlertActivity["action"],
-	change: (stub: Stub) => Promise<boolean>,
-	also: D1PreparedStatement[] = []
-) {
-	const { env, orgId } = ctx;
-	const row = await env.DB.prepare(
-		`SELECT service_id, environment, fingerprint FROM incidents
-		WHERE org_id = ? AND id = ? AND state IN ('open', 'acked', 'regressed', 'resolved')`
-	)
-		.bind(orgId, id)
-		.first<{ service_id: string; environment: string; fingerprint: string }>();
-	if (!row) throw new NotFoundError("Alert not found");
-	const stub = env.INCIDENT.getByName(
-		incidentName(orgId, row.service_id, row.environment, row.fingerprint)
-	);
-	const changed = await change(stub);
-	if (changed) await env.DB.batch([audit(ctx, action, id), ...also]);
-	return changed;
-}
-
-export const acknowledgeAlert = (ctx: ServiceCtx, id: string) =>
-	changeAlert(ctx, id, "incident.ack", (stub) => stub.ack(ctx.actor));
-export const resolveAlert = (ctx: ServiceCtx, id: string) =>
-	changeAlert(ctx, id, "incident.resolve", (stub) => stub.resolve(ctx.actor));
-export const undoResolveAlert = (ctx: ServiceCtx, id: string) =>
-	changeAlert(ctx, id, "incident.undo_resolve", (stub) => stub.undoResolve());
-
-/** How long an alert can be muted for. No seconds means until someone unmutes it. */
-export const MUTE_LENGTHS = [
-	{ id: "1h", label: "1 hour", seconds: 60 * 60 },
-	{ id: "1d", label: "1 day", seconds: 24 * 60 * 60 },
-	{ id: "1w", label: "1 week", seconds: 7 * 24 * 60 * 60 },
-	{ id: "unmuted", label: "Until someone unmutes it", seconds: null },
-] as const;
-
-export const muteAlert = (ctx: ServiceCtx, id: string, seconds: number | null) =>
-	changeAlert(ctx, id, "incident.mute", (stub) => stub.mute(seconds, ctx.actor), [
-		// Emails held back by the hourly limit or waiting for a catch-up are dropped now, so that
-		// they don't go out once the mute ends.
-		ctx.env.DB.prepare(
-			`UPDATE notifications SET summary_id = ?
-			WHERE org_id = ? AND incident_id = ? AND summary_id IS NULL AND status IN ('failed', 'capped')`
-		).bind(`muted:${crypto.randomUUID()}`, ctx.orgId, id),
-	]);
-export const unmuteAlert = (ctx: ServiceCtx, id: string) =>
-	changeAlert(ctx, id, "incident.unmute", (stub) => stub.unmute());

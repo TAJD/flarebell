@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { html, raw } from "hono/html";
 import { DEFAULT_ORG_ID } from "../db/schema";
+import type { ServiceCtx } from "../services/context";
 import type { AdminEnv } from "./access";
 import { type Content, shell } from "./layout";
 
@@ -26,10 +27,11 @@ export function errorSummary(problems: [target: string, problem: Problem][]): Co
 </div>`;
 }
 
-export const ctxOf = (c: Context<AdminEnv>) => ({
+export const ctxOf = (c: Context<AdminEnv>): ServiceCtx => ({
 	env: c.env,
 	orgId: DEFAULT_ORG_ID,
 	actor: c.get("actor"),
+	access: "full",
 });
 
 export const formText = (body: Record<string, unknown>, name: string, fallback = "") =>

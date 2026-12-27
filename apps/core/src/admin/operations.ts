@@ -1,6 +1,16 @@
+import { ERROR_KINDS } from "@flarebell/shared";
 import { z } from "zod";
+import {
+	acknowledgeAlert,
+	MUTE_LENGTHS,
+	muteAlert,
+	resolveAlert,
+	undoResolveAlert,
+	unmuteAlert,
+} from "../services/alert-actions";
 import type { ServiceCtx } from "../services/context";
-import { getIncident, IncidentId } from "../services/incidents";
+import { ForbiddenError, ValidationError } from "../services/errors";
+import { ALERT_TABS, getAlert, getIncident, IncidentId, listAlerts } from "../services/incidents";
 import {
 	AddKey,
 	addKey,
@@ -56,76 +66,183 @@ import {
 	updateTeam,
 } from "../services/teams";
 
-export interface Operation {
-	method: "GET" | "POST" | "PATCH" | "DELETE";
-	path: string;
-	input: z.ZodObject;
-	run(ctx: ServiceCtx, input: unknown): Promise<unknown>;
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
+
+declare const RESULT: unique symbol;
+
+export interface Operation<S extends z.ZodObject = z.ZodObject, R = unknown> {
+	readonly name: string;
+	readonly input: S;
+	/** Whether a key can be given it. Otherwise it is for people only. */
+	readonly forKeys?: boolean;
+	readonly method?: Method;
+	readonly path?: string;
+	readonly [RESULT]?: R;
 }
 
-function operation<S extends z.ZodObject>(
-	method: Operation["method"],
-	path: string,
+type Run = (ctx: ServiceCtx, input: unknown) => Promise<unknown>;
+
+// Not on the operation, so that runOperation is the only way to run one.
+const runs = new WeakMap<Operation, Run>();
+
+function operation<S extends z.ZodObject, R>(
+	name: string,
 	input: S,
-	run: (ctx: ServiceCtx, input: z.output<S>) => Promise<unknown>
-): Operation {
-	return { method, path, input, run: run as Operation["run"] };
+	run: (ctx: ServiceCtx, input: z.output<S>) => Promise<R>,
+	how: { forKeys?: boolean; method?: Method; path?: string } = {}
+): Operation<S, R> {
+	const declared: Operation<S, R> = { name, input, ...how };
+	runs.set(declared, run as Run);
+	return declared;
+}
+
+export async function runOperation<S extends z.ZodObject, R>(
+	operation: Operation<S, R>,
+	ctx: ServiceCtx,
+	input: z.input<S>
+): Promise<R> {
+	const { access } = ctx;
+	if (access !== "full" && !(operation.forKeys && access.actions.includes(operation.name))) {
+		throw new ForbiddenError("Not allowed");
+	}
+	const parsed = operation.input.safeParse(input);
+	if (!parsed.success) throw ValidationError.fromZod(parsed.error);
+	return (runs.get(operation) as Run)(ctx, parsed.data) as Promise<R>;
 }
 
 const None = z.strictObject({});
+const AlertId = z.strictObject({ alertId: z.string() });
+const AlertList = z.strictObject({
+	serviceId: z.string().nullable(),
+	tab: z.literal(ALERT_TABS.map((tab) => tab.id)),
+	errorKind: z.enum(ERROR_KINDS).nullable(),
+});
+const Mute = AlertId.extend({ for: z.literal(MUTE_LENGTHS.map((length) => length.id)) });
 
-export const operations = [
-	operation("GET", "/teams", None, listTeams),
-	operation("POST", "/teams", CreateTeam, createTeam),
-	operation("GET", "/teams/:teamId", TeamId, getTeam),
-	operation("PATCH", "/teams/:teamId", UpdateTeam, updateTeam),
-	operation("DELETE", "/teams/:teamId", TeamId, deleteTeam),
-
-	operation("GET", "/teams/:teamId/members", TeamId, listMembers),
-	operation("POST", "/teams/:teamId/members", AddMember, addMember),
-	operation("GET", "/teams/:teamId/members/:memberId", MemberId, getMember),
-	operation("PATCH", "/teams/:teamId/members/:memberId", UpdateMember, updateMember),
-	operation("DELETE", "/teams/:teamId/members/:memberId", MemberId, removeMember),
-
-	operation("GET", "/services", None, listServices),
-	operation("POST", "/services", CreateService, createService),
-	operation("GET", "/services/:serviceId", ServiceId, getService),
-	operation("PATCH", "/services/:serviceId", UpdateService, updateService),
-	operation("DELETE", "/services/:serviceId", ServiceId, deleteService),
-
-	operation("GET", "/services/:serviceId/rules", ServiceId, listRules),
-	operation("POST", "/services/:serviceId/rules", CreateRule, createRule),
-	operation("GET", "/services/:serviceId/rules/:ruleId", RuleId, getRule),
-	operation("PATCH", "/services/:serviceId/rules/:ruleId", UpdateRule, updateRule),
-	operation("DELETE", "/services/:serviceId/rules/:ruleId", RuleId, deleteRule),
-
-	operation("GET", "/services/:serviceId/integrations", ServiceId, listIntegrations),
-	operation("POST", "/services/:serviceId/integrations", CreateIntegration, createIntegration),
-	operation(
-		"GET",
-		"/services/:serviceId/integrations/:integrationId",
-		IntegrationId,
-		getIntegration
+export const alertOperations = {
+	list: operation(
+		"alert.list",
+		AlertList,
+		(ctx, { serviceId, tab, errorKind }) => listAlerts(ctx, serviceId, tab, errorKind),
+		{ forKeys: true }
 	),
-	operation(
-		"PATCH",
-		"/services/:serviceId/integrations/:integrationId",
-		UpdateIntegration,
-		updateIntegration
+	read: operation("alert.read", AlertId, (ctx, { alertId }) => getAlert(ctx, alertId), {
+		forKeys: true,
+	}),
+	ack: operation("alert.ack", AlertId, (ctx, { alertId }) => acknowledgeAlert(ctx, alertId), {
+		forKeys: true,
+	}),
+	resolve: operation("alert.resolve", AlertId, (ctx, { alertId }) => resolveAlert(ctx, alertId), {
+		forKeys: true,
+	}),
+	undoResolve: operation(
+		"alert.undo_resolve",
+		AlertId,
+		(ctx, { alertId }) => undoResolveAlert(ctx, alertId),
+		{ forKeys: true }
 	),
-	operation(
-		"DELETE",
-		"/services/:serviceId/integrations/:integrationId",
-		IntegrationId,
-		deleteIntegration
+	mute: operation(
+		"alert.mute",
+		Mute,
+		(ctx, input) => {
+			const length = MUTE_LENGTHS.find(({ id }) => id === input.for);
+			return muteAlert(ctx, input.alertId, length?.seconds ?? null);
+		},
+		{ forKeys: true }
 	),
-	operation("POST", "/services/:serviceId/integrations/:integrationId/keys", AddKey, addKey),
-	operation(
-		"DELETE",
-		"/services/:serviceId/integrations/:integrationId/keys/:keyId",
-		KeyId,
-		removeKey
-	),
+	unmute: operation("alert.unmute", AlertId, (ctx, { alertId }) => unmuteAlert(ctx, alertId), {
+		forKeys: true,
+	}),
+};
 
-	operation("GET", "/incidents/:incidentId", IncidentId, getIncident),
+export const operations: readonly Operation[] = [
+	operation("team.list", None, listTeams, { method: "GET", path: "/teams" }),
+	operation("team.create", CreateTeam, createTeam, { method: "POST", path: "/teams" }),
+	operation("team.read", TeamId, getTeam, { method: "GET", path: "/teams/:teamId" }),
+	operation("team.update", UpdateTeam, updateTeam, { method: "PATCH", path: "/teams/:teamId" }),
+	operation("team.delete", TeamId, deleteTeam, { method: "DELETE", path: "/teams/:teamId" }),
+
+	operation("member.list", TeamId, listMembers, { method: "GET", path: "/teams/:teamId/members" }),
+	operation("member.add", AddMember, addMember, { method: "POST", path: "/teams/:teamId/members" }),
+	operation("member.read", MemberId, getMember, {
+		method: "GET",
+		path: "/teams/:teamId/members/:memberId",
+	}),
+	operation("member.update", UpdateMember, updateMember, {
+		method: "PATCH",
+		path: "/teams/:teamId/members/:memberId",
+	}),
+	operation("member.remove", MemberId, removeMember, {
+		method: "DELETE",
+		path: "/teams/:teamId/members/:memberId",
+	}),
+
+	operation("service.list", None, listServices, { method: "GET", path: "/services" }),
+	operation("service.create", CreateService, createService, { method: "POST", path: "/services" }),
+	operation("service.read", ServiceId, getService, { method: "GET", path: "/services/:serviceId" }),
+	operation("service.update", UpdateService, updateService, {
+		method: "PATCH",
+		path: "/services/:serviceId",
+	}),
+	operation("service.delete", ServiceId, deleteService, {
+		method: "DELETE",
+		path: "/services/:serviceId",
+	}),
+
+	operation("rule.list", ServiceId, listRules, {
+		method: "GET",
+		path: "/services/:serviceId/rules",
+	}),
+	operation("rule.create", CreateRule, createRule, {
+		method: "POST",
+		path: "/services/:serviceId/rules",
+	}),
+	operation("rule.read", RuleId, getRule, {
+		method: "GET",
+		path: "/services/:serviceId/rules/:ruleId",
+	}),
+	operation("rule.update", UpdateRule, updateRule, {
+		method: "PATCH",
+		path: "/services/:serviceId/rules/:ruleId",
+	}),
+	operation("rule.delete", RuleId, deleteRule, {
+		method: "DELETE",
+		path: "/services/:serviceId/rules/:ruleId",
+	}),
+
+	operation("integration.list", ServiceId, listIntegrations, {
+		method: "GET",
+		path: "/services/:serviceId/integrations",
+	}),
+	operation("integration.create", CreateIntegration, createIntegration, {
+		method: "POST",
+		path: "/services/:serviceId/integrations",
+	}),
+	operation("integration.read", IntegrationId, getIntegration, {
+		method: "GET",
+		path: "/services/:serviceId/integrations/:integrationId",
+	}),
+	operation("integration.update", UpdateIntegration, updateIntegration, {
+		method: "PATCH",
+		path: "/services/:serviceId/integrations/:integrationId",
+	}),
+	operation("integration.delete", IntegrationId, deleteIntegration, {
+		method: "DELETE",
+		path: "/services/:serviceId/integrations/:integrationId",
+	}),
+	operation("key.add", AddKey, addKey, {
+		method: "POST",
+		path: "/services/:serviceId/integrations/:integrationId/keys",
+	}),
+	operation("key.remove", KeyId, removeKey, {
+		method: "DELETE",
+		path: "/services/:serviceId/integrations/:integrationId/keys/:keyId",
+	}),
+
+	operation("incident.read", IncidentId, getIncident, {
+		method: "GET",
+		path: "/incidents/:incidentId",
+	}),
+
+	...Object.values(alertOperations),
 ];

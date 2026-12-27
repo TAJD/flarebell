@@ -374,7 +374,7 @@ describe("activity", () => {
 				).bind(`a${i}`, `user${i}`, id, 100 + i)
 			)
 		);
-		const { activity } = await getAlert({ env, orgId: "default", actor: "t" }, id);
+		const { activity } = await getAlert({ env, orgId: "default", actor: "t", access: "full" }, id);
 		expect(activity).toHaveLength(50);
 		expect(activity[0].actor).toBe("user51");
 		expect(activity[49].actor).toBe("user2");
