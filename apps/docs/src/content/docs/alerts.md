@@ -27,12 +27,23 @@ Each row in the list shows the last error message, and how long ago the alert's 
   `resolveAfterMin`, 30 minutes by default. It says **Failing now**.
 - A **pale** row is quiet, and says for how long, or is resolved.
 
-The list can be a few minutes behind, so it counts a resolve time under 10 minutes as 10. An
-alert's page shows full times, in UTC.
+The list can be a few minutes behind, so it counts a resolve time under 10 minutes as 10.
 
-An alert's error count starts again each time it opens, as in its emails. Its own page shows the
-current numbers, and the total since it was first seen when that differs. The list can be a few
-minutes behind.
+## An alert's page
+
+From the top, an alert's page shows:
+
+- One sentence on how it stands, such as "Failing now. 312 errors in 25 minutes, the last one
+  2 minutes ago."
+- The [buttons](#acknowledge-and-mark-as-resolved).
+- The error message and stack trace.
+- The app, the request and its status, the version it was first seen on, when it was first and
+  last seen, and its fingerprint.
+- **What happened**: emails and button presses, newest first. Reminders in a row are one line.
+  Open a line to see who got each email, and whether it was sent.
+
+An alert's error count starts again each time it opens, as in its emails. Its page shows the
+current numbers, and the total since it was first seen when that differs. Times are in UTC.
 
 ## Find an error in your own app
 
@@ -52,7 +63,8 @@ Open an alert from the alerts page. If it is open or back again, you can:
 - **Mark as resolved.** Ends the alert now without sending an email. If the error comes
   back and reaches the rule's limit again, a "back again" email is sent.
 
-Marking an acknowledged alert as resolved works too. The page records who did it and when.
+Marking an acknowledged alert as resolved works too. After you press a button you're back on the
+list, which names the alert and links to it. Its page records who did it and when.
 
 ## How an alert ends
 

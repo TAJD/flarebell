@@ -10,6 +10,7 @@ import {
 	type AlertRow,
 	type AlertTab,
 	acknowledgeAlert,
+	alertTitle,
 	failingNow,
 	getAlert,
 	listAlerts,
@@ -18,7 +19,16 @@ import {
 	tabOf,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
-import { ago, type Content, duration, formGuards, pageHeaders, shell, time } from "./layout";
+import {
+	ago,
+	type Content,
+	duration,
+	formGuards,
+	pageHeaders,
+	shell,
+	time,
+	timeSpan,
+} from "./layout";
 
 type Detail = Awaited<ReturnType<typeof getAlert>>;
 type Listing = Awaited<ReturnType<typeof listAlerts>>;
@@ -44,6 +54,8 @@ interface Page {
 	detail: Detail | null;
 	view: "list" | "detail";
 	notice?: Notice;
+	/** The alert just acknowledged or resolved, to say so above the list. */
+	done?: { id: string; title: string; notice: "acked" | "resolved" };
 	now: number;
 }
 
@@ -92,18 +104,27 @@ const css = raw(`
 	main[data-view="list"] { display: flex; flex-direction: column; }
 	main[data-view="list"] .note { order: 1; margin: 16px 0 0; }
 }
-.detail h2 { font-size: 28px; }
-.detail dl + .notice { margin-top: 16px; }
+.detail h1, .detail h2 { margin: 0 0 8px; color: inherit; font-size: 28px; line-height: 1.2; }
+.lede { margin: 0 0 16px; font-weight: 700; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.acts form { margin: 0; }
+.acts .ctl { border-color: var(--ink); color: var(--ink); }
+.acts + p { margin: 8px 0 0; }
+.happened > li { border-top: 1px solid currentColor; }
+.happened > li.action { padding: 10px 0; }
+.happened summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.problem { display: inline-block; padding: 0 8px; background: #c4122f; color: #fff; }
+.emails { padding-left: 16px; }
 .emails li { padding: 8px 0; border-top: 1px solid currentColor; }
 .emails span { display: block; }
-.activity li { padding: 8px 0; border-top: 1px solid currentColor; }
 [data-view="list"] .detail, [data-view="detail"] .list { display: none; }
 [data-view="list"] .row[aria-current="true"] { box-shadow: none; }
 @media (min-width: 900px) {
 	.row .t { font-size: 24px; }
 	.cols { display: flex; align-items: flex-start; gap: 32px; }
 	.list, [data-view] .list { display: block; flex: 1 1 560px; min-width: 0; }
-	.detail, [data-view] .detail { display: block; flex: 1 1 460px; min-width: 0; }
+	/* Stays in view, so that an alert chosen far down the list is read beside its row. */
+	.detail, [data-view] .detail { display: block; flex: 1 1 460px; min-width: 0; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; padding: 8px; }
 	[data-view="list"] .row[aria-current="true"] { box-shadow: inset 0 0 0 3px var(--row), inset 0 0 0 6px var(--fg); }
 	.back { display: none; }
 	.filters.own { display: flex; }
@@ -113,31 +134,44 @@ const css = raw(`
 const plural = (n: number, noun: string) =>
 	`${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
 
-function query({ tab, service }: Filters, notice?: Notice): string {
+function query({ tab, service }: Filters, notice?: Notice, alert?: string): string {
 	const params = new URLSearchParams();
 	if (tab !== "review") params.set("state", tab);
 	if (service) params.set("service", service);
 	if (notice) params.set("notice", notice);
+	if (alert) params.set("alert", alert);
 	const text = params.toString();
 	return text ? `?${text}` : "";
 }
 
-const listHref = (filters: Filters) => `/admin/alerts${query(filters)}`;
+const listHref = (filters: Filters, notice?: Notice, alert?: string) =>
+	`/admin/alerts${query(filters, notice, alert)}`;
 const alertHref = (id: string, filters: Filters, notice?: Notice) =>
 	`/admin/alerts/${encodeURIComponent(id)}${query(filters, notice)}`;
 const actionHref = (id: string, action: "ack" | "resolve", filters: Filters) =>
 	`/admin/alerts/${encodeURIComponent(id)}/${action}${query(filters)}`;
 
-const frame = (title: string, headerExtra: Content | "", view: string, content: Content) =>
-	shell({
+function frame(
+	title: string,
+	headerExtra: Content | "",
+	view: string,
+	content: Content,
+	/** The alert's own page, where the alert has the heading. */
+	ownPage = false
+) {
+	return shell({
 		title,
 		active: "alerts",
-		skip: { id: "alerts", label: "Skip to alerts" },
+		skip: ownPage
+			? { id: "alert", label: "Skip to the alert", inside: true }
+			: { id: "alerts", label: "Skip to alerts" },
+		heading: !ownPage,
 		view,
 		headerExtra,
 		css,
 		content,
 	});
+}
 
 function filterControls(
 	{ filters, services, list }: Pick<Page, "filters" | "services" | "list">,
@@ -180,7 +214,8 @@ function row(alert: AlertRow, filters: Filters, chosen: string | undefined, now:
 			: failing
 				? html`<span class="state">Failing now</span>`
 				: html`<span>Quiet for ${duration(now - alert.last_seen_at)}</span>`;
-	return html`<li><a class="row${failing ? "" : " pale"}" href="${alertHref(alert.id, filters)}"${
+	// The fragment keeps the page at this row when the alert opens beside the list.
+	return html`<li><a class="row${failing ? "" : " pale"}" id="row-${alert.id}" href="${alertHref(alert.id, filters)}#row-${alert.id}"${
 		alert.id === chosen ? raw(' aria-current="true"') : ""
 	}>
 <span class="t">${alert.title}</span>
@@ -233,15 +268,20 @@ function emptyList({ filters, services, list }: Page): Content {
 	return html`<p>${EMPTY_TAB[filters.tab]("")}</p>`;
 }
 
-const EMAIL_RESULT = (email: AlertEmail): Content | string => {
-	if (email.summary_id?.startsWith("catchup:")) return "Sent in a catch-up email";
-	if (email.missed_since !== null && email.summary_id === null) return "Waiting to be sent";
-	return {
+const delivery = (email: AlertEmail) => {
+	if (email.summary_id?.startsWith("catchup:")) return "caughtUp";
+	if (email.missed_since !== null && email.summary_id === null) return "waiting";
+	return email.status;
+};
+
+const EMAIL_RESULT = (email: AlertEmail): Content | string =>
+	({
+		caughtUp: "Sent in a catch-up email",
+		waiting: "Waiting to be sent",
 		sent: "Sent",
 		failed: html`Failed${email.error ? html`: ${email.error}` : ""}`,
 		capped: "Held back by the hourly limit",
-	}[email.status];
-};
+	})[delivery(email)];
 
 function sampleBlock(sample: Detail["sample"]): Content {
 	if (!sample) {
@@ -255,37 +295,155 @@ function sampleBlock(sample: Detail["sample"]): Content {
 	return html`<p><strong>${name}: ${message}</strong></p>${stack ? html`<pre>${stack}</pre>` : ""}`;
 }
 
+type Told = Pick<
+	Detail,
+	| "state"
+	| "count"
+	| "since"
+	| "last_seen_at"
+	| "resolved_at"
+	| "resolved_by"
+	| "resolve_after_min"
+	| "activity"
+>;
+
+/** How the alert stands, in one or two sentences. */
+export function sentence(alert: Told, now: number): Content {
+	const { state, count, since, last_seen_at: last } = alert;
+	const span = since === undefined ? undefined : last - since;
+	const errors =
+		count === 1
+			? "It failed once"
+			: `${count.toLocaleString("en-US")} errors${
+					span === undefined ? "" : ` in ${span < 60 ? "under a minute" : duration(span)}`
+				}`;
+	const lastOne = html`${errors}${count === 1 ? "," : ", the last one"} ${ago(last, now)}.`;
+	if (state === "resolved") {
+		if (alert.resolved_at === null) return html`Resolved. ${lastOne}`;
+		const how = alert.resolved_by ? `Resolved by ${alert.resolved_by}` : "Went quiet";
+		return html`${how} ${ago(alert.resolved_at, now)}. ${errors}.`;
+	}
+	const back = state === "regressed";
+	const lead = failingNow(alert, now)
+		? back
+			? "Failing again after being resolved."
+			: "Failing now."
+		: `${back ? "Back again after being resolved, and quiet" : "Quiet"} for ${duration(now - last)}.`;
+	if (state !== "acked") return html`${lead} ${lastOne}`;
+	const ack = alert.activity.find((entry) => entry.action === "incident.ack");
+	return html`${lead} ${lastOne} ${
+		ack ? html`Acknowledged by ${ack.actor} ${ago(ack.at, now)}.` : "Acknowledged."
+	}`;
+}
+
 const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
 	"incident.ack": "Acknowledged",
 	"incident.resolve": "Marked as resolved",
 };
 
-function noticeText(detail: Detail, notice: Notice | undefined): string | undefined {
-	if (notice === "acked" && detail.state === "acked") {
-		return canEmail(detail)
-			? "Acknowledged. Reminder emails will come less often."
-			: "Acknowledged.";
+const EMAIL_LINE: Record<string, string> = {
+	open: "Alert opened",
+	regressed: "Alert back again",
+	resolved: "Alert resolved",
+};
+
+const isReminder = (transition: string) =>
+	transition === "still_firing" || transition === "still_open";
+
+type Happening =
+	| { at: number; action: AlertActivity }
+	| { at: number; from: number; transition: string; events: number; emails: AlertEmail[] };
+
+/** Emails and actions, newest first. Reminders with nothing between them are one line. */
+function happenings({ emails, activity }: Pick<Detail, "emails" | "activity">): Happening[] {
+	const sent = new Map<string, AlertEmail[]>();
+	for (const email of emails) {
+		const same = sent.get(email.message_id);
+		if (same) same.push(email);
+		else sent.set(email.message_id, [email]);
 	}
-	if (notice === "resolved" && detail.state === "resolved") return "Marked as resolved.";
+	const all: Happening[] = [
+		// Actions first, so that one made in the same second as an email counts as after it.
+		...activity.map((action) => ({ at: action.at, action })),
+		...[...sent.values()].map((group) => {
+			const at = Math.min(...group.map((email) => email.sent_at));
+			return { at, from: at, transition: group[0].transition, events: 1, emails: group };
+		}),
+	].sort((a, b) => b.at - a.at);
+	const lines: Happening[] = [];
+	for (const next of all) {
+		const line = lines.at(-1);
+		if (
+			line &&
+			"emails" in line &&
+			"emails" in next &&
+			isReminder(line.transition) &&
+			isReminder(next.transition)
+		) {
+			line.from = next.from;
+			line.events++;
+			line.emails.push(...next.emails);
+		} else lines.push(next);
+	}
+	return lines;
+}
+
+function emailLine(line: Extract<Happening, { emails: AlertEmail[] }>): Content {
+	const { transition, events, emails } = line;
+	const count = (result: string) => emails.filter((email) => delivery(email) === result).length;
+	const reached = count("sent") + count("caughtUp");
+	const what =
+		events > 1
+			? `${events} reminders${reached ? " emailed" : ""}`
+			: `${isReminder(transition) ? "Reminder" : (EMAIL_LINE[transition] ?? transition)}, ${
+					reached ? `${reached} ${reached === 1 ? "person" : "people"} emailed` : "nobody emailed"
+				}`;
+	const problems = [
+		["failed", "failed"],
+		["capped", "held back by the hourly limit"],
+		["waiting", "waiting to be sent"],
+	].flatMap(([result, words]) => (count(result) ? [`${count(result)} ${words}`] : []));
+	return html`<li><details>
+<summary>${what}, ${events > 1 ? timeSpan(line.from, line.at) : time(line.at)}${
+		problems.length ? html` <strong class="problem">${problems.join(", ")}</strong>` : ""
+	}</summary>
+<ol class="emails">
+${emails.map(
+	(email) => html`<li>
+<span><strong>${TRANSITION_WORDS[email.transition] ?? email.transition}</strong> ${time(email.sent_at)}</span>
+<span>To ${email.recipient}</span>
+<span>${EMAIL_RESULT(email)}</span>
+</li>`
+)}
+</ol>
+</details></li>`;
+}
+
+function whatHappened(detail: Detail): Content {
+	const lines = happenings(detail);
+	return html`<h3>What happened</h3>
+${detail.emails.length ? "" : html`<p>No emails have been sent about this alert.</p>`}
+${detail.olderEmails ? html`<p>Only the latest ${detail.emails.length} emails are shown.</p>` : ""}
+${
+	lines.length
+		? html`<ol class="happened">
+${lines.map((line) =>
+	"emails" in line
+		? emailLine(line)
+		: html`<li class="action">${ACTIVITY_WORDS[line.action.action]} by ${line.action.actor}, ${time(line.at)}</li>`
+)}
+</ol>`
+		: ""
+}`;
+}
+
+function noticeText(detail: Detail, notice: Notice | undefined): string | undefined {
 	if (notice === "signin") {
 		return "Nothing was changed. If you pressed a button and then had to sign in again, press it again if it's still here.";
 	}
 	if (notice === "unchanged" && (detail.state === "acked" || detail.state === "resolved")) {
 		return `Nothing changed. This alert was already ${STATE_WORDS[detail.state].toLowerCase()}.`;
 	}
-}
-
-function actionForm(
-	detail: Detail,
-	filters: Filters,
-	action: "ack" | "resolve",
-	label: string,
-	hint: string
-): Content {
-	return html`<form class="act" method="post" action="${actionHref(detail.id, action, filters)}">
-<button class="ctl" type="submit" aria-describedby="${action}-hint">${label}</button>
-<p id="${action}-hint">${hint}</p>
-</form>`;
 }
 
 const canEmail = (detail: Detail) => Boolean(detail.sends && detail.confirmed);
@@ -301,109 +459,97 @@ function reach(detail: Detail): Content | "" {
 
 function actions(detail: Detail, filters: Filters): Content | "" {
 	const firing = detail.state === "open" || detail.state === "regressed";
-	const byItself = detail.autoResolve
-		? " The alert still resolves by itself when the error stops"
-		: "";
 	if (!firing && detail.state !== "acked") return "";
-	return html`<h3>Actions</h3>
+	const emails = canEmail(detail);
+	const note = [
+		firing &&
+			(emails
+				? "Acknowledge makes reminder emails come less often."
+				: "Acknowledge records that you've seen it."),
+		emails
+			? "Mark as resolved ends the alert now, without an email. If the error comes back, you get an email again."
+			: "Mark as resolved ends the alert now. If the error comes back, the alert reopens.",
+		detail.autoResolve &&
+			`Left alone, it still resolves by itself when the error stops${emails ? " and sends the usual email" : ""}.`,
+	];
+	const form = (action: "ack" | "resolve", look: string, label: string) =>
+		html`<form method="post" action="${actionHref(detail.id, action, filters)}">
+<button class="${look}" type="submit" aria-describedby="actions-note">${label}</button>
+</form>`;
+	return html`<div class="acts">
+${firing ? form("ack", "btn", "Acknowledge") : ""}
+${form("resolve", "ctl", "Mark as resolved")}
+</div>
+<p id="actions-note">${note.filter(Boolean).join(" ")}</p>`;
+}
+
+function facts(detail: Detail): Content {
+	const { sample, version } = detail;
+	const where = sample?.route ?? sample?.path;
+	return html`<h3>Details</h3>
+<dl>
+<dt>App</dt><dd><a href="/admin/apps/${encodeURIComponent(detail.service_id)}">${detail.service}</a>${
+		detail.environment === "production" ? "" : ` (${detail.environment})`
+	}</dd>
 ${
-	firing
-		? actionForm(
-				detail,
-				filters,
-				"ack",
-				"Acknowledge",
-				canEmail(detail)
-					? `Reminder emails come less often, the next one at least an hour from now.${byItself && `${byItself}, and sends the usual email.`}`
-					: `Records that you've seen it.${byItself && `${byItself}.`}`
-			)
+	sample?.method
+		? html`<dt>Request</dt><dd>${sample.method}${where ? ` ${where}` : ""}, status ${sample.status}</dd>`
 		: ""
 }
-${actionForm(
-	detail,
-	filters,
-	"resolve",
-	"Mark as resolved",
-	canEmail(detail)
-		? "Ends the alert now without sending an email. If the error comes back, a new alert is sent."
-		: "Ends the alert now. If the error comes back, the alert reopens."
-)}`;
-}
-
-function activity(detail: Detail): Content | "" {
-	if (detail.activity.length === 0) return "";
-	return html`<h3>Activity</h3>
-<ul class="activity">
-${detail.activity.map(
-	(entry) => html`<li>${ACTIVITY_WORDS[entry.action]} by ${entry.actor}, ${time(entry.at)}</li>`
-)}
-</ul>`;
-}
-
-function details(
-	detail: Detail,
-	filters: Filters,
-	notice: Notice | undefined,
-	ownPage: boolean
-): Content {
-	const noticeLine = noticeText(detail, notice);
-	const service =
-		detail.environment === "production"
-			? detail.service
-			: `${detail.service} (${detail.environment})`;
-	const emails = detail.emails.length
-		? html`<ol class="emails">
-${detail.emails.map(
-	(email) => html`<li>
-<span><strong>${TRANSITION_WORDS[email.transition] ?? email.transition}</strong> ${time(email.sent_at)}</span>
-<span>To ${email.recipient}</span>
-<span>${EMAIL_RESULT(email)}</span>
-</li>`
-)}
-</ol>`
-		: html`<p>No emails have been sent about this alert.</p>`;
-	return html`<section class="detail"${ownPage ? "" : raw(' aria-labelledby="detail-title"')}>
-${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>` : ""}
-<a class="back" href="${listHref(filters)}">All alerts</a>
-${ownPage ? "" : html`<h2 id="detail-title">${detail.title}</h2>`}
-<dl>
-<dt>Service</dt><dd>${service}</dd>
-<dt>State</dt><dd>${stateWords(detail)}</dd>
-<dt>Errors</dt><dd>${detail.count.toLocaleString("en-US")}</dd>
-${detail.total > detail.count ? html`<dt>Errors since first seen</dt><dd>${detail.total.toLocaleString("en-US")}</dd>` : ""}
+${version ? html`<dt>First seen on version</dt><dd>${version.tag ? `${version.tag} (${version.id})` : version.id}</dd>` : ""}
 <dt>First seen</dt><dd>${time(detail.first_seen_at)}</dd>
 <dt>Last seen</dt><dd>${time(detail.last_seen_at)}</dd>
-${detail.first_seen_version ? html`<dt>First seen on version</dt><dd>${detail.first_seen_version}</dd>` : ""}
+${detail.total > detail.count ? html`<dt>Errors since first seen</dt><dd>${detail.total.toLocaleString("en-US")}</dd>` : ""}
 <dt>Fingerprint</dt><dd>${detail.app_fingerprint ?? detail.fingerprint}</dd>
 </dl>
-${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}
+${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}`;
+}
+
+function details(detail: Detail, { filters, notice, now }: Page, ownPage: boolean): Content {
+	const noticeLine = noticeText(detail, notice);
+	// Focusable, because it scrolls on its own beside the list.
+	return html`<section class="detail" id="alert" tabindex="0" aria-labelledby="detail-title">
+${noticeLine ? html`<div class="notice" role="status"><p>${noticeLine}</p></div>` : ""}
+<a class="back" href="${listHref(filters)}">All alerts</a>
+${
+	ownPage
+		? html`<h1 id="detail-title">${detail.title}</h1>`
+		: html`<h2 id="detail-title">${detail.title}</h2>`
+}
+<p class="lede">${sentence(detail, now)}</p>
 ${reach(detail)}
 ${actions(detail, filters)}
 <h3>Error</h3>
 ${sampleBlock(detail.sample)}
-<h3>Emails sent</h3>
-${emails}
-${activity(detail)}
+${facts(detail)}
+${whatHappened(detail)}
+${ownPage ? html`<p>All times are in UTC.</p>` : ""}
 </section>`;
 }
 
+const DONE_WORDS = { acked: "Acknowledged", resolved: "Marked as resolved" };
+
 export function renderAlerts(page: Page): Content {
-	const { filters, list, detail, view, notice } = page;
+	const { filters, list, detail, view, done } = page;
 	const chosen = detail?.id;
 	const ownPage = view === "detail" && detail !== null;
 	return frame(
 		ownPage ? detail.title : heading(list.counts.review),
 		filterControls(page, ownPage),
 		view,
-		html`<p class="note">All times are in UTC.${
-			ownPage ? "" : " Counts and last seen times in the list can be a few minutes behind."
-		}</p>
+		html`${
+			done
+				? html`<div class="notice" role="status"><p>${DONE_WORDS[done.notice]}: <a href="${alertHref(done.id, { ...filters, tab: tabOf(done.notice) })}">${done.title}</a></p></div>`
+				: ""
+		}
+${ownPage ? "" : html`<p class="note">All times are in UTC. Counts and last seen times in the list can be a few minutes behind.</p>`}
 <div class="cols">
 <div class="list">
 ${list.rows.length === 0 ? emptyList(page) : alertList(page, chosen)}
 </div>
-${detail ? details(detail, filters, notice, ownPage) : ""}
-</div>`
+${detail ? details(detail, page, ownPage) : ""}
+</div>`,
+		ownPage
 	);
 }
 
@@ -412,7 +558,7 @@ export function renderNotFound(filters: Filters): Content {
 		"Alert not found",
 		"",
 		"list",
-		html`<p>This alert doesn't exist, or it hasn't sent any emails. <a href="${listHref(filters)}">Back to all alerts</a></p>`
+		html`<p>This alert doesn't exist. <a href="${listHref(filters)}">Back to all alerts</a></p>`
 	);
 }
 
@@ -457,8 +603,15 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 		detail = await read(list.rows[0].id);
 		if (!detail) return c.html(renderNotFound(filters), 404);
 	}
+	let done: Page["done"];
+	const doneId = c.req.query("alert");
+	if (!id && doneId && (notice === "acked" || notice === "resolved")) {
+		const title = await alertTitle(ctx, doneId, notice);
+		if (title !== null) done = { id: doneId, title, notice };
+	}
 	return c.html(
 		renderAlerts({
+			done,
 			filters,
 			services,
 			list,
@@ -482,7 +635,10 @@ async function press(c: Context<AdminEnv>, action: "ack" | "resolve") {
 	try {
 		const changed = await (action === "ack" ? acknowledgeAlert : resolveAlert)(ctx, id);
 		const done = action === "ack" ? "acked" : "resolved";
-		return c.redirect(alertHref(id, filters, changed ? done : "unchanged"), 303);
+		return c.redirect(
+			changed ? listHref(filters, done, id) : alertHref(id, filters, "unchanged"),
+			303
+		);
 	} catch (err) {
 		if (!(err instanceof NotFoundError)) throw err;
 		return c.html(renderNotFound(filters), 404);

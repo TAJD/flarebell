@@ -1,6 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sentence } from "../src/admin/alerts";
 import { ago } from "../src/admin/layout";
 import type { IncidentState } from "../src/db/schema";
 import { incidentName, type RuleConfig } from "../src/incident-types";
@@ -335,7 +336,9 @@ describe("list", () => {
 	it("keeps the tab and app in every link", async () => {
 		const id = await incident({ title: "Keep", state: "acked" });
 		const { text } = await get("/admin/alerts?state=acked&service=svc");
-		expect(text).toContain(`href="/admin/alerts/${id}?state=acked&amp;service=svc"`);
+		expect(text).toContain(
+			`id="row-${id}" href="/admin/alerts/${id}?state=acked&amp;service=svc#row-${id}"`
+		);
 		expect(text).toContain('href="/admin/alerts?state=resolved&amp;service=svc"');
 		expect(text).toContain('href="/admin/alerts?service=svc">To review');
 		expect(text).toContain('<input type="hidden" name="state" value="acked">');
@@ -437,7 +440,7 @@ describe("details", () => {
 		const { text } = await get("/admin/alerts");
 		expect(text).toContain('data-view="list"');
 		expect(text).toContain('<h2 id="detail-title">Newest</h2>');
-		expect(text).toContain(`href="/admin/alerts/${first}" aria-current="true"`);
+		expect(text).toContain(`href="/admin/alerts/${first}#row-${first}" aria-current="true"`);
 		expect(text).toContain("ver-123");
 		expect((await get(`/admin/alerts/${first}`)).text).toContain('data-view="detail"');
 	});
@@ -481,7 +484,7 @@ describe("details", () => {
 		const { res, text } = await get(`/admin/alerts/${id}?service=svc2`);
 		expect(res.status).toBe(200);
 		expect(rows(text)).toEqual([]);
-		expect(text).toContain("<h1>Hidden by filter</h1>");
+		expect(text).toContain('<h1 id="detail-title">Hidden by filter</h1>');
 	});
 
 	it("makes the alert the page's title and heading, without the count or filters", async () => {
@@ -489,11 +492,12 @@ describe("details", () => {
 		await incident({ title: "Other" });
 		const { text } = await get(`/admin/alerts/${id}`);
 		expect(text).toContain("<title>TypeError in GET /orders/:id - Flarebell</title>");
-		expect(text).toContain("<h1>TypeError in GET /orders/:id</h1>");
-		expect(text.match(/<h1>/g)).toHaveLength(1);
+		expect(text).toContain('<h1 id="detail-title">TypeError in GET /orders/:id</h1>');
+		expect(text.match(/<h1/g)).toHaveLength(1);
+		expect(text).toContain('<a class="skip" href="#alert">Skip to the alert</a>');
+		expect(text).toContain('<section class="detail" id="alert" tabindex="0"');
 		expect(text).not.toContain("to review</h1>");
 		expect(text).toContain('<nav class="filters own" aria-label="Filter alerts">');
-		expect(text).not.toContain('id="detail-title"');
 		expect(text).toContain('<a class="back" href="/admin/alerts">All alerts</a>');
 		expect(rows(text).sort()).toEqual(["Other", "TypeError in GET /orders/:id"]);
 	});
@@ -510,7 +514,7 @@ describe("details", () => {
 		await email(id, "capped", { transition: "regressed", recipient: "c@x.test", at: T0 + 120 });
 		await email(id, "sent", { transition: "resolved", recipient: "d@x.test", at: T0 + 180 });
 		const { text } = await get(`/admin/alerts/${id}`);
-		const emails = text.slice(text.indexOf('<ol class="emails">'));
+		const emails = text.slice(text.indexOf('<ol class="happened">'));
 		const order = ["d@x.test", "c@x.test", "b@x.test", "a@x.test"].map((e) => emails.indexOf(e));
 		expect(order).toEqual([...order].sort((x, y) => x - y));
 		expect(emails).toContain("<strong>New</strong>");
@@ -674,6 +678,8 @@ describe("error counts", () => {
 	const value = (html: string, label: string) =>
 		html.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1];
 	const STALE = "can be a few minutes old";
+	const lede = (html: string) =>
+		(html.match(/<p class="lede">([\s\S]*?)<\/p>/)?.[1] ?? "").replace(/<[^>]*>/g, "");
 
 	it("counts from when the alert came back, as its email does", async () => {
 		const { id } = await cameBack();
@@ -681,7 +687,7 @@ describe("error counts", () => {
 		expect(email).toMatchObject({ transition: "regressed", incident: { count: 2 } });
 
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(value(text, "Errors")).toBe("2");
+		expect(lede(text)).toContain("2 errors in under a minute");
 		expect(value(text, "Errors since first seen")).toBe("6");
 		expect(text).not.toContain(STALE);
 		expect((await get("/admin/alerts")).text).toContain("<span>2 errors</span>");
@@ -708,7 +714,7 @@ describe("error counts", () => {
 		vi.setSystemTime((T0 + 180) * 1000);
 		await record(500);
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(value(text, "Errors")).toBe("502");
+		expect(lede(text)).toContain("502 errors in 2 minutes");
 		expect(value(text, "Errors since first seen")).toBe("506");
 		expect(value(text, "Last seen")).toContain("14:05");
 		const list = (await get("/admin/alerts?state=open")).text;
@@ -731,7 +737,7 @@ describe("error counts", () => {
 	it("says the numbers can be old when the alert has none saved", async () => {
 		const id = await incident({ count: 3 });
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(value(text, "Errors")).toBe("3");
+		expect(lede(text)).toContain("3 errors, the last one");
 		expect(text).toContain(STALE);
 		expect(value(text, "Errors since first seen")).toBeUndefined();
 		expect((await get("/admin/alerts")).text).toContain("<span>3 errors</span>");
@@ -742,7 +748,9 @@ describe("a reminder for a quiet alert", () => {
 	it("is listed as still open", async () => {
 		const id = await incident();
 		await email(id, "sent", { transition: "still_open" });
-		expect((await get(`/admin/alerts/${id}`)).text).toContain("<strong>Still open</strong>");
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("<summary>Reminder, 1 person emailed");
+		expect(text).toContain("<strong>Still open</strong>");
 	});
 });
 
@@ -764,15 +772,15 @@ describe("how an alert ended", () => {
 		expect((await get("/admin/alerts?state=resolved")).text).toContain(
 			`<span class="state">${words}</span>`
 		);
-		expect((await get(`/admin/alerts/${id}`)).text).toContain(`<dt>State</dt><dd>${words}</dd>`);
+		const page = (await get(`/admin/alerts/${id}`)).text;
+		expect(page.replace(/<[^>]*>/g, "")).toContain(at === null ? "Resolved. " : `${words} `);
 	});
 
 	it("names the person who pressed the button", async () => {
 		const { id } = await alive();
 		await post(`/admin/alerts/${id}/resolve`);
-		expect((await get(`/admin/alerts/${id}`)).text).toContain(
-			"<dt>State</dt><dd>Resolved by admin@x.test</dd>"
-		);
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("Resolved by admin@x.test <time");
 	});
 });
 
@@ -782,14 +790,14 @@ describe("the hint under Acknowledge", () => {
 	it.each([true, false])("with automatic resolving %s", async (autoResolve) => {
 		const { id } = await alive({ autoResolve });
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(text).toContain('id="ack-hint"');
+		expect(text).toContain('id="actions-note"');
 		expect(text.includes(BY_ITSELF)).toBe(autoResolve);
 	});
 
 	it("promises nothing when the alert can't be asked", async () => {
 		const id = await incident();
 		const { text } = await get(`/admin/alerts/${id}`);
-		expect(text).toContain('id="ack-hint"');
+		expect(text).toContain('id="actions-note"');
 		expect(text).not.toContain(BY_ITSELF);
 	});
 });
@@ -812,3 +820,228 @@ async function alive(rule: Partial<RuleConfig> = {}) {
 	});
 	return { id: incidentId, stub };
 }
+
+describe("the sentence about an alert", () => {
+	const told = (overrides: Partial<Parameters<typeof sentence>[0]> = {}) =>
+		String(
+			sentence(
+				{
+					state: "open",
+					count: 312,
+					since: T0 - 27 * 60,
+					last_seen_at: T0 - 2 * 60,
+					resolved_at: null,
+					resolved_by: null,
+					resolve_after_min: 30,
+					activity: [],
+					...overrides,
+				},
+				T0
+			)
+		).replace(/<[^>]*>/g, "");
+	const quiet = { since: T0 - 5 * 3600 - 25 * 60, last_seen_at: T0 - 5 * 3600 };
+	const ack = { actor: "sam@x.test", action: "incident.ack", at: T0 - 600 } as const;
+
+	it.each([
+		["failing", {}, "Failing now. 312 errors in 25 minutes, the last one 2 minutes ago."],
+		[
+			"back again",
+			{ state: "regressed" },
+			"Failing again after being resolved. 312 errors in 25 minutes, the last one 2 minutes ago.",
+		],
+		["quiet", quiet, "Quiet for 5 hours. 312 errors in 25 minutes, the last one 5 hours ago."],
+		[
+			"back again and quiet",
+			{ state: "regressed", ...quiet },
+			"Back again after being resolved, and quiet for 5 hours. 312 errors in 25 minutes, the last one 5 hours ago.",
+		],
+		["one error", { count: 1 }, "Failing now. It failed once, 2 minutes ago."],
+		[
+			"all at once",
+			{ since: T0 - 2 * 60 },
+			"Failing now. 312 errors in under a minute, the last one 2 minutes ago.",
+		],
+		[
+			"of unknown length",
+			{ since: undefined },
+			"Failing now. 312 errors, the last one 2 minutes ago.",
+		],
+		[
+			"acknowledged",
+			{ state: "acked", activity: [ack] },
+			"Failing now. 312 errors in 25 minutes, the last one 2 minutes ago. Acknowledged by sam@x.test 10 minutes ago.",
+		],
+		[
+			"acknowledged with no record of who",
+			{ state: "acked" },
+			"Failing now. 312 errors in 25 minutes, the last one 2 minutes ago. Acknowledged.",
+		],
+		[
+			"gone quiet",
+			{ state: "resolved", resolved_at: T0 - 7200 },
+			"Went quiet 2 hours ago. 312 errors in 25 minutes.",
+		],
+		[
+			"resolved by a person",
+			{ state: "resolved", resolved_at: T0 - 7200, resolved_by: "sam@x.test", count: 1 },
+			"Resolved by sam@x.test 2 hours ago. It failed once.",
+		],
+		[
+			"resolved before the upgrade",
+			{ state: "resolved" },
+			"Resolved. 312 errors in 25 minutes, the last one 2 minutes ago.",
+		],
+	] as const)("says so when it is %s", (_, overrides, words) => {
+		expect(told(overrides as Partial<Parameters<typeof sentence>[0]>)).toBe(words);
+	});
+});
+
+describe("what happened", () => {
+	async function sent(
+		id: string,
+		message: string,
+		transition: string,
+		at: number,
+		results: ("sent" | "failed" | "capped")[] = ["sent"]
+	) {
+		await env.DB.batch(
+			results.map((status, i) =>
+				env.DB.prepare(
+					`INSERT INTO notifications (id, org_id, incident_id, message_id, recipient, transition, status, sent_at)
+					VALUES (?, 'default', ?, ?, ?, ?, ?, ?)`
+				).bind(crypto.randomUUID(), id, message, `p${i}@x.test`, transition, status, at)
+			)
+		);
+	}
+	const happened = async (id: string) => {
+		const { text } = await get(`/admin/alerts/${id}`);
+		const from = text.indexOf("<h3>What happened</h3>");
+		const lines = [
+			...text.matchAll(/<summary>([\s\S]*?)<\/summary>|<li class="action">(.*?)<\/li>/g),
+		];
+		return {
+			text: text.slice(from),
+			lines: lines.map((m) => (m[1] ?? m[2]).replace(/<[^>]*>/g, "")),
+		};
+	};
+	const MIN = 60;
+
+	it("joins emails and actions, newest first, with reminders in a row as one line", async () => {
+		const id = await incident({ state: "acked" });
+		await sent(id, "m1", "open", T0, ["sent", "sent"]);
+		await sent(id, "m2", "still_firing", T0 + 30 * MIN, ["sent", "sent"]);
+		await sent(id, "m3", "still_open", T0 + 90 * MIN, ["sent", "failed"]);
+		await sent(id, "m4", "still_firing", T0 + 24 * 60 * MIN, ["capped"]);
+		await env.DB.prepare(
+			"INSERT INTO audit_log (id, org_id, actor, action, target, at) VALUES ('h1', 'default', 'sam', 'incident.ack', ?, ?)"
+		)
+			.bind(id, T0 + 25 * 60 * MIN)
+			.run();
+		await sent(id, "m5", "still_firing", T0 + 26 * 60 * MIN);
+		const { lines, text } = await happened(id);
+		expect(lines).toEqual([
+			"Reminder, 1 person emailed, 19 Dec 2026, 16:02",
+			"Acknowledged by sam, 19 Dec 2026, 15:02",
+			"3 reminders emailed, 18 Dec 2026, 14:32 to 19 Dec 2026, 14:02 1 failed, 1 held back by the hourly limit",
+			"Alert opened, 2 people emailed, 18 Dec 2026, 14:02",
+		]);
+		expect(text.match(/<details>/g)).toHaveLength(3);
+		expect(text).toContain('<strong class="problem">1 failed, 1 held back');
+		expect(text.match(/<span>To p\d@x\.test<\/span>/g)).toHaveLength(8);
+	});
+
+	it("gives a run within one day one date", async () => {
+		const id = await incident();
+		await sent(id, "m1", "still_firing", T0);
+		await sent(id, "m2", "still_firing", T0 + 45 * MIN);
+		expect((await happened(id)).lines).toEqual([
+			"2 reminders emailed, 18 Dec 2026, 14:02 to 14:47",
+		]);
+	});
+
+	it.each([
+		["back again", "regressed", ["sent"], "Alert back again, 1 person emailed"],
+		["resolved", "resolved", ["sent"], "Alert resolved, 1 person emailed"],
+		[
+			"failed for everyone",
+			"open",
+			["failed", "failed"],
+			"Alert opened, nobody emailed, 18 Dec 2026, 14:02 2 failed",
+		],
+	] as const)("names an email that is %s", async (_, transition, results, words) => {
+		const id = await incident();
+		await sent(id, "m1", transition, T0, [...results]);
+		expect((await happened(id)).lines[0]).toContain(words);
+	});
+
+	it("says which emails are waiting to be sent", async () => {
+		const id = await incident();
+		await sent(id, "m1", "open", T0, ["failed"]);
+		await env.DB.prepare("UPDATE notifications SET missed_since = sent_at WHERE incident_id = ?")
+			.bind(id)
+			.run();
+		expect((await happened(id)).lines[0]).toMatch(/nobody emailed, .+ 1 waiting to be sent/);
+	});
+
+	it("says when the list of emails was cut", async () => {
+		const id = await incident();
+		for (let i = 0; i < 100; i++) await sent(id, `m${i}`, "still_firing", T0 + i);
+		expect((await happened(id)).text).not.toContain("Only the latest");
+		await sent(id, "m100", "open", T0 - 1);
+		const { text, lines } = await happened(id);
+		expect(text).toContain("<p>Only the latest 100 emails are shown.</p>");
+		expect(lines).toHaveLength(1);
+	});
+});
+
+describe("the details of an alert", () => {
+	it("links the app, and gives the request and the version's tag", async () => {
+		const fingerprint = `details-${nextId++}`;
+		const stub = env.INCIDENT.getByName(incidentName("default", "svc", "production", fingerprint));
+		const { incidentId } = await stub.record({
+			incident: {
+				orgId: "default",
+				serviceId: "svc",
+				serviceName: "svc",
+				environment: "production",
+				fingerprint,
+				title: "Boom",
+			},
+			rule: { ...DEFAULT_RULE, count: 1 },
+			muted: false,
+			events: [
+				{
+					count: 1,
+					timestamp: Math.floor(Date.now() / 1000),
+					version: { id: "a1b2c3", tag: "v2.4.0" },
+				},
+			],
+		});
+		const { text } = await get(`/admin/alerts/${incidentId}`);
+		expect(text).toContain('<dt>App</dt><dd><a href="/admin/apps/svc">svc</a></dd>');
+		expect(text).toContain("<dt>First seen on version</dt><dd>v2.4.0 (a1b2c3)</dd>");
+		expect(text).not.toContain("<dt>Service</dt>");
+
+		const id = await incident({
+			version: "ver-1",
+			environment: "staging",
+			sample: {
+				method: "GET",
+				route: "/orders/:id",
+				status: 500,
+				error: { name: "Error", message: "boom" },
+			},
+		});
+		const seeded = (await get(`/admin/alerts/${id}`)).text;
+		expect(seeded).toContain("<dt>Request</dt><dd>GET /orders/:id, status 500</dd>");
+		expect(seeded).toContain("<dt>First seen on version</dt><dd>ver-1</dd>");
+		expect(seeded).toContain('<a href="/admin/apps/svc">svc</a> (staging)</dd>');
+	});
+
+	it("doesn't promise an email for an app that sends none", async () => {
+		const id = await incident({ environment: "staging" });
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).toContain("Acknowledge records that you&#39;ve seen it.");
+		expect(text).toContain("If the error comes back, the alert reopens.");
+	});
+});

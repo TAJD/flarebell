@@ -85,14 +85,16 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 
 	await test.step("acknowledge it", async () => {
 		await press(page, "Acknowledge");
-		await expect(page.getByText("Acknowledged. Reminder emails")).toBeVisible();
+		const done = page.getByRole("status");
+		await expect(done).toHaveText(`Acknowledged: ${ALERT}`);
+		await done.getByRole("link").click();
+		await expect(page.getByRole("heading", { level: 1, name: ALERT })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Acknowledge" })).toBeHidden();
 	});
 
 	await test.step("resolve it", async () => {
 		await press(page, "Mark as resolved");
-		await expect(page.getByText("Marked as resolved.")).toBeVisible();
-		await expect(page.getByRole("button", { name: "Mark as resolved" })).toBeHidden();
+		await expect(page.getByRole("status")).toHaveText(`Marked as resolved: ${ALERT}`);
 		await page.goto("/admin/alerts");
 		await expect(page.getByText("Nothing to review.")).toBeVisible();
 		await page.getByRole("link", { name: "Resolved 1" }).focus();

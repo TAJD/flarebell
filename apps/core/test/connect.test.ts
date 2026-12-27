@@ -628,15 +628,15 @@ describe("the apps list", () => {
 });
 
 describe("the alerts page", () => {
-	it("links to the form from the header and, with no apps, from the empty state", async () => {
+	it("links to the form only from the empty state, and only with no apps", async () => {
 		const empty = (await get("/admin/alerts")).text;
-		expect(empty).toContain('<a class="btn" href="/admin/apps/new">Connect an app</a>');
+		expect(empty).not.toContain('class="btn" href="/admin/apps/new"');
 		expect(empty).toContain('<a href="/admin/apps/new">Connect an app</a> to get started.');
 		expect(empty).toContain('<a class="ctl" href="/admin/alerts" aria-current="page">Alerts</a>');
 		await seedService("svc");
 		const withApps = (await get("/admin/alerts")).text;
 		expect(withApps).not.toContain("to get started.");
-		expect(withApps).toContain('<a class="btn" href="/admin/apps/new">Connect an app</a>');
+		expect(withApps).not.toContain("/admin/apps/new");
 		expect(withApps).toContain('<button class="ctl" type="submit">Apply</button>');
 	});
 });

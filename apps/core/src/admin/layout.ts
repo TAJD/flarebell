@@ -28,6 +28,15 @@ export function duration(sec: number): string {
 	return hours < 48 ? counted(hours, "hour") : counted(Math.floor(hours / 24), "day");
 }
 
+/** Two moments, the second without its date when it is the same day. */
+export function timeSpan(from: number, to: number): Content {
+	const [start, end] = [formatTime(from), formatTime(to)];
+	const [day, clock] = end.split(", ");
+	return html`${time(from)} to <time datetime="${new Date(to * 1000).toISOString()}">${
+		start.startsWith(`${day},`) ? clock : end
+	}</time>`;
+}
+
 export const ago = (sec: number, now: number) =>
 	html`<time datetime="${new Date(sec * 1000).toISOString()}" title="${formatTime(sec)} UTC">${
 		now - sec < 60 ? "just now" : `${duration(now - sec)} ago`
@@ -149,7 +158,10 @@ export interface ShellOptions {
 	title: string;
 	active?: "alerts" | "apps";
 	button?: boolean;
-	skip?: { id: string; label: string };
+	/** `inside` when the target is part of the content, not the whole of it. */
+	skip?: { id: string; label: string; inside?: boolean };
+	/** False when the content has the page's h1. */
+	heading?: boolean;
 	view?: string;
 	headerExtra?: Content | "";
 	css: Content;
@@ -162,8 +174,9 @@ const current = (active: ShellOptions["active"], page: "alerts" | "apps") =>
 export const shell = ({
 	title,
 	active,
-	button = true,
+	button = false,
 	skip = { id: "content", label: "Skip to content" },
+	heading = true,
 	view,
 	headerExtra = "",
 	css: pageCss,
@@ -196,11 +209,11 @@ ${pageCss}
 </div>
 ${button ? html`<a class="btn" href="/admin/apps/new">Connect an app</a>` : ""}
 </div>
-<h1>${title}</h1>
+${heading ? html`<h1>${title}</h1>` : ""}
 ${headerExtra}
 </div>
 </header>
-<main class="wrap" id="${skip.id}" tabindex="-1"${view ? raw(` data-view="${view}"`) : ""}>
+<main class="wrap"${skip.inside ? "" : raw(` id="${skip.id}" tabindex="-1"`)}${view ? raw(` data-view="${view}"`) : ""}>
 ${content}
 </main>
 </body>

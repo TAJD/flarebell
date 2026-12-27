@@ -11,7 +11,8 @@ import { notifications, seedMember, seedService } from "./helpers";
 const ISSUER = "https://team.cloudflareaccess.com";
 const ORIGIN = "https://flarebell.test";
 const T0 = 1_797_602_520;
-const ACK_NOTICE = "Acknowledged. Reminder emails will come less often.";
+const notice = (words: string, id: string, tab: string) =>
+	`<div class="notice" role="status"><p>${words}: <a href="/admin/alerts/${id}?state=${tab}">`;
 
 let token: string;
 let nextId = 0;
@@ -132,18 +133,22 @@ describe("acknowledging from the page", () => {
 		const id = await fire();
 		const pressed = await post(`/admin/alerts/${id}/ack`);
 		expect(pressed.res.status).toBe(303);
-		expect(pressed.res.headers.get("Location")).toBe(`/admin/alerts/${id}?notice=acked`);
+		expect(pressed.res.headers.get("Location")).toBe(`/admin/alerts?notice=acked&alert=${id}`);
 		expect(await stateOf(id)).toBe("acked");
 		expect(await audits(id)).toEqual([
 			{ actor: "admin@x.test", action: "incident.ack", target: id },
 		]);
 
-		const { text } = await get(`/admin/alerts/${id}?notice=acked`);
-		expect(text).toContain(`<div class="notice" role="status"><p>${ACK_NOTICE}</p></div>`);
+		const list = (await get(`/admin/alerts?notice=acked&alert=${id}`)).text;
+		expect(list).toContain(
+			`${notice("Acknowledged", id, "acked")}TypeError in GET /issues/:id</a></p></div>`
+		);
+
+		const { text } = await get(`/admin/alerts/${id}`);
 		expect(text).not.toContain(">Acknowledge</button>");
 		expect(text).toContain(">Mark as resolved</button>");
 		expect(text).toMatch(
-			/<h3>Activity<\/h3>\s*<ul class="activity">\s*<li>Acknowledged by admin@x\.test, <time datetime="[^"]+">\d{1,2} \w{3} \d{4}, \d\d:\d\d<\/time><\/li>/
+			/<li class="action">Acknowledged by admin@x\.test, <time datetime="[^"]+">\d{1,2} \w{3} \d{4}, \d\d:\d\d<\/time><\/li>/
 		);
 		expect(await transitions()).toEqual(["open"]);
 	});
@@ -187,17 +192,18 @@ describe("resolving from the page", () => {
 		const id = await fire();
 		const pressed = await post(`/admin/alerts/${id}/resolve`);
 		expect(pressed.res.status).toBe(303);
-		expect(pressed.res.headers.get("Location")).toBe(`/admin/alerts/${id}?notice=resolved`);
+		expect(pressed.res.headers.get("Location")).toBe(`/admin/alerts?notice=resolved&alert=${id}`);
 		expect(await stateOf(id)).toBe("resolved");
 		expect(await audits(id)).toEqual([
 			{ actor: "admin@x.test", action: "incident.resolve", target: id },
 		]);
 		expect(await transitions()).toEqual(["open"]);
 
-		const { text } = await get(`/admin/alerts/${id}?notice=resolved`);
-		expect(text).toContain('<div class="notice" role="status"><p>Marked as resolved.</p></div>');
-		expect(text).not.toContain("<h3>Actions</h3>");
-		expect(text).not.toContain('class="act"');
+		const list = (await get(`/admin/alerts?notice=resolved&alert=${id}`)).text;
+		expect(list).toContain(notice("Marked as resolved", id, "resolved"));
+
+		const { text } = await get(`/admin/alerts/${id}`);
+		expect(text).not.toContain('class="acts"');
 		expect(text).toContain("Marked as resolved by admin@x.test, <time");
 	});
 
@@ -222,28 +228,40 @@ describe("buttons", () => {
 		const id = await seed(state);
 		const { text } = await get(`/admin/alerts/${id}?service=svc`);
 		const form = (action: string) =>
-			`<form class="act" method="post" action="/admin/alerts/${id}/${action}?${
+			`<form method="post" action="/admin/alerts/${id}/${action}?${
 				state === "acked" || state === "resolved" ? `state=${state}&amp;` : ""
 			}service=svc">`;
 		expect(text.includes(form("ack"))).toBe(ack);
 		expect(text.includes(form("resolve"))).toBe(resolve);
-		expect(text.includes('aria-describedby="ack-hint">Acknowledge</button>')).toBe(ack);
-		expect(text.includes('aria-describedby="resolve-hint">Mark as resolved</button>')).toBe(
-			resolve
-		);
-		expect(text.includes("<h3>Actions</h3>")).toBe(ack || resolve);
-		expect(text.includes('<p id="ack-hint">Reminder emails come less often')).toBe(ack);
-		expect(text.includes('<p id="resolve-hint">Ends the alert now without sending an email.')).toBe(
-			resolve
-		);
+		expect(
+			text.includes(
+				'<button class="btn" type="submit" aria-describedby="actions-note">Acknowledge</button>'
+			)
+		).toBe(ack);
+		expect(
+			text.includes(
+				'<button class="ctl" type="submit" aria-describedby="actions-note">Mark as resolved</button>'
+			)
+		).toBe(resolve);
+		expect(text.includes('<p id="actions-note">')).toBe(resolve);
+		expect(text.includes("Acknowledge makes reminder emails come less often.")).toBe(ack);
+		expect(text.includes("Mark as resolved ends the alert now, without an email.")).toBe(resolve);
+		expect(text).not.toContain('class="btn" href=');
 	});
 
-	it("puts Actions under the facts and above Error", async () => {
+	it("puts the sentence, the buttons, the error, the details and what happened in order", async () => {
 		const id = await seed("open");
 		const { text } = await get(`/admin/alerts/${id}`);
-		const at = (needle: string) => text.indexOf(needle);
-		expect(at("</dl>")).toBeLessThan(at("<h3>Actions</h3>"));
-		expect(at("<h3>Actions</h3>")).toBeLessThan(at("<h3>Error</h3>"));
+		const found = [
+			"</h1>",
+			'class="lede"',
+			'class="acts"',
+			"<h3>Error</h3>",
+			"<h3>Details</h3>",
+			"<h3>What happened</h3>",
+		].map((needle) => text.indexOf(needle));
+		expect(found).not.toContain(-1);
+		expect(found).toEqual([...found].sort((a, b) => a - b));
 	});
 });
 
@@ -280,25 +298,33 @@ describe("filters and notices", () => {
 		const id = await fire();
 		const { res } = await post(`/admin/alerts/${id}/ack?state=resolved&service=svc&junk=1`);
 		expect(res.headers.get("Location")).toBe(
-			`/admin/alerts/${id}?state=resolved&service=svc&notice=acked`
+			`/admin/alerts?state=resolved&service=svc&notice=acked&alert=${id}`
 		);
 		const unknown = await post(`/admin/alerts/${id}/resolve?service=nope`);
-		expect(unknown.res.headers.get("Location")).toBe(`/admin/alerts/${id}?notice=resolved`);
+		expect(unknown.res.headers.get("Location")).toBe(`/admin/alerts?notice=resolved&alert=${id}`);
 	});
 
 	it("shows a notice only when it is true, and never carries it into links", async () => {
 		const open = await seed("open");
 		for (const code of ["acked", "resolved", "unchanged", "bogus", "%3Cscript%3E", ""]) {
-			const { text } = await get(`/admin/alerts/${open}?notice=${code}`);
+			for (const path of [`/admin/alerts/${open}?`, `/admin/alerts?alert=${open}&`]) {
+				const { text } = await get(`${path}notice=${code}`);
+				expect(text).not.toContain('role="status"');
+				expect(text).not.toContain("<script>");
+			}
+		}
+		const foreign = await seed("acked", "other", "other-svc");
+		for (const alert of [foreign, "missing"]) {
+			const { text } = await get(`/admin/alerts?notice=acked&alert=${alert}`);
 			expect(text).not.toContain('role="status"');
-			expect(text).not.toContain("<script>");
 		}
 		const acked = await seed("acked");
-		expect((await get(`/admin/alerts/${acked}?notice=resolved`)).text).not.toContain(
+		expect((await get(`/admin/alerts?notice=resolved&alert=${acked}`)).text).not.toContain(
 			'role="status"'
 		);
-		const shown = (await get(`/admin/alerts/${acked}?notice=acked&state=open`)).text;
-		expect(shown).toContain(ACK_NOTICE);
+		const shown = (await get(`/admin/alerts?notice=acked&alert=${acked}&title=Fake`)).text;
+		expect(shown).toContain(`${notice("Acknowledged", acked, "acked")}A title</a>`);
+		expect(shown).not.toContain("Fake");
 		expect(shown).not.toMatch(/(href|action)="[^"]*notice=/);
 	});
 });
@@ -313,7 +339,7 @@ describe("activity", () => {
 			.run();
 		const { text } = await get(`/admin/alerts/${id}`);
 		expect(text).toContain(
-			'<li>Acknowledged by &lt;img src=x onerror=alert(1)&gt;, <time datetime="2026-12-18T14:02:00.000Z">18 Dec 2026, 14:02</time></li>'
+			'<li class="action">Acknowledged by &lt;img src=x onerror=alert(1)&gt;, <time datetime="2026-12-18T14:02:00.000Z">18 Dec 2026, 14:02</time></li>'
 		);
 		expect(text).not.toContain("<img src=x");
 	});
@@ -329,7 +355,7 @@ describe("activity", () => {
 				"INSERT INTO audit_log (id, org_id, actor, action, target, at) VALUES ('a2', 'default', 'y', 'incident.ack', ?, 1)"
 			).bind(other),
 		]);
-		expect((await get(`/admin/alerts/${id}`)).text).not.toContain("<h3>Activity</h3>");
+		expect((await get(`/admin/alerts/${id}`)).text).not.toContain('class="happened"');
 	});
 
 	it("lists the newest 50 first", async () => {
