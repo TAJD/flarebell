@@ -21,6 +21,10 @@ export const emails = env.EMAIL as unknown as Recorder<
  */
 export const ahead = () => Date.now() + 86_400_000;
 
+/** The given UTC hour tomorrow, in seconds: a time of day for a faked clock that is still to come. */
+export const tomorrowAt = (hour: number) =>
+	(Math.floor(Date.now() / 86_400_000) + 1) * 86_400 + hour * 3600;
+
 /** Runs the alarm that a change to an alert leaves due at once, if there is one. */
 export async function runDue(stub: DurableObjectStub<Incident>): Promise<void> {
 	const at = await runInDurableObject(stub, (_, state) => state.storage.getAlarm());

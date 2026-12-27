@@ -6,11 +6,11 @@ import type { Env } from "../src/env";
 import { incidentName } from "../src/incident-types";
 import worker from "../src/index";
 import { cleanUp } from "../src/services/retention";
-import { emails, notifications, seedMember, seedService } from "./helpers";
+import { emails, notifications, seedMember, seedService, tomorrowAt } from "./helpers";
 
 const DAY = 24 * 60 * 60;
-/** 03:00 UTC, when the clean-up runs. */
-const NIGHT = Date.UTC(2027, 0, 20, 3) / 1000;
+/** 03:00 UTC, when the clean-up runs. A day further on, as some tests act the day before it. */
+const NIGHT = tomorrowAt(3) + DAY;
 const ALERT_CUT = NIGHT - 180 * DAY;
 const AUDIT_CUT = NIGHT - 365 * DAY;
 

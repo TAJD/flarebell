@@ -160,7 +160,9 @@ describe("muting from the page", () => {
 		const timed = await setup();
 		const forever = await setup();
 		const other = await setup();
-		vi.setSystemTime(Date.UTC(2027, 0, 2, 14, 0));
+		// Always still to come, and a date whose wording is known.
+		const year = new Date().getUTCFullYear() + 1;
+		vi.setSystemTime(Date.UTC(year, 0, 2, 14, 0));
 		await mute(timed.id, "1d");
 		await mute(forever.id, "unmuted");
 
@@ -173,14 +175,18 @@ describe("muting from the page", () => {
 
 		const tab = await get("/admin/alerts?state=muted");
 		expect(tab).toMatch(
-			/<span class="state">Muted until <time datetime="[^"]+">3 Jan 2027, 14:00<\/time><\/span>/
+			new RegExp(
+				`<span class="state">Muted until <time datetime="[^"]+">3 Jan ${year}, 14:00</time></span>`
+			)
 		);
 		expect(tab).toContain('<span class="state">Muted until someone unmutes it</span>');
 		expect(tab).not.toContain(other.title);
 
 		const page = await get(`/admin/alerts/${timed.id}`);
 		expect(page).toMatch(
-			/<p class="lede">Muted until <time datetime="[^"]+">3 Jan 2027, 14:00<\/time>\. No emails are sent about it\.<\/p>/
+			new RegExp(
+				`<p class="lede">Muted until <time datetime="[^"]+">3 Jan ${year}, 14:00</time>\\. No emails are sent about it\\.</p>`
+			)
 		);
 		expect(page).toContain('aria-current="page">Muted 2</a>');
 		expect(page).toContain(">Unmute</button>");
