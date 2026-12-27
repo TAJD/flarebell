@@ -2,6 +2,7 @@ import type { ErrorEvent } from "@flarebell/shared";
 import { z } from "zod";
 import type { IncidentRow, IncidentState } from "../db/schema";
 import { incidentName } from "../incident-types";
+import { DEFAULT_RULE } from "../rules-cache";
 import { audit, type ServiceCtx } from "./context";
 import { NotFoundError } from "./errors";
 
@@ -93,6 +94,17 @@ export type AlertTab = (typeof ALERT_TABS)[number]["id"];
 export const tabOf = (state: IncidentState): AlertTab =>
 	ALERT_TABS.find((tab) => (tab.states as readonly IncidentState[]).includes(state))?.id ??
 	"review";
+
+// The stored last seen times can be this far behind, so a shorter resolve time can't be judged.
+const LIST_LAG_MIN = 10;
+
+export function failingNow(
+	alert: Pick<AlertRow, "state" | "last_seen_at" | "resolve_after_min">,
+	now: number
+): boolean {
+	const within = Math.max(alert.resolve_after_min ?? DEFAULT_RULE.resolveAfterMin, LIST_LAG_MIN);
+	return tabOf(alert.state) !== "resolved" && now - alert.last_seen_at < within * 60;
+}
 
 const sqlList = (states: readonly IncidentState[]) => `(${states.map((s) => `'${s}'`).join(", ")})`;
 

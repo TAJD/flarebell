@@ -1,8 +1,8 @@
 import type { Env } from "../env";
 import { createNotifier, describeError } from "./email";
-import { log } from "./index";
+import { type AlertStanding, judged, log } from "./index";
 import { unsentSince } from "./missed";
-import { type CappedAlert, renderCatchUp } from "./render";
+import { renderCatchUp } from "./render";
 
 // Keeps a run within the Workers Free limit on subrequests.
 const PEOPLE_PER_RUN = 8;
@@ -65,7 +65,7 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 		.all<Unsent>();
 	const { results: alerts } = await env.DB.prepare(
 		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
-			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at
+			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at, i.resolve_after_min
 		FROM incidents i
 		JOIN services s ON s.id = i.service_id AND s.org_id = i.org_id
 		JOIN team_members m ON m.team_id = s.team_id AND m.org_id = i.org_id
@@ -74,7 +74,7 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 		ORDER BY i.last_seen_at DESC`
 	)
 		.bind(recipient, orgId, JSON.stringify(unsent.map((u) => u.incident_id)))
-		.all<CappedAlert>();
+		.all<AlertStanding>();
 
 	const theirs = new Set(alerts.map((a) => a.id));
 	const covered = unsent.filter((u) => theirs.has(u.incident_id));
@@ -91,7 +91,7 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 	try {
 		await createNotifier(env).send({
 			to: recipient,
-			...renderCatchUp(alerts, since, at, env.PUBLIC_URL),
+			...renderCatchUp(judged(alerts, at), since, at, env.PUBLIC_URL),
 		});
 	} catch (err) {
 		await env.DB.prepare(`UPDATE notifications SET sent_at = ?, error = ? WHERE ${IN_IDS}`)

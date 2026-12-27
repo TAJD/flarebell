@@ -16,6 +16,8 @@ deploy.
 
 **What's new:**
 
+- The summary, catch-up and "already open" emails now say an open alert is **Still open**, not
+  **Still failing**, when it has had no recent errors.
 - An alert's page now shows its fingerprint, so you can
   [find the error in your own app](/flarebell/alerts/#find-an-error-in-your-own-app).
 - Old alerts and audit log entries are now deleted each night. See

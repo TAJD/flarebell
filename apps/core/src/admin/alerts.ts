@@ -2,7 +2,6 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import { DEFAULT_ORG_ID, type IncidentState } from "../db/schema";
-import { DEFAULT_RULE } from "../rules-cache";
 import { NotFoundError } from "../services/errors";
 import {
 	ALERT_TABS,
@@ -11,6 +10,7 @@ import {
 	type AlertRow,
 	type AlertTab,
 	acknowledgeAlert,
+	failingNow,
 	getAlert,
 	listAlerts,
 	listServiceOptions,
@@ -169,17 +169,6 @@ ${options}
 
 const heading = (toReview: number) =>
 	toReview === 0 ? "Nothing to review" : `${plural(toReview, "alert")} to review`;
-
-// The list's last seen times can be this far behind, so a shorter resolve time can't be judged.
-const LIST_LAG_MIN = 10;
-
-export function failingNow(
-	alert: Pick<AlertRow, "state" | "last_seen_at" | "resolve_after_min">,
-	now: number
-): boolean {
-	const within = Math.max(alert.resolve_after_min ?? DEFAULT_RULE.resolveAfterMin, LIST_LAG_MIN);
-	return tabOf(alert.state) !== "resolved" && now - alert.last_seen_at < within * 60;
-}
 
 function row(alert: AlertRow, filters: Filters, chosen: string | undefined, now: number): Content {
 	const service =

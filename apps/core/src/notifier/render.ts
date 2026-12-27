@@ -16,6 +16,7 @@ export interface CappedAlert {
 	state: IncidentState;
 	count: number;
 	last_seen_at: number;
+	failing: boolean;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -271,7 +272,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 }
 
 const STANDING: Partial<Record<IncidentState, string>> = {
-	open: "Still failing",
+	open: "Still open",
 	regressed: "Back again",
 	acked: "Acknowledged",
 	resolved: "Resolved",
@@ -280,7 +281,7 @@ const STANDING: Partial<Record<IncidentState, string>> = {
 const alertList = (alerts: CappedAlert[], publicUrl: string) =>
 	alerts.map((a) => ({
 		title: a.title,
-		detail: `${appName(a.service, a.environment)}. ${STANDING[a.state]}, ${formatCount(a.count, "error")}, the last one at ${formatTime(a.last_seen_at)}.`,
+		detail: `${appName(a.service, a.environment)}. ${a.state === "open" && a.failing ? "Still failing" : STANDING[a.state]}, ${formatCount(a.count, "error")}, the last one at ${formatTime(a.last_seen_at)}.`,
 		url: new URL(`/admin/alerts/${a.id}`, publicUrl).href,
 	}));
 

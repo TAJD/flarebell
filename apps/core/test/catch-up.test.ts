@@ -144,6 +144,57 @@ describe("an email about how alerts stand", () => {
 	});
 });
 
+describe("an open alert in an email about how alerts stand", () => {
+	async function pair() {
+		const service = await team("a@x.test");
+		const rows = [
+			{ title: "Busy", quietMin: 45, resolveAfterMin: 60 },
+			{ title: "Silent", quietMin: 20, resolveAfterMin: 15 },
+		];
+		const made = [];
+		for (const { title, quietMin, resolveAfterMin } of rows) {
+			const of = await alert(service, "open", title);
+			await env.DB.prepare(
+				"UPDATE incidents SET last_seen_at = ?, resolve_after_min = ? WHERE id = ?"
+			)
+				.bind(seconds() - quietMin * 60, resolveAfterMin, of.id)
+				.run();
+			made.push(of);
+		}
+		return made;
+	}
+
+	it.each([
+		[
+			"catching up",
+			async (both: Awaited<ReturnType<typeof pair>>) => {
+				for (const of of both) await miss(message(of));
+				await sendCatchUps(env);
+			},
+		],
+		[
+			"summing up what the hourly limit held back",
+			async (both: Awaited<ReturnType<typeof pair>>) => {
+				await deliver(message(await alert(both[0].service, "resolved"), "open", 1));
+				for (const of of both) await deliver(message(of, "open", 1));
+				await deliver({ id: "s1", transition: "summary", orgId: "default", recipient: "a@x.test" });
+			},
+		],
+		[
+			"welcoming a new member",
+			async () => {
+				const member = await env.DB.prepare("SELECT id FROM team_members").first<string>("id");
+				await sendOpenAlerts(env, "default", member as string);
+			},
+		],
+	])("only says it is still failing if it is, when %s", async (_, send) => {
+		await send(await pair());
+		const text = (await to("a@x.test")).at(-1)?.text;
+		expect(text).toMatch(/- Busy\n {2}\S+\. Still failing, /);
+		expect(text).toMatch(/- Silent\n {2}\S+\. Still open, /);
+	});
+});
+
 describe("after an email fault", () => {
 	it("sends each person one email listing everything they missed", async () => {
 		const service = await team("a@x.test", "b@x.test");

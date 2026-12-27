@@ -1,6 +1,7 @@
 import { LAST_ATTEMPT, retryDelaySec } from "../backoff";
 import type { Env } from "../env";
 import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
+import { failingNow } from "../services/incidents";
 import { createNotifier, describeError } from "./email";
 import { isWaiting, markMissed } from "./missed";
 import {
@@ -27,6 +28,11 @@ export interface LogEntry {
 }
 
 const now = () => Math.floor(Date.now() / 1000);
+
+export type AlertStanding = Omit<CappedAlert, "failing"> & { resolve_after_min: number | null };
+
+export const judged = (rows: AlertStanding[], at: number): CappedAlert[] =>
+	rows.map((row) => ({ ...row, failing: failingNow(row, at) }));
 
 export async function consumeNotifications(
 	batch: MessageBatch<QueuedNotification>,
@@ -183,7 +189,7 @@ async function sendSummary(
 ): Promise<void> {
 	const { results } = await env.DB.prepare(
 		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
-			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at
+			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at, i.resolve_after_min
 		FROM notifications n
 		JOIN incidents i ON i.id = n.incident_id AND i.org_id = n.org_id
 		JOIN services s ON s.id = i.service_id AND s.org_id = n.org_id
@@ -194,11 +200,14 @@ async function sendSummary(
 		ORDER BY MIN(n.sent_at)`
 	)
 		.bind(orgId, recipient)
-		.all<CappedAlert>();
+		.all<AlertStanding>();
 	if (results.length === 0) return;
 
 	try {
-		await createNotifier(env).send({ to: recipient, ...renderSummary(results, env.PUBLIC_URL) });
+		await createNotifier(env).send({
+			to: recipient,
+			...renderSummary(judged(results, now()), env.PUBLIC_URL),
+		});
 	} catch (err) {
 		if (attempts < MISSED_ATTEMPT) throw err;
 		await env.DB.prepare(
@@ -230,7 +239,7 @@ async function sendSummary(
 export async function sendOpenAlerts(env: Env, orgId: string, memberId: string): Promise<void> {
 	const { results } = await env.DB.prepare(
 		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
-			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at,
+			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at, i.resolve_after_min,
 			m.email, t.name AS team
 		FROM team_members m
 		JOIN teams t ON t.org_id = m.org_id AND t.id = m.team_id
@@ -241,11 +250,14 @@ export async function sendOpenAlerts(env: Env, orgId: string, memberId: string):
 		ORDER BY i.last_seen_at DESC`
 	)
 		.bind(orgId, memberId)
-		.all<CappedAlert & { email: string; team: string }>();
+		.all<AlertStanding & { email: string; team: string }>();
 	if (results.length === 0) return;
 
 	const [{ email, team }] = results;
-	await createNotifier(env).send({ to: email, ...renderOpenAlerts(team, results, env.PUBLIC_URL) });
+	await createNotifier(env).send({
+		to: email,
+		...renderOpenAlerts(team, judged(results, now()), env.PUBLIC_URL),
+	});
 	await log(env.DB, {
 		orgId,
 		incidentId: null,
