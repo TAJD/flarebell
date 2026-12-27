@@ -25,6 +25,8 @@ async function sha256(value: string): Promise<string> {
 	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export const LONG_KEY_NAME = `Agent.${"NightlyTriage".repeat(3)}`;
+
 export const MUTED = {
 	"muted-week": "Error in GET /harmless-shutdown",
 	"muted-forever": "Error in job NightlyNoise",
@@ -279,6 +281,28 @@ export async function seed(server: TestHarness): Promise<void> {
 			transition: "test",
 			error: "The mail server said no",
 		}),
+		insert("incident_history", {
+			id: "h-key",
+			org_id: "default",
+			incident_id: "open",
+			kind: "note",
+			actor: `key:${LONG_KEY_NAME}`,
+			body: "Looking into it.",
+			at: now - 100,
+		}),
+		...["live", "revoked"].map((id) =>
+			insert("api_keys", {
+				id,
+				org_id: "default",
+				name: id === "live" ? LONG_KEY_NAME : "Old script",
+				key_hash: id,
+				apps_json: JSON.stringify(["my-api", LONG_NAME]),
+				actions_json: JSON.stringify(["alert.list", "alert.read", "alert.ack"]),
+				created_by: "admin@example.com",
+				created_at: now - 9000,
+				revoked_at: id === "live" ? null : now - 500,
+			})
+		),
 		insert("audit_log", {
 			id: "a1",
 			org_id: "default",

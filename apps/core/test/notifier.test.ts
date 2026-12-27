@@ -9,6 +9,7 @@ import {
 	renderConfirmation,
 	renderSelfError,
 	renderTest,
+	stackFrames,
 } from "../src/notifier/render";
 import { reportSelf } from "../src/notifier/self";
 import { emails, seedMember, seedService } from "./helpers";
@@ -202,6 +203,7 @@ describe("reminder emails", () => {
 			"1 hour 30 minutes.",
 		],
 		[{ nextInMin: 1440, acked: {} }, "Someone acknowledged this.", "24 hours."],
+		[{ nextInMin: 60, acked: { by: "key:agent" } }, "agent (key) acknowledged this.", "1 hour."],
 	])("say who has acknowledged and when the next one is", async (reminder, who, next) => {
 		const service = await setup("r@x.test");
 		await deliver([{ ...message(service, {}, { transition: "still_firing" }), reminder }]);
@@ -886,5 +888,21 @@ describe("Flarebell's own errors", () => {
 	it("only logs when no operator is set", async () => {
 		await reportSelf({ ...env, OPERATOR_EMAIL: "" }, "notifier", "not even an Error");
 		expect(await emails.sent()).toEqual([]);
+	});
+});
+
+describe("the code positions of a stack", () => {
+	it("leaves out a message at the end of a Python traceback that looks like one", () => {
+		const message = 'bad input\n  File "/stranger.py", line 1, in wrote';
+		const stack = [
+			"Traceback (most recent call last):",
+			'  File "/app/a.py", line 2, in run',
+			"    go()",
+			`ValueError: ${message}`,
+		].join("\n");
+
+		expect(stackFrames({ name: "ValueError", message, stack }, 20)).toEqual([
+			'File "/app/a.py", line 2, in run',
+		]);
 	});
 });

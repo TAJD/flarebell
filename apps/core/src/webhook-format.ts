@@ -28,37 +28,40 @@ const iso = (seconds: number | undefined) =>
 const statusOf = (state: IncidentState) =>
 	state === "resolved" ? "resolved" : state === "acked" ? "acknowledged" : "open";
 
+/** The alert as a webhook and the API give it. */
+export function alertObject(
+	alert: WebhookAlert,
+	{ publicUrl, withMessage }: { publicUrl: string; withMessage: boolean }
+) {
+	const { error, firstSeenVersion: version, newInVersion } = alert;
+	return {
+		id: alert.id,
+		url: new URL(`/admin/alerts/${encodeURIComponent(alert.id)}`, publicUrl).href,
+		title: alert.title,
+		status: statusOf(alert.state),
+		kind: alert.kind,
+		app: alert.app,
+		environment: alert.environment,
+		fingerprint: alert.fingerprint,
+		count: alert.count,
+		opened_at: iso(alert.openedAt),
+		first_seen_at: iso(alert.firstSeenAt),
+		last_seen_at: iso(alert.lastSeenAt),
+		first_seen_version: version ? version.tag || version.id : null,
+		new_in_version: newInVersion ? newInVersion.tag || newInVersion.id : null,
+		error: error ? { name: error.name, ...(withMessage ? { message: error.message } : {}) } : null,
+	};
+}
+
 export function webhookBody(
 	type: WebhookEventType | "alert.test",
 	at: number,
 	alert: WebhookAlert,
-	{ publicUrl, withMessage }: { publicUrl: string; withMessage: boolean }
+	how: { publicUrl: string; withMessage: boolean }
 ): string {
-	const { error, firstSeenVersion: version, newInVersion } = alert;
 	return JSON.stringify({
 		type,
 		timestamp: iso(at),
-		data: {
-			version: 1,
-			alert: {
-				id: alert.id,
-				url: new URL(`/admin/alerts/${encodeURIComponent(alert.id)}`, publicUrl).href,
-				title: alert.title,
-				status: statusOf(alert.state),
-				kind: alert.kind,
-				app: alert.app,
-				environment: alert.environment,
-				fingerprint: alert.fingerprint,
-				count: alert.count,
-				opened_at: iso(alert.openedAt),
-				first_seen_at: iso(alert.firstSeenAt),
-				last_seen_at: iso(alert.lastSeenAt),
-				first_seen_version: version ? version.tag || version.id : null,
-				new_in_version: newInVersion ? newInVersion.tag || newInVersion.id : null,
-				error: error
-					? { name: error.name, ...(withMessage ? { message: error.message } : {}) }
-					: null,
-			},
-		},
+		data: { version: 1, alert: alertObject(alert, how) },
 	});
 }

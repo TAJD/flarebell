@@ -6,7 +6,7 @@ import type { IncidentState } from "../db/schema";
 import { UNTIL_UNMUTED } from "../lifecycle";
 import { newInText } from "../notifier/render";
 import { MUTE_LENGTHS } from "../services/alert-actions";
-import type { ServiceCtx } from "../services/context";
+import { actorName, type ServiceCtx } from "../services/context";
 import { NotFoundError, ValidationError } from "../services/errors";
 import {
 	ALERT_TABS,
@@ -98,7 +98,7 @@ const STATE_WORDS: Record<IncidentState, string> = {
 
 function stateWords(alert: Pick<AlertRow, "state" | "resolved_at" | "resolved_by">): string {
 	if (alert.state !== "resolved" || alert.resolved_at === null) return STATE_WORDS[alert.state];
-	return alert.resolved_by ? `Resolved by ${alert.resolved_by}` : "Went quiet";
+	return alert.resolved_by ? `Resolved by ${actorName(alert.resolved_by)}` : "Went quiet";
 }
 
 const KIND_WORDS: Record<ErrorKind, { option: string; many: string }> = {
@@ -393,7 +393,7 @@ export function sentence(alert: Told, now: number): Content {
 	const lastOne = html`${errors}${count === 1 ? "," : ", the last one"} ${ago(last, now)}.`;
 	if (state === "resolved") {
 		if (alert.resolved_at === null) return html`Resolved. ${lastOne}`;
-		const how = alert.resolved_by ? `Resolved by ${alert.resolved_by}` : "Went quiet";
+		const how = alert.resolved_by ? `Resolved by ${actorName(alert.resolved_by)}` : "Went quiet";
 		return html`${how} ${ago(alert.resolved_at, now)}. ${errors}.`;
 	}
 	const back = state === "regressed";
@@ -405,7 +405,7 @@ export function sentence(alert: Told, now: number): Content {
 	if (state !== "acked") return html`${lead} ${lastOne}`;
 	const ack = alert.activity.find((entry) => entry.action === "incident.ack");
 	return html`${lead} ${lastOne} ${
-		ack ? html`Acknowledged by ${ack.actor} ${ago(ack.at, now)}.` : "Acknowledged."
+		ack ? html`Acknowledged by ${actorName(ack.actor)} ${ago(ack.at, now)}.` : "Acknowledged."
 	}`;
 }
 
@@ -582,12 +582,12 @@ function happeningLine(line: Happening): Content {
 	if ("emails" in line) return toldLine(line);
 	if ("note" in line) {
 		return html`<li class="action"><p class="said">${line.note.body}</p>
-<p>Note by ${line.note.actor}, ${time(line.at)}</p></li>`;
+<p>Note by ${actorName(line.note.actor)}, ${time(line.at)}</p></li>`;
 	}
 	const what =
 		"moment" in line
 			? MOMENT_WORDS[line.moment.kind]
-			: `${ACTIVITY_WORDS[line.action.action]} by ${line.action.actor}`;
+			: `${ACTIVITY_WORDS[line.action.action]} by ${actorName(line.action.actor)}`;
 	return html`<li class="action">${what}, ${time(line.at)}</li>`;
 }
 

@@ -14,6 +14,20 @@ export interface ServiceCtx {
 export const appsOf = ({ access }: ServiceCtx) =>
 	access === "full" ? null : JSON.stringify(access.apps);
 
+const KEY_ACTOR = "key:";
+
+export const keyActor = (name: string) => KEY_ACTOR + name;
+
+/** The key's name, if a key did it. */
+export const keyName = (actor: string) =>
+	actor.startsWith(KEY_ACTOR) ? actor.slice(KEY_ACTOR.length) : undefined;
+
+/** How a page or an email names who did something. */
+export const actorName = (actor: string) => {
+	const name = keyName(actor);
+	return name === undefined ? actor : `${name} (key)`;
+};
+
 export const now = () => Math.floor(Date.now() / 1000);
 
 export function audit(

@@ -1,6 +1,7 @@
 import type { ErrorInfo } from "@flarebell/shared";
 import type { IncidentState } from "../db/schema";
 import type { NewInVersion, NotificationMessage } from "../incident-types";
+import { actorName } from "../services/context";
 import type { Email } from "./email";
 
 const STACK_LINES = 5;
@@ -190,14 +191,34 @@ const STACK_FORMATS: StackFormat[] = [
 	{ detect: FIREFOX_FRAME, frames: matching(FIREFOX_FRAME) },
 ];
 
-function formatError({ name, message, stack }: ErrorInfo): string {
-	const lines = (stack ?? "").split("\n");
+function framesOf(lines: string[], max: number): string[] {
 	const format = STACK_FORMATS.find(({ detect }) => lines.some((line) => detect.test(line)));
 	const all = format?.frames(lines) ?? [];
-	const picked = format?.newestLast ? all.slice(-STACK_LINES) : all.slice(0, STACK_LINES);
-	return [message ? `${name}: ${message}` : name, ...picked.map((line) => `  ${line.trim()}`)].join(
-		"\n"
-	);
+	const picked = format?.newestLast ? all.slice(-max) : all.slice(0, max);
+	return picked.map((line) => line.trim());
+}
+
+// Intake cuts a longer message here, and may leave up to one character short of it.
+const MESSAGE_CUT_BYTES = 2048 - 3;
+
+/**
+ * The code positions in a stack, without any line of the error's message, which a stack usually
+ * repeats. A message cut at intake can't be told from what follows it, so there are none then.
+ */
+export function stackFrames({ name, message, stack }: ErrorInfo, max: number): string[] {
+	if (new TextEncoder().encode(message).length >= MESSAGE_CUT_BYTES) return [];
+	const first = message.trim().split("\n")[0].trim();
+	const lines = (stack ?? "").split("\n").filter((line) => {
+		const text = line.trim();
+		if (!first || !text) return true;
+		return !(message.includes(text) || text === `${name}: ${first}` || text.endsWith(`: ${first}`));
+	});
+	return framesOf(lines, max);
+}
+
+function formatError({ name, message, stack }: ErrorInfo): string {
+	const picked = framesOf((stack ?? "").split("\n"), STACK_LINES);
+	return [message ? `${name}: ${message}` : name, ...picked.map((line) => `  ${line}`)].join("\n");
 }
 
 function formatGap(min: number): string {
@@ -214,7 +235,7 @@ function reminderText(
 ): string {
 	const when = acked?.at ? ` at ${formatTime(acked.at)}` : "";
 	const who = acked
-		? `${acked.by ?? "Someone"} acknowledged this${when}.`
+		? `${acked.by ? actorName(acked.by) : "Someone"} acknowledged this${when}.`
 		: "Nobody has acknowledged this yet.";
 	const condition = quiet ? "If it stays quiet" : "If errors keep arriving";
 	const next = resolvesAt

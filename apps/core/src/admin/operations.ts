@@ -9,6 +9,7 @@ import {
 	undoResolveAlert,
 	unmuteAlert,
 } from "../services/alert-actions";
+import { ApiKeyId, CreateKey, createKey, listKeys, revokeKey } from "../services/api-keys";
 import type { ServiceCtx } from "../services/context";
 import { ForbiddenError, ValidationError } from "../services/errors";
 import { ALERT_TABS, getAlert, getIncident, IncidentId, listAlerts } from "../services/incidents";
@@ -77,6 +78,13 @@ import {
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
+/** Where the API offers an operation, under /api/v1. */
+export interface ApiRoute {
+	method: "GET" | "POST";
+	path: string;
+	summary: string;
+}
+
 declare const RESULT: unique symbol;
 
 export interface Operation<S extends z.ZodObject = z.ZodObject, R = unknown> {
@@ -86,6 +94,7 @@ export interface Operation<S extends z.ZodObject = z.ZodObject, R = unknown> {
 	readonly forKeys?: boolean;
 	readonly method?: Method;
 	readonly path?: string;
+	readonly api?: ApiRoute;
 	readonly [RESULT]?: R;
 }
 
@@ -98,7 +107,7 @@ function operation<S extends z.ZodObject, R>(
 	name: string,
 	input: S,
 	run: (ctx: ServiceCtx, input: z.output<S>) => Promise<R>,
-	how: { forKeys?: boolean; method?: Method; path?: string } = {}
+	how: { forKeys?: boolean; method?: Method; path?: string; api?: ApiRoute } = {}
 ): Operation<S, R> {
 	const declared: Operation<S, R> = { name, input, ...how };
 	runs.set(declared, run as Run);
@@ -137,31 +146,62 @@ const Note = AlertId.extend({
 });
 const Mute = AlertId.extend({ for: z.literal(MUTE_LENGTHS.map((length) => length.id)) });
 
+const STATUS_TABS = {
+	open: "review",
+	acknowledged: "acked",
+	resolved: "resolved",
+	muted: "muted",
+} as const;
+export const ApiListQuery = z.strictObject({
+	status: z.enum(["open", "acknowledged", "resolved", "muted"]).default("open"),
+	app: z.string().optional(),
+});
+export const listInput = ({ status, app }: z.output<typeof ApiListQuery>) => ({
+	serviceId: app ?? null,
+	tab: STATUS_TABS[status],
+	errorKind: null,
+});
+
+const onAlert = (path: string, summary: string): { forKeys: true; api: ApiRoute } => ({
+	forKeys: true,
+	api: { method: "POST", path: `/alerts/:alertId${path}`, summary },
+});
+
 export const alertOperations = {
 	list: operation(
 		"alert.list",
 		AlertList,
 		(ctx, { serviceId, tab, errorKind }) => listAlerts(ctx, serviceId, tab, errorKind),
-		{ forKeys: true }
+		{ forKeys: true, api: { method: "GET", path: "/alerts", summary: "List alerts" } }
 	),
 	read: operation("alert.read", AlertId, (ctx, { alertId }) => getAlert(ctx, alertId), {
 		forKeys: true,
+		api: { method: "GET", path: "/alerts/:alertId", summary: "Read an alert" },
 	}),
-	ack: operation("alert.ack", AlertId, (ctx, { alertId }) => acknowledgeAlert(ctx, alertId), {
-		forKeys: true,
-	}),
-	resolve: operation("alert.resolve", AlertId, (ctx, { alertId }) => resolveAlert(ctx, alertId), {
-		forKeys: true,
-	}),
+	ack: operation(
+		"alert.ack",
+		AlertId,
+		(ctx, { alertId }) => acknowledgeAlert(ctx, alertId),
+		onAlert("/acknowledge", "Acknowledge an alert")
+	),
+	resolve: operation(
+		"alert.resolve",
+		AlertId,
+		(ctx, { alertId }) => resolveAlert(ctx, alertId),
+		onAlert("/resolve", "Mark an alert as resolved")
+	),
 	undoResolve: operation(
 		"alert.undo_resolve",
 		AlertId,
 		(ctx, { alertId }) => undoResolveAlert(ctx, alertId),
-		{ forKeys: true }
+		onAlert("/undo-resolve", "Undo a resolve")
 	),
-	note: operation("alert.note", Note, (ctx, { alertId, text }) => addNote(ctx, alertId, text), {
-		forKeys: true,
-	}),
+	note: operation(
+		"alert.note",
+		Note,
+		(ctx, { alertId, text }) => addNote(ctx, alertId, text),
+		onAlert("/notes", "Add a note")
+	),
 	mute: operation(
 		"alert.mute",
 		Mute,
@@ -169,11 +209,14 @@ export const alertOperations = {
 			const length = MUTE_LENGTHS.find(({ id }) => id === input.for);
 			return muteAlert(ctx, input.alertId, length?.seconds ?? null);
 		},
-		{ forKeys: true }
+		onAlert("/mute", "Mute an alert")
 	),
-	unmute: operation("alert.unmute", AlertId, (ctx, { alertId }) => unmuteAlert(ctx, alertId), {
-		forKeys: true,
-	}),
+	unmute: operation(
+		"alert.unmute",
+		AlertId,
+		(ctx, { alertId }) => unmuteAlert(ctx, alertId),
+		onAlert("/unmute", "Unmute an alert")
+	),
 };
 
 export const webhookOperations = {
@@ -193,6 +236,12 @@ export const webhookOperations = {
 		method: "POST",
 		path: "/teams/:teamId/webhooks/:webhookId/test",
 	}),
+};
+
+export const apiKeyOperations = {
+	list: operation("api_key.list", None, listKeys),
+	create: operation("api_key.create", CreateKey, createKey),
+	revoke: operation("api_key.revoke", ApiKeyId, revokeKey),
 };
 
 export const operations: readonly Operation[] = [
@@ -218,6 +267,7 @@ export const operations: readonly Operation[] = [
 	}),
 
 	...Object.values(webhookOperations),
+	...Object.values(apiKeyOperations),
 
 	operation("service.list", None, listServices, { method: "GET", path: "/services" }),
 	operation("service.create", CreateService, createService, { method: "POST", path: "/services" }),

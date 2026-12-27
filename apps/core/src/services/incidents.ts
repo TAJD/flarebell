@@ -8,7 +8,7 @@ import { NotFoundError } from "./errors";
 
 export const IncidentId = z.strictObject({ incidentId: z.string() });
 
-const markOf = ({ new_in_version }: { new_in_version: string | null }) =>
+export const markOf = ({ new_in_version }: { new_in_version: string | null }) =>
 	new_in_version === null ? null : (JSON.parse(new_in_version) as NewInVersion);
 
 export async function getIncident(ctx: ServiceCtx, { incidentId }: z.output<typeof IncidentId>) {
@@ -64,6 +64,16 @@ export interface AlertRow {
 	muted_until: number | null;
 	/** JSON. */
 	new_in_version: string | null;
+	service_id: string;
+	fingerprint: string;
+	app_fingerprint: string | null;
+	error_kind: ErrorKind | null;
+	/** Null for an alert not saved since before these were kept. */
+	opened_at: number | null;
+	error_name: string | null;
+	first_seen_version: string | null;
+	/** Whether the app lets error messages leave Flarebell. */
+	share_messages: number;
 	emails: number;
 	sends: number;
 	confirmed: number;
@@ -155,6 +165,10 @@ export function failingNow(
 	return alert.state !== "resolved" && now - alert.last_seen_at < within * 60;
 }
 
+// What the API gives of an alert beside what the pages show.
+const SHARED = `i.service_id, i.fingerprint, i.app_fingerprint, i.error_kind, i.opened_at, i.error_name,
+	i.error_message, i.first_seen_version, s.webhook_messages AS share_messages`;
+
 const sqlList = (states: readonly IncidentState[]) => `(${states.map((s) => `'${s}'`).join(", ")})`;
 
 export async function listAlerts(
@@ -173,8 +187,14 @@ export async function listAlerts(
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service,
 				COALESCE(i.count_since_open, i.count) AS count, i.first_seen_at, i.last_seen_at,
-				i.resolved_at, i.resolved_by, i.error_message, i.resolve_after_min, i.muted_until,
-				i.new_in_version, ${REACH},
+				i.resolved_at, i.resolved_by, i.resolve_after_min, i.muted_until,
+				i.new_in_version, ${REACH}, ${SHARED},
+				(SELECT d.tag FROM deployments d
+					WHERE d.org_id = i.org_id AND d.service_id = i.service_id
+						AND d.environment = i.environment AND d.version_id = i.first_seen_version) AS version_tag,
+				(SELECT a.actor FROM audit_log a
+					WHERE a.org_id = i.org_id AND a.target = i.id AND a.action = 'incident.ack'
+					ORDER BY a.at DESC, a.rowid DESC LIMIT 1) AS acked_by,
 				(SELECT COUNT(*) FROM notifications n
 					WHERE n.org_id = i.org_id AND n.incident_id = i.id
 						AND (n.status = 'sent' OR n.summary_id NOT LIKE 'muted:%')) AS emails
@@ -210,7 +230,10 @@ export async function listAlerts(
 		counts[tabOf(state, muted === 1)] += total;
 	}
 	return {
-		rows: rows.results as unknown as AlertRow[],
+		rows: rows.results as unknown as (AlertRow & {
+			version_tag: string | null;
+			acked_by: string | null;
+		})[],
 		counts,
 		/** Whether any of the app's alerts is for something other than a web request. */
 		otherKinds: otherKinds.results.length > 0,
@@ -247,9 +270,8 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 	const [found, emails, activity, moments, notes, deliveries, failing] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
-				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
-				i.fingerprint, i.app_fingerprint, i.resolved_at, i.resolved_by, i.resolve_after_min,
-				i.muted_until, i.new_in_version, ${REACH}
+				i.first_seen_at, i.last_seen_at, i.sample_r2_key, i.resolved_at, i.resolved_by,
+				i.resolve_after_min, i.muted_until, i.new_in_version, ${REACH}, ${SHARED}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')
@@ -293,12 +315,8 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 		).bind(orgId, id),
 	]);
 	const row = found.results[0] as
-		| (Omit<AlertRow, "emails" | "error_message"> & {
+		| (Omit<AlertRow, "emails"> & {
 				count_since_open: number | null;
-				service_id: string;
-				fingerprint: string;
-				app_fingerprint: string | null;
-				first_seen_version: string | null;
 				sample_r2_key: string | null;
 		  })
 		| undefined;
@@ -311,6 +329,7 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 		total: current?.total ?? row.count,
 		last_seen_at: current?.lastSeenAt ?? row.last_seen_at,
 		behind: !current,
+		current,
 		newInVersion: markOf(row),
 		since: current?.since,
 		version:

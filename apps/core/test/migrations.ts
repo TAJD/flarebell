@@ -16,6 +16,7 @@ import m0015 from "../migrations/0015_incident_mute.sql?raw";
 import m0016 from "../migrations/0016_incident_history.sql?raw";
 import m0017 from "../migrations/0017_webhooks.sql?raw";
 import m0018 from "../migrations/0018_versions.sql?raw";
+import m0019 from "../migrations/0019_api_keys.sql?raw";
 
 export const MIGRATIONS = [
 	m0001,
@@ -36,4 +37,5 @@ export const MIGRATIONS = [
 	m0016,
 	m0017,
 	m0018,
+	m0019,
 ];

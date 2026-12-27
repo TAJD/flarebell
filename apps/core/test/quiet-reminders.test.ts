@@ -9,9 +9,11 @@ import {
 	runInDurableObject,
 } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RecordInput, RuleConfig } from "../src/incident-types";
+import { alertOperations, runOperation } from "../src/admin/operations";
+import { incidentName, type RecordInput, type RuleConfig } from "../src/incident-types";
 import worker from "../src/index";
 import { clearServiceConfig } from "../src/rules-cache";
+import { keyActor, type ServiceCtx } from "../src/services/context";
 import { ahead, emails, notifications, runDue, seedMember, seedService } from "./helpers";
 
 const RULE: RuleConfig = {
@@ -56,7 +58,7 @@ async function setup(overrides: Partial<RuleConfig> = {}, service = "svc") {
 	const rule = { ...RULE, ...overrides };
 	await saveRule(service, rule);
 	const fingerprint = `quiet-${nextId++}`;
-	const stub = env.INCIDENT.getByName(`${service}:${fingerprint}`);
+	const stub = env.INCIDENT.getByName(incidentName("default", service, "production", fingerprint));
 	const input: RecordInput = {
 		incident: {
 			orgId: "default",
@@ -210,5 +212,42 @@ describe("more quiet alerts than the hourly limit", () => {
 		const sent = await emails.sent();
 		expect(sent).toHaveLength(3);
 		expect(sent[2].subject).toBe("3 more alerts, over your hourly limit");
+	});
+});
+
+describe("an alert claimed by a key", () => {
+	const agent: ServiceCtx = {
+		env,
+		orgId: "default",
+		actor: keyActor("agent"),
+		access: { apps: ["svc"], actions: ["alert.ack"] },
+	};
+	const claim = async (alertId: string) =>
+		expect(await runOperation(alertOperations.ack, agent, { alertId })).toBe(true);
+	const claimedBy = { acked: { by: "key:agent" } };
+
+	it("is still reminded when it goes quiet", async () => {
+		const { stub, record, wake } = await setup();
+		const { incidentId } = await record();
+		await claim(incidentId);
+		await runDue(stub);
+
+		await wake();
+
+		expect(await transitions()).toEqual(["open", "still_open"]);
+		expect((await notifications.sent())[1]).toMatchObject({ reminder: claimedBy });
+	});
+
+	it("is still reminded when it keeps failing", async () => {
+		const { stub, record } = await setup();
+		const { incidentId } = await record();
+		await claim(incidentId);
+		await runDue(stub);
+
+		advance(DAY);
+		await record();
+
+		expect(await transitions()).toEqual(["open", "still_firing"]);
+		expect((await notifications.sent())[1]).toMatchObject({ reminder: claimedBy });
 	});
 });

@@ -5,6 +5,7 @@ import { version } from "../../../package.json";
 import { notFoundPage } from "./admin/not-found";
 import { admin } from "./admin/routes";
 import { verify } from "./admin/verify";
+import { api } from "./api/routes";
 import { consumeErrorEvents } from "./consumer";
 import type { Env } from "./env";
 import { serviceErrorResponse } from "./http/error-adapter";
@@ -28,7 +29,7 @@ app.onError((err, c) => {
 	return c.json({ error: "Internal Server Error" }, 500);
 });
 
-const isApi = (path: string) => path === "/v1" || path.startsWith("/v1/");
+const isApi = (path: string) => /^\/(v1|api)(\/|$)/.test(path);
 
 app.notFound((c) => {
 	if (
@@ -46,6 +47,7 @@ app.get("/health", (c) => c.json({ ok: true, version }));
 app.route("/admin", admin);
 app.route("/verify", verify);
 app.route("/v1", ingest);
+app.route("/api", api);
 
 const isQueue = (queue: string, base: string) => queue === base || queue.endsWith(`-${base}`);
 

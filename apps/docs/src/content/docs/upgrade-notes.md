@@ -8,10 +8,25 @@ Read the section for every version between yours and the one you're moving to, t
 
 ## Next version
 
-**What you must do:** the usual upgrade, which includes a database migration.
+**What you must do:** the usual upgrade, which includes a database migration. If you deploy
+with your own `wrangler.production.toml`, also add this to it, which limits each API key to 60
+requests a minute. Without it the API still works, with no limit.
+
+```toml
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+```
 
 **What's new:**
 
+- A tool or a coding agent can read alerts and take them through an API, with a key you make
+  from **Keys for tools and agents** on the Apps page. A key works only for the apps and the
+  actions you choose.
 - An alert can say that its error is [new in a version](/flarebell/alerts/#new-in-a-version)
   of your app, if the app [sends one](/flarebell/send-other/#send-a-version). Flarebell starts
   to learn versions when you upgrade, so the first one it hears from marks nothing.
