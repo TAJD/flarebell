@@ -6,6 +6,7 @@ import type { Env } from "../../src/env";
 const TEAM_DOMAIN = "team.cloudflareaccess.com";
 const AUD = "flarebell-admin";
 const CERTS_URL = `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`;
+export const HOOKS = "https://hooks.example.net/";
 
 // The Worker keeps its real Access check: the harness sends its outbound requests through this
 // process's fetch, so the certificates it asks for are the ones for our test key.
@@ -13,10 +14,15 @@ async function testAccess(): Promise<string> {
 	const keys = await generateKeyPair("RS256");
 	const jwk = { ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256" };
 	const realFetch = globalThis.fetch;
-	globalThis.fetch = async (input, init) =>
-		String(input instanceof Request ? input.url : input) === CERTS_URL
-			? Response.json({ keys: [jwk] })
-			: realFetch(input, init);
+	globalThis.fetch = async (input, init) => {
+		const url = String(input instanceof Request ? input.url : input);
+		if (url === CERTS_URL) return Response.json({ keys: [jwk] });
+		// The webhooks the tests add: none of them is a real address.
+		if (url.startsWith(HOOKS)) {
+			return new Response(null, { status: url.includes("failing") ? 500 : 204 });
+		}
+		return realFetch(input, init);
+	};
 	return new SignJWT({ email: "admin@example.com" })
 		.setProtectedHeader({ alg: "RS256", kid: "k1" })
 		.setIssuer(`https://${TEAM_DOMAIN}`)

@@ -28,8 +28,10 @@ import {
 	tick,
 	undoResolve,
 	unmute,
+	webhookEvent,
 } from "./lifecycle";
 import { reportSelf } from "./notifier/self";
+import { type WebhookEvent, WebhookOutbox } from "./notifier/webhook-outbox";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 
 const SYNC_INTERVAL_SEC = 5 * 60;
@@ -56,7 +58,8 @@ type Moment = Pick<IncidentHistoryRow, "id" | "kind" | "at">;
 const now = () => Math.floor(Date.now() / 1000);
 
 export class Incident extends DurableObject<Env> {
-	private flushing: Promise<void> = Promise.resolve();
+	private flushing: Promise<unknown> = Promise.resolve();
+	private readonly webhooks: WebhookOutbox;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -69,6 +72,7 @@ export class Incident extends DurableObject<Env> {
 		ctx.storage.sql.exec(
 			"CREATE TABLE IF NOT EXISTS moments (seq INTEGER PRIMARY KEY AUTOINCREMENT, moment TEXT NOT NULL)"
 		);
+		this.webhooks = new WebhookOutbox(ctx.storage, env);
 	}
 
 	async record(input: RecordInput): Promise<RecordResult> {
@@ -85,12 +89,12 @@ export class Incident extends DurableObject<Env> {
 				count
 			);
 		}
-		this.queue(s, email);
+		let opened: Email | undefined;
 		if (uncounted.length > 0) {
 			const seconds = uncounted.map((u) => u.second);
-			const messageId = this.openIfOverThreshold(s, at, Math.min(...seconds), Math.max(...seconds));
-			this.keepMoment(before, s.state, at, messageId);
+			opened = this.openIfOverThreshold(s, at, Math.min(...seconds), Math.max(...seconds));
 		}
+		this.keepMoment(before, s.state, at, this.tell(before, s, email ?? opened, at));
 
 		this.save(s);
 		await this.flush();
@@ -109,7 +113,10 @@ export class Incident extends DurableObject<Env> {
 
 	async ack(by?: string): Promise<boolean> {
 		const s = this.load();
-		if (!s || !acknowledge(s, by, now())) return false;
+		const before = s?.state;
+		const at = now();
+		if (!s || !acknowledge(s, by, at)) return false;
+		this.tell(before as IncidentState, s, undefined, at);
 		this.save(s);
 		await this.flush();
 		return true;
@@ -117,7 +124,10 @@ export class Incident extends DurableObject<Env> {
 
 	async resolve(by?: string): Promise<boolean> {
 		const s = this.load();
-		if (!s || !resolve(s, now(), by)) return false;
+		const before = s?.state;
+		const at = now();
+		if (!s || !resolve(s, at, by)) return false;
+		this.tell(before as IncidentState, s, undefined, at);
 		this.clearCounts();
 		this.save(s);
 		await this.flush();
@@ -126,7 +136,10 @@ export class Incident extends DurableObject<Env> {
 
 	async undoResolve(): Promise<boolean> {
 		const s = this.load();
-		if (!s || !undoResolve(s, now())) return false;
+		const before = s?.state;
+		const at = now();
+		if (!s || !undoResolve(s, at)) return false;
+		this.tell(before as IncidentState, s, undefined, at);
 		this.save(s);
 		await this.flush();
 		return true;
@@ -195,10 +208,18 @@ export class Incident extends DurableObject<Env> {
 		const email = tick(s, at);
 		// Not told by the email: a muted alert resolves without one.
 		if (isActive(was) && s.state === "resolved") this.clearCounts();
-		this.keepMoment(was, s.state, at, this.queue(s, email));
+		this.keepMoment(was, s.state, at, this.tell(was, s, email, at));
 		this.save(s);
-		// Only here: a person or a new error must not wait for the bucket.
-		await this.flush(true);
+		// Only here: a person or a new error must not wait for the bucket, or for a webhook.
+		if (!(await this.flush(true))) return;
+		const latest = this.load();
+		if (!latest) return;
+		await this.webhooks.run({
+			id: latest.id,
+			incident: latest.incident,
+			muted: latest.mutedUntil !== undefined && latest.mutedUntil > now(),
+		});
+		await this.scheduleAlarm();
 	}
 
 	private async currentConfig(s: Stored): Promise<ServiceConfig | undefined> {
@@ -242,7 +263,7 @@ export class Incident extends DurableObject<Env> {
 		this.ctx.storage.sql.exec("DELETE FROM buckets");
 	}
 
-	private openIfOverThreshold(s: Stored, at: number, from: number, to: number): string | undefined {
+	private openIfOverThreshold(s: Stored, at: number, from: number, to: number): Email | undefined {
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM buckets WHERE second < ?", oldestCounted(at));
 		if (!s.rule.enabled) return;
@@ -265,40 +286,64 @@ export class Incident extends DurableObject<Env> {
 		const { count } = sql
 			.exec<{ count: number }>("SELECT SUM(count) AS count FROM buckets WHERE second >= ?", since)
 			.one();
-		return this.queue(s, open(s, { since, count }, at));
+		return open(s, { since, count }, at);
 	}
 
-	/** Returns the message's id, if there is one to send. */
-	private queue(s: Stored, email: Email | undefined): string | undefined {
-		if (!email || s.muted) return;
-		const message: NotificationMessage = {
-			id: crypto.randomUUID(),
-			...email,
-			incident: { ...s.incident, id: s.id, ...email.incident },
+	/**
+	 * Keeps the email and the webhook event a change calls for, under one id, which it returns so
+	 * that the moment can share it.
+	 */
+	private tell(before: IncidentState, s: Stored, email: Email | undefined, at: number): string {
+		const id = crypto.randomUUID();
+		// The app doesn't alert from this environment.
+		if (s.muted) return id;
+		if (email) {
+			const message: NotificationMessage = {
+				id,
+				...email,
+				incident: { ...s.incident, id: s.id, ...email.incident },
+			};
+			this.ctx.storage.sql.exec("INSERT INTO outbox (message) VALUES (?)", JSON.stringify(message));
+		}
+		const type = webhookEvent(before, s, email?.transition);
+		if (type) this.webhooks.keep({ id, type, at, alert: this.asSent(s) });
+		return id;
+	}
+
+	private asSent({ incident, ...s }: Stored): WebhookEvent["alert"] {
+		return {
+			title: incident.title,
+			state: s.state,
+			kind: incident.errorKind ?? "request",
+			app: { id: incident.serviceId, name: incident.serviceName },
+			environment: incident.environment,
+			fingerprint: incident.appFingerprint ?? incident.fingerprint,
+			count: s.count,
+			openedAt: s.openedAt,
+			firstSeenAt: s.firstSeenAt,
+			lastSeenAt: s.lastSeenAt,
+			firstSeenVersion: s.firstSeenVersion,
+			error: s.error && { name: s.error.name, message: s.error.message },
 		};
-		this.ctx.storage.sql.exec("INSERT INTO outbox (message) VALUES (?)", JSON.stringify(message));
-		return message.id;
 	}
 
 	/** Kept here until D1 has it. It takes its email's id, so that the two show as one. */
-	private keepMoment(
-		before: IncidentState,
-		after: IncidentState,
-		at: number,
-		id: string = crypto.randomUUID()
-	): void {
+	private keepMoment(before: IncidentState, after: IncidentState, at: number, id: string): void {
 		const kind = momentOf(before, after);
 		if (!kind) return;
 		const moment: Moment = { id, kind, at };
 		this.ctx.storage.sql.exec("INSERT INTO moments (moment) VALUES (?)", JSON.stringify(moment));
 	}
 
-	private flush(renew = false): Promise<void> {
-		this.flushing = this.flushing.catch(() => {}).then(() => this.syncAndSend(renew));
-		return this.flushing;
+	/** False if D1 or the queue failed, which is retried. */
+	private flush(renew = false): Promise<boolean> {
+		const flushed = this.flushing.catch(() => {}).then(() => this.syncAndSend(renew));
+		this.flushing = flushed;
+		return flushed;
 	}
 
-	private async syncAndSend(renew: boolean): Promise<void> {
+	private async syncAndSend(renew: boolean): Promise<boolean> {
+		let sent = true;
 		try {
 			const s = this.load();
 			// Read before the write: an email queued during it must wait for its moment to be saved.
@@ -309,7 +354,7 @@ export class Incident extends DurableObject<Env> {
 				!(await this.syncToD1(s))
 			) {
 				await this.forget();
-				return;
+				return true;
 			}
 			for (const { seq, message } of emails) {
 				await this.env.NOTIFICATIONS.send(JSON.parse(message));
@@ -320,6 +365,7 @@ export class Incident extends DurableObject<Env> {
 				latest.retryAt = undefined;
 			});
 		} catch (err) {
+			sent = false;
 			const retries = this.load()?.retries ?? 0;
 			if (retries === 0 || retries >= MAX_RETRIES) await reportSelf(this.env, "incident", err);
 			else console.error("flushing an incident failed", { err: String(err) });
@@ -335,6 +381,7 @@ export class Incident extends DurableObject<Env> {
 		}
 		if (renew) await this.renewSample();
 		await this.scheduleAlarm();
+		return sent;
 	}
 
 	private async renewSample(): Promise<void> {
@@ -372,6 +419,7 @@ export class Incident extends DurableObject<Env> {
 		this.ctx.storage.sql.exec("DELETE FROM buckets");
 		this.ctx.storage.sql.exec("DELETE FROM outbox");
 		this.ctx.storage.sql.exec("DELETE FROM moments");
+		this.webhooks.clear();
 		await this.ctx.storage.deleteAlarm();
 	}
 
@@ -491,6 +539,9 @@ export class Incident extends DurableObject<Env> {
 		if (!s) return;
 		const due: number[] = [];
 		if (s.retryAt !== undefined) due.push(s.retryAt);
+		// Sent only after a flush succeeds, so while one is failing they wait for its retry.
+		const webhook = s.retries === 0 ? this.webhooks.nextDueAt() : undefined;
+		if (webhook !== undefined) due.push(webhook);
 		const next = nextDueAt(s);
 		if (next !== undefined) due.push(next);
 		if (isActive(s.state) && s.retries === 0 && s.total > s.syncedTotal) {

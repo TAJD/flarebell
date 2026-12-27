@@ -72,6 +72,8 @@ describe("configure.mjs", () => {
 
 		expect(config.main).toBe("worker.js");
 		expect(config.no_bundle).toBe(true);
+		// Without it, a webhook's request to the same Cloudflare zone skips the zone's own rules.
+		expect(config.compatibility_flags).toEqual(["global_fetch_strictly_public"]);
 		expect(config.account_id).toBe(VALUES.accountId);
 		expect(config.workers_dev).toBe(false);
 		expect(config.routes).toEqual([{ pattern: VALUES.hostname, custom_domain: true }]);

@@ -1,4 +1,5 @@
-import { env } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import type { Incident } from "../src/incident";
 import type { NotificationMessage, QueuedEvent } from "../src/incident-types";
 import type { Email } from "../src/notifier/email";
 
@@ -13,6 +14,18 @@ export const notifications = env.NOTIFICATIONS as unknown as Recorder<Notificati
 export const emails = env.EMAIL as unknown as Recorder<
 	Email & { from: { name: string; email: string }; headers: Record<string, string> }
 >;
+
+/**
+ * A time for a faked clock, a day ahead of the real one, so that no alarm set by it runs by itself.
+ * A webhook event makes an alarm due at once, which would otherwise run while a test is looking.
+ */
+export const ahead = () => Date.now() + 86_400_000;
+
+/** Runs the alarm that a change to an alert leaves due at once, if there is one. */
+export async function runDue(stub: DurableObjectStub<Incident>): Promise<void> {
+	const at = await runInDurableObject(stub, (_, state) => state.storage.getAlarm());
+	if (at !== null && at <= Date.now()) await runDurableObjectAlarm(stub);
+}
 
 export async function seedService(id = "svc", org = "default"): Promise<void> {
 	await env.DB.batch([

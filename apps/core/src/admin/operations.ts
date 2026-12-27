@@ -66,6 +66,14 @@ import {
 	UpdateTeam,
 	updateTeam,
 } from "../services/teams";
+import {
+	AddWebhook,
+	addWebhook,
+	listWebhooks,
+	removeWebhook,
+	testWebhook,
+	WebhookId,
+} from "../services/webhooks";
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
@@ -168,6 +176,25 @@ export const alertOperations = {
 	}),
 };
 
+export const webhookOperations = {
+	list: operation("webhook.list", TeamId, listWebhooks, {
+		method: "GET",
+		path: "/teams/:teamId/webhooks",
+	}),
+	add: operation("webhook.add", AddWebhook, addWebhook, {
+		method: "POST",
+		path: "/teams/:teamId/webhooks",
+	}),
+	remove: operation("webhook.remove", WebhookId, removeWebhook, {
+		method: "DELETE",
+		path: "/teams/:teamId/webhooks/:webhookId",
+	}),
+	test: operation("webhook.test", WebhookId, testWebhook, {
+		method: "POST",
+		path: "/teams/:teamId/webhooks/:webhookId/test",
+	}),
+};
+
 export const operations: readonly Operation[] = [
 	operation("team.list", None, listTeams, { method: "GET", path: "/teams" }),
 	operation("team.create", CreateTeam, createTeam, { method: "POST", path: "/teams" }),
@@ -189,6 +216,8 @@ export const operations: readonly Operation[] = [
 		method: "DELETE",
 		path: "/teams/:teamId/members/:memberId",
 	}),
+
+	...Object.values(webhookOperations),
 
 	operation("service.list", None, listServices, { method: "GET", path: "/services" }),
 	operation("service.create", CreateService, createService, { method: "POST", path: "/services" }),

@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
 import type { Env } from "../../src/env";
 import { expect, freshData, press, test } from "./fixtures";
-import { ALERTS, LONG_NAME, MUTED, seed, VERIFY } from "./seed";
+import { ALERTS, LONG_HOOK, LONG_NAME, MUTED, seed, VERIFY } from "./seed";
 
 const MAX_BYTES = 24_000;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -141,6 +141,15 @@ test.describe("with apps and alerts", () => {
 			see: "To oncall@example.com",
 		},
 		{
+			name: "alert with its webhooks opened",
+			open: async (page) => {
+				const response = await page.goto("/admin/alerts/open");
+				await page.locator("summary", { hasText: "Alert acknowledged" }).click();
+				return response;
+			},
+			see: "Webhook PagerDuty",
+		},
+		{
 			name: "note added",
 			open: at("/admin/alerts/open?notice=noted"),
 			see: "Note added.",
@@ -228,6 +237,39 @@ test.describe("with apps and alerts", () => {
 			name: "privacy level saved",
 			open: at("/admin/apps/my-api?saved=privacy"),
 			see: "Privacy level saved",
+		},
+		{
+			name: "add a webhook",
+			open: at("/admin/apps/my-api/webhooks/new"),
+			see: "Starts with https://",
+		},
+		{
+			name: "add a webhook with errors",
+			open: submit("/admin/apps/my-api/webhooks/new", "Add webhook"),
+			see: "There is a problem",
+			status: 422,
+		},
+		{
+			name: "webhook added",
+			open: submit("/admin/apps/my-api/webhooks/new", "Add webhook", async (page) => {
+				await page.getByLabel("Name", { exact: true }).fill("Chat");
+				await page.getByLabel("Address").fill("https://hooks.example.net/chat");
+			}),
+			see: /^whsec_/,
+		},
+		{
+			name: "webhook test failed",
+			open: async (page) => {
+				await page.goto("/admin/apps/my-api");
+				await press(page, `Send a test to ${LONG_HOOK}`);
+				return page.goto(page.url());
+			},
+			see: "it answered 500",
+		},
+		{
+			name: "webhook removed",
+			open: at("/admin/apps/my-api?webhook=removed"),
+			see: "Webhook removed.",
 		},
 		{ name: "app nobody hears from", open: at("/admin/apps/my-shop"), see: "Nobody gets alerts" },
 		{ name: "outside app without a key", open: at("/admin/apps/outside-new"), see: "Public key" },

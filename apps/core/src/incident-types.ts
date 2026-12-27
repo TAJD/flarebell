@@ -93,3 +93,11 @@ export interface SummaryMessage {
 }
 
 export type QueuedNotification = NotificationMessage | SummaryMessage;
+
+export type WebhookEventType =
+	| "alert.opened"
+	| "alert.still_failing"
+	| "alert.still_open"
+	| "alert.reopened"
+	| "alert.acknowledged"
+	| "alert.resolved";

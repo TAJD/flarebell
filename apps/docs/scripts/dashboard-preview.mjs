@@ -75,6 +75,10 @@ const detail = {
 		},
 	],
 	activity: [],
+	moments: [],
+	notes: [],
+	deliveries: [],
+	failingWebhooks: [],
 };
 
 const page = await renderAlerts({

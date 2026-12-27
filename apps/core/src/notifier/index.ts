@@ -113,13 +113,15 @@ async function reportNobody(env: Env, message: NotificationMessage): Promise<voi
 	console.warn("an alert reached nobody", { serviceName });
 	const team = await env.DB.prepare(
 		`SELECT t.name AS team,
-			(SELECT COUNT(*) FROM team_members m WHERE m.org_id = s.org_id AND m.team_id = s.team_id) AS members
+			(SELECT COUNT(*) FROM team_members m WHERE m.org_id = s.org_id AND m.team_id = s.team_id) AS members,
+			EXISTS (SELECT 1 FROM webhooks w WHERE w.org_id = s.org_id AND w.team_id = s.team_id) AS hooked
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? AND s.id = ?`
 	)
 		.bind(orgId, serviceId)
-		.first<{ team: string; members: number }>();
-	if (!team) return;
+		.first<{ team: string; members: number; hooked: number }>();
+	// A team with a webhook has someone to tell.
+	if (!team || team.hooked) return;
 	await emailOperator(env, `nobody:${serviceId}`, renderNobody(message, team, env.PUBLIC_URL));
 }
 

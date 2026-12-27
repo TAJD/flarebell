@@ -13,6 +13,8 @@ const fields = {
 	workerScript: z.string().trim().min(1).max(100).nullable(),
 	alertEnvironments: z.array(z.string().trim().min(1).max(50)).max(20),
 	privacy: z.enum(PRIVACY_LEVELS),
+	/** Whether webhooks are sent the error message, which is text from outside. */
+	webhookMessages: z.boolean(),
 };
 
 export const ServiceId = z.strictObject({ serviceId: z.string() });
@@ -21,6 +23,7 @@ export const CreateService = z.strictObject({
 	workerScript: fields.workerScript.default(null),
 	alertEnvironments: fields.alertEnvironments.default(["production"]),
 	privacy: fields.privacy.default("standard"),
+	webhookMessages: fields.webhookMessages.default(false),
 });
 export const UpdateService = z.strictObject(fields).partial().extend(ServiceId.shape);
 
@@ -33,6 +36,7 @@ const toService = (row: ServiceRow) => ({
 	workerScript: row.worker_script,
 	alertEnvironments: JSON.parse(row.alert_environments_json) as string[],
 	privacy: row.privacy,
+	webhookMessages: row.webhook_messages === 1,
 	createdAt: row.created_at,
 	updatedAt: row.updated_at,
 });
@@ -63,8 +67,8 @@ export const serviceStatements = (
 ) => [
 	ctx.env.DB.prepare(
 		`INSERT INTO services (id, org_id, team_id, name, worker_script, alert_environments_json,
-			privacy, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			privacy, webhook_messages, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	).bind(
 		serviceId,
 		ctx.orgId,
@@ -73,6 +77,7 @@ export const serviceStatements = (
 		input.workerScript,
 		JSON.stringify(input.alertEnvironments),
 		input.privacy,
+		Number(input.webhookMessages),
 		at,
 		at
 	),
@@ -98,7 +103,7 @@ export async function updateService(
 		ctx.env.DB.batch([
 			ctx.env.DB.prepare(
 				`UPDATE services SET team_id = ?, name = ?, worker_script = ?, alert_environments_json = ?,
-					privacy = ?, updated_at = ?
+					privacy = ?, webhook_messages = ?, updated_at = ?
 				WHERE org_id = ? AND id = ?`
 			).bind(
 				next.teamId,
@@ -106,6 +111,7 @@ export async function updateService(
 				next.workerScript,
 				JSON.stringify(next.alertEnvironments),
 				next.privacy,
+				Number(next.webhookMessages),
 				now(),
 				ctx.orgId,
 				serviceId
@@ -131,7 +137,7 @@ export async function deleteService(ctx: ServiceCtx, { serviceId }: z.output<typ
 	const { DB } = ctx.env;
 	const integrationIds = await integrationIdsOf(DB, ctx.orgId, serviceId);
 	await DB.batch([
-		...["notifications", "incident_history"].map((table) =>
+		...["notifications", "incident_history", "webhook_deliveries"].map((table) =>
 			DB.prepare(
 				`DELETE FROM ${table} WHERE org_id = ?1 AND incident_id IN
 					(SELECT id FROM incidents WHERE org_id = ?1 AND service_id = ?2)`

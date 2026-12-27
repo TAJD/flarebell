@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Env } from "../src/env";
 import type { Incident } from "../src/incident";
 import type { RecordInput, RuleConfig } from "../src/incident-types";
-import { notifications, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedService } from "./helpers";
 
 const RULE: RuleConfig = {
 	count: 2,
@@ -42,7 +42,11 @@ function setup(rule: Partial<RuleConfig> = {}, serviceId = "svc") {
 		muted: false,
 		events: [{ count, timestamp: seconds(), error: ERROR }],
 	});
-	const record = (count = 1) => stub.record(input(count));
+	const record = async (count = 1) => {
+		const result = await stub.record(input(count));
+		await runDue(stub);
+		return result;
+	};
 	const inObject = <T>(run: (object: Incident, state: DurableObjectState) => T) =>
 		runInDurableObject(stub, run);
 	const save = async () => {
@@ -100,6 +104,7 @@ function setup(rule: Partial<RuleConfig> = {}, serviceId = "svc") {
 beforeAll(() => seedService());
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(ahead());
 	await notifications.reset();
 });
 afterEach(() => {
@@ -208,11 +213,11 @@ describe("an answer about an alert", () => {
 	});
 
 	it("does not wait for the sample when an error arrives and it is due", async () => {
-		const { opened, holdReads, record } = setup();
+		const { opened, holdReads, stub, input } = setup();
 		await opened();
 		advance(7 * DAY);
 		const { reading, release } = await holdReads();
-		expect(await Promise.race([record(), reading])).toMatchObject({ state: "open" });
+		expect(await Promise.race([stub.record(input(1)), reading])).toMatchObject({ state: "open" });
 		release();
 	});
 });

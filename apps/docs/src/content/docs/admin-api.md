@@ -79,6 +79,26 @@ curl -X PATCH "$FB/services/$SERVICE_ID" \
   -d '{"privacy": "masked"}'
 ```
 
+## Webhooks
+
+[Webhooks](/flarebell/webhooks/) belong to a team. Add one with a `name` and an `https` address.
+The response has its `secret`, which nothing returns again:
+
+```bash
+curl -X POST "$FB/teams/$TEAM_ID/webhooks" \
+  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "PagerDuty", "url": "https://pager.example.com/flarebell"}'
+```
+
+`GET` the same path to list them, with each one's host and latest result. `DELETE`
+`$FB/teams/$TEAM_ID/webhooks/<webhook id>` removes one, and `POST` to
+`$FB/teams/$TEAM_ID/webhooks/<webhook id>/test`, with a body of `{}`, sends a test.
+
+To send error messages to an app's team's webhooks, `PATCH` the app with
+`{"webhookMessages": true}`. An integration key can't manage webhooks.
+
 ## Rotate a key or stop an integration
 
 An integration holds up to two keys, so you can rotate without downtime: add the new key on

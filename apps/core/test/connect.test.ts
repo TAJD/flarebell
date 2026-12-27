@@ -915,7 +915,7 @@ describe("an app's privacy level", () => {
 			"SELECT * FROM audit_log WHERE target = ? AND action = 'service.update'",
 			id
 		);
-		expect(entry.detail_json).toBe('{"privacy":"location"}');
+		expect(entry.detail_json).toBe('{"privacy":"location","webhookMessages":false}');
 	});
 
 	it("turns away a level that doesn't exist, another site and a missing app", async () => {

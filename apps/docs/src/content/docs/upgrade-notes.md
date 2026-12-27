@@ -12,6 +12,8 @@ Read the section for every version between yours and the one you're moving to, t
 
 **What's new:**
 
+- A team can have alerts [sent to a webhook](/flarebell/webhooks/), such as a paging service.
+  Earlier versions send no webhooks, and none are sent until you add one.
 - You can [add notes to an alert](/flarebell/alerts/#notes-and-the-timeline), and its page shows
   when it opened, came back and resolved by itself, even when nobody was emailed. For alerts
   from before you upgrade, only what was emailed is shown.

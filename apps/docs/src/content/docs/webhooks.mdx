@@ -1,0 +1,145 @@
+---
+title: Send alerts to a webhook
+description: Have Flarebell tell another tool, such as a paging service, when an alert opens, changes or ends.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import pagerduty from "../../examples/pagerduty-worker.js?raw";
+
+A webhook is an address of yours that Flarebell sends each change of an alert to, as JSON. Use one
+to page whoever is on call, or to post to your own tools. Emails carry on as before.
+
+## Add a webhook
+
+Webhooks belong to a team: every app the team owns sends its alerts to them. Open an app under
+**Apps**, find **Webhooks** under **Who gets alerts**, and press **Add a webhook**. Give it a name
+and its address.
+
+The address must start with `https://`. Flarebell then shows the signing secret, once. Give it to
+the receiver. If you lose it, remove the webhook and add it again. A team can have five.
+
+**Send a test** sends a made-up alert of type `alert.test` straight away, once, and says whether
+it was accepted. **Remove** stops anything more from being sent, including events still waiting.
+
+After this, Flarebell shows only the address's host. Treat the full address as a secret too if
+your receiver puts a token in it.
+
+The [admin API](/flarebell/admin-api/#webhooks) does the same.
+
+## Events
+
+| `type` | Sent when |
+| --- | --- |
+| `alert.opened` | An alert opens. |
+| `alert.still_failing` | It's still getting errors, when a reminder email would be due. |
+| `alert.still_open` | It's been quiet for a day and nobody has resolved it. |
+| `alert.acknowledged` | Someone acknowledges it. |
+| `alert.resolved` | It's resolved, by itself or by a person. |
+| `alert.reopened` | A resolved alert comes back, or someone undoes a resolve. |
+| `alert.test` | Someone presses **Send a test**. |
+
+While an alert is [muted](/flarebell/alerts/#mute), only `alert.acknowledged` and `alert.resolved`
+are sent, so that nothing stays open at your end. An environment the app doesn't alert from sends
+nothing.
+
+## What is sent
+
+A `POST` with a JSON body:
+
+```json
+{
+	"type": "alert.opened",
+	"timestamp": "2027-01-05T09:30:00.000Z",
+	"data": {
+		"version": 1,
+		"alert": {
+			"id": "8f14e45f-ceea-467a-9b8e-5f0d2b6c1a11",
+			"url": "https://flarebell.example.com/admin/alerts/8f14e45f-ceea-467a-9b8e-5f0d2b6c1a11",
+			"title": "TypeError in GET /orders/:id",
+			"status": "open",
+			"kind": "request",
+			"app": { "id": "3c59dc04", "name": "shop" },
+			"environment": "production",
+			"fingerprint": "a87ff679a2f3e71d",
+			"count": 5,
+			"opened_at": "2027-01-05T09:30:00.000Z",
+			"first_seen_at": "2027-01-05T09:28:12.000Z",
+			"last_seen_at": "2027-01-05T09:30:00.000Z",
+			"first_seen_version": "v1.4.0",
+			"error": { "name": "TypeError" }
+		}
+	}
+}
+```
+
+- `timestamp` is when the change happened. Times are ISO 8601 in UTC, and `null` when unknown.
+- `status` is `open`, `acknowledged` or `resolved`.
+- `fingerprint` is the one the alert's page shows.
+- `first_seen_version` is a version's tag, or its id if it has no tag, or `null`.
+- `error` is `null` when the alert has none.
+
+No one's email address and no stack trace are sent.
+
+### Error messages
+
+`error.message` is left out unless you turn on **Include error messages in webhooks** under
+**Privacy** on the app's page. It's sent after the app's
+[privacy level](/flarebell/personal-data/#keep-less-from-each-error) has been applied. The message
+is text from your app's errors, which can hold whatever a visitor typed: don't trust it, and
+don't run it or show it as HTML.
+
+### Changes to the format
+
+While `data.version` is `1`, fields and event types may be added, and nothing is renamed, removed
+or given another meaning. Ignore what you don't know. A change that would break a receiver gets a
+new version number.
+
+## Check the signature
+
+Requests follow [Standard Webhooks 1.0](https://www.standardwebhooks.com/), so its libraries can
+check them. Each has three headers:
+
+| Header | Value |
+| --- | --- |
+| `webhook-id` | The event's id. The same on every attempt. |
+| `webhook-timestamp` | When this attempt was sent, in seconds since 1970. |
+| `webhook-signature` | `v1,` and a signature in base64. |
+
+To check it yourself:
+
+1. Take the part of the secret after `whsec_` and decode it from base64. That is the key.
+2. Join the `webhook-id`, the `webhook-timestamp` and the raw body with full stops:
+   `id.timestamp.body`.
+3. Make the HMAC-SHA256 of that with the key, and compare it, in base64, with the signature.
+4. Turn away a timestamp more than a few minutes old.
+
+## Retries and order
+
+Answer with a `2xx` status within 15 seconds. Anything else counts as a failure, including a
+redirect, which Flarebell doesn't follow.
+
+A failed event is sent again after 30 seconds, then after a longer wait each time, up to an hour
+between attempts. After 24 hours Flarebell gives up on it. After six failed attempts it emails the
+operator.
+
+One address gets an alert's events in order: the next waits until the one before has been accepted
+or given up. A failing address doesn't delay your emails or your other webhooks. Events of
+different alerts can arrive in any order.
+
+An event can arrive more than once, for example if your answer is lost. Ignore a `webhook-id` you
+have already handled.
+
+The alert's page lists each webhook under **What happened**, with its result and, if it failed,
+why. The app's page shows each webhook's latest result.
+
+## Example: PagerDuty
+
+This Worker checks the signature and passes each event to PagerDuty's Events API v2. An alert
+becomes one PagerDuty incident, which is acknowledged and resolved along with it.
+
+<Code code={pagerduty} lang="js" title="worker.js" />
+
+1. In PagerDuty, add an **Events API v2** integration to a service and copy its integration key.
+2. Deploy the Worker, and set `PAGERDUTY_ROUTING_KEY` with `wrangler secret put`.
+3. In Flarebell, add a webhook with the Worker's address.
+4. Set the secret Flarebell shows as `FLAREBELL_SECRET`, the same way.

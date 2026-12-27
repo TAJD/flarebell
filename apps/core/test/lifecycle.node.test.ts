@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentState } from "../src/db/schema";
-import type { IncidentEvent, RuleConfig } from "../src/incident-types";
+import type { IncidentEvent, RuleConfig, Transition } from "../src/incident-types";
 import {
 	type Alert,
 	acknowledge,
@@ -21,6 +21,7 @@ import {
 	UNTIL_UNMUTED,
 	undoResolve,
 	unmute,
+	webhookEvent,
 } from "../src/lifecycle";
 
 const T = 1_800_000_000;
@@ -619,5 +620,36 @@ describe("a muted alert", () => {
 		expect(isOldAndOver(a, T + 1000 * DAY)).toBe(false);
 		unmute(a, T + DAY);
 		expect(isOldAndOver(a, T + 1000 * DAY)).toBe(true);
+	});
+});
+
+describe("what a webhook is told", () => {
+	const told = (before: IncidentState, after: IncidentState, email?: Transition, muted = false) =>
+		webhookEvent(before, alert(after, muted ? { mutedUntil: T + 60 } : {}), email);
+	const CASES: [IncidentState, IncidentState, Transition | undefined, string | undefined][] = [
+		["observing", "observing", undefined, undefined],
+		["observing", "open", "open", "alert.opened"],
+		["expired", "open", "open", "alert.opened"],
+		["resolved", "regressed", "regressed", "alert.reopened"],
+		["resolved", "open", undefined, "alert.reopened"],
+		["open", "open", "still_firing", "alert.still_failing"],
+		["acked", "acked", "still_open", "alert.still_open"],
+		["open", "open", undefined, undefined],
+		["open", "acked", undefined, "alert.acknowledged"],
+		["open", "resolved", "resolved", "alert.resolved"],
+		["acked", "resolved", undefined, "alert.resolved"],
+		["resolved", "resolved", undefined, undefined],
+	];
+
+	it.each(CASES)("for %s to %s with a %s email", (before, after, email, event) => {
+		expect(told(before, after, email)).toBe(event);
+	});
+
+	it("of a muted alert is only that it was acknowledged or resolved", () => {
+		const events = CASES.flatMap(([before, after, email]) => {
+			const event = told(before, after, email, true);
+			return event ? [event] : [];
+		});
+		expect(events).toEqual(["alert.acknowledged", "alert.resolved", "alert.resolved"]);
 	});
 });

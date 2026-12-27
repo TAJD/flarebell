@@ -52,8 +52,8 @@ current numbers, and the total since it was first seen when that differs. Times 
 **What happened** on an alert's page lists, newest first:
 
 - when the alert opened, came back, and went quiet and resolved by itself,
-- the emails sent about it. Open a line to see who got each one, and whether it was sent.
-  Reminders in a row are one line.
+- the emails and [webhooks](/flarebell/webhooks/) sent about it. Open a line to see who and
+  what got each one, and whether it was sent. Reminders in a row are one line.
 - who acknowledged, resolved, muted or unmuted it, and who undid a resolve,
 - notes.
 
