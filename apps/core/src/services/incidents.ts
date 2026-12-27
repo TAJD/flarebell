@@ -58,6 +58,7 @@ export interface AlertRow {
 }
 
 export interface AlertEmail {
+	message_id: string;
 	transition: string;
 	recipient: string;
 	status: "sent" | "failed" | "capped";
@@ -142,6 +143,13 @@ export async function listAlerts(
 	return { rows: rows.results as unknown as AlertRow[], counts };
 }
 
+/** The alert's title, if it is in that state now. */
+export async function alertTitle({ env, orgId }: ServiceCtx, id: string, state: IncidentState) {
+	return env.DB.prepare("SELECT title FROM incidents WHERE org_id = ? AND id = ? AND state = ?")
+		.bind(orgId, id, state)
+		.first<string>("title");
+}
+
 async function currentNumbers(
 	env: ServiceCtx["env"],
 	orgId: string,
@@ -160,16 +168,16 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
 				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
-				i.fingerprint, i.app_fingerprint, i.resolved_at, i.resolved_by, ${REACH}
+				i.fingerprint, i.app_fingerprint, i.resolved_at, i.resolved_by, i.resolve_after_min, ${REACH}
 			FROM incidents i
 			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
 			WHERE i.org_id = ?1 AND i.id = ?2 AND i.state IN ('open', 'acked', 'regressed', 'resolved')`
 		).bind(orgId, id),
 		env.DB.prepare(
-			`SELECT transition, recipient, status, error, sent_at, missed_since, summary_id
+			`SELECT message_id, transition, recipient, status, error, sent_at, missed_since, summary_id
 			FROM notifications
 			WHERE org_id = ?1 AND incident_id = ?2
-			ORDER BY sent_at DESC LIMIT ${EMAIL_LIMIT}`
+			ORDER BY sent_at DESC LIMIT ${EMAIL_LIMIT + 1}`
 		).bind(orgId, id),
 		env.DB.prepare(
 			`SELECT actor, action, at FROM audit_log
@@ -178,7 +186,7 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		).bind(orgId, id),
 	]);
 	const row = found.results[0] as
-		| (Omit<AlertRow, "emails" | "error_message" | "resolve_after_min"> & {
+		| (Omit<AlertRow, "emails" | "error_message"> & {
 				count_since_open: number | null;
 				service_id: string;
 				fingerprint: string;
@@ -196,9 +204,14 @@ export async function getAlert({ env, orgId }: ServiceCtx, id: string) {
 		total: current?.total ?? row.count,
 		last_seen_at: current?.lastSeenAt ?? row.last_seen_at,
 		behind: !current,
+		since: current?.since,
+		version:
+			current?.firstSeenVersion ??
+			(row.first_seen_version ? { id: row.first_seen_version, tag: undefined } : undefined),
 		autoResolve: current?.autoResolve,
 		sample: object ? await object.json<ErrorEvent>() : null,
-		emails: emails.results as unknown as AlertEmail[],
+		emails: emails.results.slice(0, EMAIL_LIMIT) as unknown as AlertEmail[],
+		olderEmails: emails.results.length > EMAIL_LIMIT,
 		activity: activity.results as unknown as AlertActivity[],
 	};
 }

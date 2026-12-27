@@ -191,8 +191,7 @@ ${choices(
 <button class="btn" type="submit">Connect app</button>
 <a href="/admin/apps">Cancel</a>
 </div>
-</form>`,
-		{ button: false }
+</form>`
 	);
 }
 
@@ -237,7 +236,8 @@ ${
 <ul class="unreg">${unregistered.map(unregisteredRow)}</ul>
 </section>`
 		: ""
-}`
+}`,
+		{ button: true }
 	);
 }
 
@@ -433,8 +433,7 @@ ${nobody(app)}
 ${status(app)}
 ${people(app)}
 ${testAlert(app, notes.testProblem)}
-${app.integration ? outsideSteps(app, env, notes.keyProblem) : workerSteps(app)}`,
-		{ button: false }
+${app.integration ? outsideSteps(app, env, notes.keyProblem) : workerSteps(app)}`
 	);
 }
 

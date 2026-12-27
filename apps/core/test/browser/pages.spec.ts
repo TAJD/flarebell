@@ -1,5 +1,6 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
+import type { Env } from "../../src/env";
 import { expect, freshData, press, test } from "./fixtures";
 import { ALERTS, seed, VERIFY } from "./seed";
 
@@ -94,17 +95,32 @@ test.describe("with apps and alerts", () => {
 			open: at("/admin/alerts?service=quiet-app"),
 			see: "Nothing to review for quiet-app.",
 		},
-		{ name: "open alert", open: at("/admin/alerts/open"), see: "Waiting to be sent" },
+		{ name: "open alert", open: at("/admin/alerts/open"), see: "waiting to be sent" },
+		{
+			name: "open alert with an email opened",
+			open: async (page) => {
+				const response = await page.goto("/admin/alerts/open");
+				await page.locator("summary", { hasText: "waiting to be sent" }).click();
+				return response;
+			},
+			see: "To oncall@example.com",
+		},
 		{ name: "regressed alert", open: at("/admin/alerts/regressed"), see: "Nobody was emailed:" },
 		{
 			name: "acknowledged alert",
-			open: at("/admin/alerts/acked?notice=acked"),
+			open: at("/admin/alerts/acked"),
 			see: "Emails aren't sent for staging",
 		},
 		{
-			name: "resolved alert",
-			open: at("/admin/alerts/resolved?notice=resolved"),
-			see: "Marked as resolved.",
+			name: "just acknowledged",
+			open: at("/admin/alerts?notice=acked&alert=acked"),
+			see: "Acknowledged:",
+		},
+		{ name: "resolved alert", open: at("/admin/alerts/resolved"), see: /Resolved by a-/ },
+		{
+			name: "just resolved",
+			open: at("/admin/alerts?notice=resolved&alert=resolved"),
+			see: "Marked as resolved:",
 		},
 		{
 			name: "alert already resolved",
@@ -183,4 +199,68 @@ test.describe("with apps and alerts", () => {
 		},
 		{ name: "address confirmed", open: at(`/verify/${VERIFY.confirmed}`), see: "You're confirmed" },
 	]);
+});
+
+test.describe("the alert page's layout", () => {
+	const TITLE = "TypeError in GET /organisations/:org/projects/:id";
+
+	test.beforeAll(async ({ server }) => {
+		await freshData(server);
+		await seed(server);
+		const { DB } = await server.getWorker<Env>().getEnv();
+		const alert = (id: string, title: string, lastSeen: number) =>
+			DB.prepare(
+				`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state, count,
+					first_seen_at, last_seen_at, sample_r2_key, updated_at)
+				VALUES (?1, 'default', 'my-api', 'production', ?1, ?2, 'open', 3, 1, ?3, 'with-stack', 1)`
+			).bind(id, title, lastSeen);
+		const emails = (id: string, reminders: number) =>
+			["open", ...Array(reminders).fill("still_firing"), "resolved"].map((transition, i) =>
+				DB.prepare(
+					`INSERT INTO notifications (id, org_id, incident_id, message_id, recipient, transition, status, sent_at)
+					VALUES (?1, 'default', ?2, ?1, 'oncall@example.com', ?3, 'sent', ?4)`
+				).bind(`${id}-${i}`, id, transition, 1000 + i)
+			);
+		const now = Math.floor(Date.now() / 1000);
+		await DB.batch([
+			alert("two-lines", TITLE, now),
+			alert("few-emails", "Few", now - 10),
+			alert("many-emails", "Many", now - 20),
+			...emails("few-emails", 1),
+			...emails("many-emails", 24),
+			// With the seeded two and the four above, 50: the oldest is the last one listed.
+			...Array.from({ length: 44 }, (_, i) => alert(`filler-${i}`, `Filler ${i}`, now - 30 - i)),
+			alert("last", "The last one", now - 6 * 3600),
+		]);
+	});
+
+	test("shows the error on a phone's first screen", async ({ page, viewport }) => {
+		test.skip(viewport?.width !== 390);
+		await page.goto("/admin/alerts/two-lines");
+		const title = await page.getByRole("heading", { level: 1 }).boundingBox();
+		expect(title?.height).toBeGreaterThan(60);
+		const message = page.getByText("Cannot read properties of undefined (").first();
+		const box = await message.boundingBox();
+		expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(844);
+	});
+
+	test("is no longer for 26 emails than for 3", async ({ page }) => {
+		const height = async (id: string) => {
+			await page.goto(`/admin/alerts/${id}`);
+			return (await page.locator(".detail").evaluate((el) => el.scrollHeight)) as number;
+		};
+		const few = await height("few-emails");
+		expect(Math.abs((await height("many-emails")) - few)).toBeLessThanOrEqual(48);
+	});
+
+	test("keeps the person's place on a desktop", async ({ page, viewport }) => {
+		test.skip(viewport?.width !== 1280);
+		await page.goto("/admin/alerts");
+		const row = page.getByRole("link", { name: /The last one/ });
+		await expect(page.locator(".row")).toHaveCount(50);
+		await expect(row).not.toBeInViewport();
+		await row.click();
+		await expect(page.getByRole("heading", { level: 1, name: "The last one" })).toBeInViewport();
+		await expect(row).toBeInViewport();
+	});
 });

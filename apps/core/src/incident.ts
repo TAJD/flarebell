@@ -129,14 +129,14 @@ export class Incident extends DurableObject<Env> {
 	}
 
 	/** As of now, for the alert's page; D1 can be a few minutes behind. */
-	numbers():
-		| { count: number; total: number; lastSeenAt: number; autoResolve: boolean }
-		| undefined {
+	numbers() {
 		const s = this.load();
 		return (
 			s && {
 				count: s.count,
 				total: s.total,
+				since: s.since,
+				firstSeenVersion: s.firstSeenVersion,
 				lastSeenAt: s.lastSeenAt,
 				autoResolve: s.rule.autoResolve !== false,
 			}
