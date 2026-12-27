@@ -1,4 +1,4 @@
-import type { ErrorInfo } from "@flarebell/shared";
+import { type ErrorInfo, messageMayBeCut } from "@flarebell/shared";
 import type { IncidentState } from "../db/schema";
 import type { NewInVersion, NotificationMessage } from "../incident-types";
 import { actorName } from "../services/context";
@@ -198,15 +198,12 @@ function framesOf(lines: string[], max: number): string[] {
 	return picked.map((line) => line.trim());
 }
 
-// Intake cuts a longer message here, and may leave up to one character short of it.
-const MESSAGE_CUT_BYTES = 2048 - 3;
-
 /**
  * The code positions in a stack, without any line of the error's message, which a stack usually
  * repeats. A message cut at intake can't be told from what follows it, so there are none then.
  */
 export function stackFrames({ name, message, stack }: ErrorInfo, max: number): string[] {
-	if (new TextEncoder().encode(message).length >= MESSAGE_CUT_BYTES) return [];
+	if (messageMayBeCut(message)) return [];
 	const first = message.trim().split("\n")[0].trim();
 	const lines = (stack ?? "").split("\n").filter((line) => {
 		const text = line.trim();
