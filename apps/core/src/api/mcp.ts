@@ -140,10 +140,10 @@ export async function mcp(c: Context<ApiEnv>) {
 		}
 	}
 
-	const unknown = () => fail(c, 404, id, METHOD_NOT_FOUND, "Method not found");
-	if (id === undefined) {
-		return !current && method === "notifications/initialized" ? c.body(null, 202) : unknown();
-	}
+	// To an older client, a 404 says that its session has ended.
+	const unknown = () => fail(c, current ? 404 : 200, id, METHOD_NOT_FOUND, "Method not found");
+	// None of an older client's notifications asks anything of us, and none may be answered.
+	if (id === undefined) return current ? unknown() : c.body(null, 202);
 	const answer = (result: object) =>
 		c.json({
 			jsonrpc: "2.0",

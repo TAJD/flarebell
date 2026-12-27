@@ -454,20 +454,36 @@ describe("what is refused", () => {
 		expect(body.error.code).toBe(-32602);
 	});
 
-	it("has no other method", async () => {
+	it("has no other method, said with a 404 only in the current protocol", async () => {
 		const key = await agentKey();
 
-		for (const answer of [
-			await rpc(key, "resources/list"),
-			await rpc(key, "initialize"),
-			await rpc(key, "ping"),
-			await older(key, "server/discover"),
-		]) {
-			expect([answer.status, answer.body.error.code]).toEqual([404, -32601]);
+		for (const [answer, status] of [
+			[await rpc(key, "resources/list"), 404],
+			[await rpc(key, "initialize"), 404],
+			[await rpc(key, "ping"), 404],
+			[await older(key, "resources/list"), 200],
+			[await older(key, "server/discover"), 200],
+		] as const) {
+			expect([answer.status, answer.body.id, answer.body.error.code]).toEqual([status, 1, -32601]);
 		}
-		const notified = await post(key, {}, { jsonrpc: "2.0", method: "tools/call" });
-		expect(notified.status).toBe(404);
 	});
+
+	it.each(["notifications/initialized", "notifications/cancelled", "tools/call"])(
+		"takes an older client's %s notification and does nothing",
+		async (method) => {
+			const id = await seedAlert();
+			const params = { name: "alert_ack", arguments: { alertId: id } };
+
+			const answer = await post(
+				await agentKey(),
+				{ "MCP-Protocol-Version": "2025-11-25" },
+				{ jsonrpc: "2.0", method, params }
+			);
+
+			expect([answer.status, answer.text]).toEqual([202, ""]);
+			expect(await audited()).toEqual([]);
+		}
+	);
 
 	it("answers GET and DELETE with 405", async () => {
 		const key = await agentKey();
