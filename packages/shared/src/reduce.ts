@@ -38,9 +38,16 @@ function mask(text: string): string {
 export function reduceEvent(event: ErrorEvent, level: PrivacyLevel): ErrorEvent {
 	if (level === "standard") return event;
 	const { path, error, headers: _, ...rest } = event;
+	// A line of the message is never kept as a frame: it can be written to look like one, and
+	// only here is the message still whole to tell it by.
+	const repeated = (line: string) =>
+		line.trim() !== "" && (error?.message.includes(line.trim()) ?? false);
 	const stack = (error?.stack ?? "")
 		.split("\n")
-		.flatMap((line) => frame(line) ?? (level === "masked" ? mask(line) || [] : []))
+		.flatMap((line) => {
+			if (repeated(line)) return [];
+			return frame(line) ?? (level === "masked" ? mask(line) || [] : []);
+		})
 		.join("\n");
 	return {
 		...rest,

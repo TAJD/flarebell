@@ -27,6 +27,8 @@ namespace_id = "1002"
 - A tool or a coding agent can read alerts and take them through an API, with a key you make
   from **Keys for tools and agents** on the Apps page. A key works only for the apps and the
   actions you choose.
+- At the **Masked** and **Type and location only** privacy levels, a stack line that repeats
+  part of the error message is no longer kept, even if it looks like a frame.
 - An alert can say that its error is [new in a version](/flarebell/alerts/#new-in-a-version)
   of your app, if the app [sends one](/flarebell/send-other/#send-a-version). Flarebell starts
   to learn versions when you upgrade, so the first one it hears from marks nothing.
