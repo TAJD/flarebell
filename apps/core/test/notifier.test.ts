@@ -234,6 +234,19 @@ describe("the reminder for a quiet alert", () => {
 	);
 });
 
+describe("the last reminder for a quiet alert", () => {
+	it("says when the alert resolves itself, not when the next reminder is", async () => {
+		const service = await setup("last@x.test");
+		const reminder = { nextInMin: 1440, resolvesAt: START + 120 };
+		await deliver([{ ...message(service, {}, { transition: "still_open" }), reminder }]);
+		const [email] = await emails.sent();
+		expect(email.text).toContain(
+			"Nobody has acknowledged this yet. If it stays quiet, it resolves itself at 14:04 UTC on 18 Dec 2026."
+		);
+		expect(email.text).not.toContain("next reminder");
+	});
+});
+
 describe("failures", () => {
 	it("retries with backoff, and never emails the same person twice", async () => {
 		const service = await setup("bad@x.test", "good@x.test");

@@ -159,8 +159,12 @@ describe("a quiet, open alert", () => {
 			resolveAfterMin: 2 * DAY + HOUR,
 		});
 		await record();
-		for (let i = 0; i < 3; i++) await wake();
-		expect(await transitions()).toEqual(["open", "still_open", "still_open", "resolved"]);
+		const opened = seconds();
+		for (let i = 0; i < 2; i++) await wake();
+		expect(await transitions()).toEqual(["open", "still_open", "resolved"]);
+		expect((await notifications.sent())[1].reminder?.resolvesAt).toBe(
+			opened + (2 * DAY + HOUR) * 60
+		);
 		expect(await alarmAt()).toBeNull();
 	});
 

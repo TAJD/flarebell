@@ -105,7 +105,12 @@ export interface NotificationMessage {
 		error?: ErrorInfo;
 	};
 	hourlyCap: number;
-	reminder?: { nextInMin: number; acked?: { by?: string; at?: number } };
+	reminder?: {
+		nextInMin: number;
+		acked?: { by?: string; at?: number };
+		/** Set instead of another quiet reminder: the alert resolves itself first. */
+		resolvesAt?: number;
+	};
 }
 
 export interface SummaryMessage {

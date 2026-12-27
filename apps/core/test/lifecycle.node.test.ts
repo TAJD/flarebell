@@ -363,6 +363,62 @@ describe("when things are due", () => {
 	});
 });
 
+describe("a quiet alert that resolves itself", () => {
+	const DAY = 24 * 60 * MIN;
+	/** Resolves itself `days` days after its last error. */
+	const quiet = (days: number, extra: Partial<Alert> = {}) =>
+		alert("open", {
+			rule: { ...RULE, resolveAfterMin: days * 24 * 60 },
+			notifiedCount: 10,
+			...extra,
+		});
+
+	it.each(["open", "acked", "regressed"] as const)(
+		"skips a %s alert's reminder only when it ends within a day of it",
+		(state) => {
+			const onTheDay = quiet(2, { state });
+			expect(reminderDueAt(onTheDay)).toBeUndefined();
+			expect(nextDueAt(onTheDay)).toBe(T + 2 * DAY);
+			expect(reminderDueAt(quiet(2, { state, lastSeenAt: T + 1 }))).toBe(T + DAY);
+		}
+	);
+
+	it("says when it resolves once no reminder follows", () => {
+		const a = quiet(3);
+		expect(tick(a, T + DAY)).toMatchObject({
+			transition: "still_open",
+			reminder: { nextInMin: 1440, resolvesAt: T + 3 * DAY },
+		});
+		expect(nextDueAt(a)).toBe(T + 3 * DAY);
+		expect(tick(a, T + 2 * DAY)).toBeUndefined();
+		expect(tick(a, T + 3 * DAY)?.transition).toBe("resolved");
+	});
+
+	it("names the next reminder while there is one", () => {
+		const a = quiet(3, { lastSeenAt: T + 1 });
+		expect(tick(a, T + DAY)?.reminder?.resolvesAt).toBeUndefined();
+		expect(reminderDueAt(a)).toBe(T + 2 * DAY);
+	});
+
+	it("is reminded again once its rule no longer ends it that soon", () => {
+		for (const change of [{ autoResolve: false }, { resolveAfterMin: 7 * 24 * 60 }]) {
+			const a = quiet(2);
+			a.rule = { ...a.rule, ...change };
+			expect(reminderDueAt(a)).toBe(T + DAY);
+		}
+	});
+
+	it.each([
+		[2, undefined],
+		[5, T + 3600 + DAY],
+	])("that resolves after %i days, muted and unmuted, is reminded at %s", (days, due) => {
+		const a = quiet(days);
+		mute(a, null, "sam@x.test", T);
+		unmute(a, T + 3600);
+		expect(reminderDueAt(a)).toBe(due);
+	});
+});
+
 describe("an alert's sample", () => {
 	const DAY = 24 * 60 * MIN;
 	const sampled = (state: IncidentState, extra: Partial<Alert> = {}) =>

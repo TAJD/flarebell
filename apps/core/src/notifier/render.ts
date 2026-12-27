@@ -209,7 +209,7 @@ function formatGap(min: number): string {
 }
 
 function reminderText(
-	{ nextInMin, acked }: NonNullable<NotificationMessage["reminder"]>,
+	{ nextInMin, acked, resolvesAt }: NonNullable<NotificationMessage["reminder"]>,
 	quiet: boolean
 ): string {
 	const when = acked?.at ? ` at ${formatTime(acked.at)}` : "";
@@ -217,7 +217,10 @@ function reminderText(
 		? `${acked.by ?? "Someone"} acknowledged this${when}.`
 		: "Nobody has acknowledged this yet.";
 	const condition = quiet ? "If it stays quiet" : "If errors keep arriving";
-	return `${who} ${condition}, the next reminder is in ${formatGap(nextInMin)}.`;
+	const next = resolvesAt
+		? `it resolves itself at ${formatTime(resolvesAt)}`
+		: `the next reminder is in ${formatGap(nextInMin)}`;
+	return `${who} ${condition}, ${next}.`;
 }
 
 /** Flarebell knows a version only from its errors, so this never speaks of a deploy. */
