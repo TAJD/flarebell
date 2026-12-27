@@ -154,7 +154,7 @@ const STATUS_TABS = {
 } as const;
 export const ApiListQuery = z.strictObject({
 	status: z.enum(["open", "acknowledged", "resolved", "muted"]).default("open"),
-	app: z.string().optional(),
+	app: z.string().optional().describe("An app's `id`, to list its alerts only"),
 });
 export const listInput = ({ status, app }: z.output<typeof ApiListQuery>) => ({
 	serviceId: app ?? null,

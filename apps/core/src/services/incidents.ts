@@ -169,7 +169,7 @@ export function failingNow(
 
 // What the API gives of an alert beside what the pages show.
 const SHARED = `i.service_id, i.fingerprint, i.app_fingerprint, i.error_kind, i.opened_at, i.error_name,
-	i.error_message, i.first_seen_version, s.webhook_messages AS share_messages,
+	i.error_message, i.first_seen_version, s.share_messages,
 	(SELECT a.actor FROM audit_log a
 		WHERE a.org_id = i.org_id AND a.target = i.id AND a.action = 'incident.ack'
 		ORDER BY a.at DESC, a.rowid DESC LIMIT 1) AS acked_by`;

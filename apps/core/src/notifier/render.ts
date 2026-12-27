@@ -144,9 +144,10 @@ const matching = (re: RegExp) => (lines: string[]) => lines.filter((line) => re.
 // Cut from the call's "(" to the end: an argument can hold ")" and quotes.
 const PHP_CALL = /^(#\d+ (?:\[internal function\]|.*?\(\d+\)): [^(]*)\(.*$/;
 const GO_CALL = /\((?!\*).*(?= \S+\.go:\d+$)/;
-const ELIXIR_CALL = /^((?:\([^)]*\) )?\S+:\d+: [^(]*)\(.*$/;
+const ELIXIR_CALL = /^((?:\([^)]*\) )?[^\s("']+:\d+: [^(]*)\(.*$/;
 const PYTHON_AFTER_NAME = /^(File "[^"]*", line \d+(?:, in [^\s(]+)?).*$/;
-const FIREFOX_CALL = /^([^(@]*)\(.*\)@/;
+// Greedy: an argument can hold "@", so only the last one surely ends the call.
+const FIREFOX_CALL = /^([^(@]*)\(.*@/;
 
 const RUST_FRAME = /^\s*\d+: \S/;
 const GO_LOCATION = /^\s+(\S+\.go:\d+)/;
@@ -196,8 +197,9 @@ const STACK_FORMATS: StackFormat[] = [
 		bare: (frame) => (PHP_CALL.test(frame) ? frame.replace(PHP_CALL, "$1()") : ""),
 	},
 	{
-		detect: /^\s*(\([^)]*\) )?\S+:\d+: /,
-		frames: matching(/^\s*(\([^)]*\) )?\S+:\d+: /),
+		// No "(" or quote in a location: an argument of a call without one can look like it.
+		detect: /^\s*(\([^)]*\) )?[^\s("']+:\d+: /,
+		frames: matching(/^\s*(\([^)]*\) )?[^\s("']+:\d+: /),
 		bare: (frame) => frame.replace(ELIXIR_CALL, "$1()"),
 	},
 	// Firefox and Safari. Last, so that a message quoting such a line hides no other frames.

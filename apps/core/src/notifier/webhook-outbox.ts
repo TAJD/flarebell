@@ -116,7 +116,7 @@ export class WebhookOutbox {
 	}): Promise<void> {
 		if (this.events().length === 0) return;
 		const { results } = await this.env.DB.prepare(
-			`SELECT w.id, s.webhook_messages AS withMessage FROM services s
+			`SELECT w.id, s.share_messages AS withMessage FROM services s
 			JOIN webhooks w ON w.org_id = s.org_id AND w.team_id = s.team_id
 			WHERE s.org_id = ? AND s.id = ?`
 		)

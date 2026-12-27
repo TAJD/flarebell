@@ -75,7 +75,7 @@ async function alert(app = "app-a", error?: ErrorInfo, version?: Version): Promi
 }
 
 const shareMessages = (on: boolean) =>
-	env.DB.prepare("UPDATE services SET webhook_messages = ?").bind(Number(on)).run();
+	env.DB.prepare("UPDATE services SET share_messages = ?").bind(Number(on)).run();
 
 const ERROR: ErrorInfo = {
 	name: "TypeError",
@@ -147,7 +147,12 @@ describe("reading alerts", () => {
 		const list = await call(key, "GET", "/alerts");
 
 		expect(one.body.error.message).toBe(long.message);
-		expect(list.body.alerts[0].error).toEqual({ name: "Error", message: "x".repeat(200) });
+		expect(list.body.alerts[0].error).toEqual({
+			name: "Error",
+			message: "x".repeat(200),
+			untrusted: true,
+		});
+		expect(one.body.error.untrusted).toBe(true);
 		expect(list.body.alerts[0].opened_at).toBe(one.body.opened_at);
 	});
 
@@ -286,7 +291,7 @@ describe("reading alerts", () => {
 		expect(body).toMatchObject({
 			count: 3,
 			opened_at: "1970-01-01T00:00:01.000Z",
-			error: { name: "RangeError", message: "kept", frames: [] },
+			error: { name: "RangeError", message: "kept", untrusted: true, frames: [] },
 		});
 	});
 

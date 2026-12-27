@@ -372,9 +372,9 @@ ${PRIVACY_LEVELS.map(
 		}><span><strong>${PRIVACY[level][0]}.</strong> ${PRIVACY[level][1]}</span></label>`
 )}
 </fieldset>
-<label class="choice"><input type="checkbox" name="webhookMessages" value="on" aria-describedby="messages-hint"${
-		app.webhookMessages ? raw(" checked") : ""
-	}><span><strong>Include error messages in webhooks.</strong> <span id="messages-hint">Sent after the privacy level above is applied.</span></span></label>
+<label class="choice"><input type="checkbox" name="shareMessages" value="on" aria-describedby="messages-hint"${
+		app.shareMessages ? raw(" checked") : ""
+	}><span><strong>Include error messages in webhooks and the API.</strong> <span id="messages-hint">Sent after the privacy level above is applied.</span></span></label>
 <button class="btn" type="submit">Save privacy level</button>
 </form>`;
 }
@@ -544,7 +544,7 @@ appPages.post("/:serviceId/privacy", async (c) => {
 	const parsed = UpdateService.safeParse({
 		serviceId,
 		privacy: formText(body, "privacy"),
-		webhookMessages: formText(body, "webhookMessages") === "on",
+		shareMessages: formText(body, "shareMessages") === "on",
 	});
 	if (!parsed.success) return showSetup(c, serviceId, {}, 422);
 	try {

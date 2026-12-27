@@ -81,7 +81,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 	const { env, orgId } = ctx;
 	const service = await env.DB.prepare(
 		`SELECT s.id, s.name, s.team_id, t.name AS team, s.alert_environments_json AS environments,
-			s.privacy, s.webhook_messages, s.last_heard_at
+			s.privacy, s.share_messages, s.last_heard_at
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? AND s.id = ?`
 	)
@@ -93,7 +93,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 			team: string;
 			environments: string;
 			privacy: ServiceRow["privacy"];
-			webhook_messages: number;
+			share_messages: number;
 			last_heard_at: number | null;
 		}>();
 	if (!service) return null;
@@ -125,7 +125,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		team: service.team,
 		environments: JSON.parse(service.environments) as string[],
 		privacy: service.privacy,
-		webhookMessages: service.webhook_messages === 1,
+		shareMessages: service.share_messages === 1,
 		webhooks: (await listWebhooks(ctx, { teamId: service.team_id })).webhooks,
 		mainRule: mainRule ?? DEFAULT_RULE,
 		groups: rules.length - (mainRule ? 1 : 0),
