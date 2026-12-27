@@ -16,7 +16,9 @@ import type { IncidentRow } from "../src/db/schema";
 import type { Env } from "../src/env";
 import worker from "../src/index";
 import { renderAlert } from "../src/notifier/render";
+import { getServiceConfig } from "../src/rules-cache";
 import { cleanUp } from "../src/services/retention";
+import { deleteService } from "../src/services/services";
 import { emails, notifications, seedMember, seedService, tomorrowAt } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";
@@ -318,6 +320,24 @@ describe("D1", () => {
 		await send([e], counting(/deployments/).testEnv);
 		expect(await row(e)).toMatchObject({ state: "open", new_in_version: null });
 		expect((await emails.sent()).map((m) => m.to)).toEqual(["operator@flarebell.test"]);
+	});
+
+	it("records nothing for an app deleted while its settings are still cached", async () => {
+		const app = await newApp();
+		const config = await getServiceConfig(env, app);
+		const key = `service:default:${app}`;
+		const cached = (await env.KV.get(key)) as string;
+		await deleteService(
+			{ env, orgId: "default", actor: "admin@x.test", access: "full" },
+			{ serviceId: config?.id as string }
+		);
+		await env.KV.put(key, cached);
+		await send([event(app, { id: "v1" })]);
+		expect(await emails.sent()).toEqual([]);
+		const kept = await env.DB.prepare("SELECT 1 FROM deployments WHERE service_id = ?")
+			.bind(config?.id)
+			.all();
+		expect(kept.results).toEqual([]);
 	});
 });
 

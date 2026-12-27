@@ -60,7 +60,8 @@ async function knownVersions(
 					SELECT ?1, ?2, ?3, json_extract(value, '$.id'), json_extract(value, '$.tag'),
 						json_extract(value, '$.createdAt'), json_extract(value, '$.heardAt')
 					FROM json_each(?4)
-					WHERE NOT EXISTS (SELECT 1 FROM deployments d WHERE d.org_id = ?1 AND d.service_id = ?2
+					WHERE EXISTS (SELECT 1 FROM services WHERE org_id = ?1 AND id = ?2)
+						AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.org_id = ?1 AND d.service_id = ?2
 						AND d.environment = ?3 AND d.version_id = json_extract(value, '$.id'))
 					LIMIT MAX(0, ${MAX_VERSIONS} - (SELECT COUNT(*) FROM deployments
 						WHERE org_id = ?1 AND service_id = ?2 AND environment = ?3))

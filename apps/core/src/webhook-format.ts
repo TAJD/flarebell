@@ -53,8 +53,8 @@ export function webhookBody(
 				opened_at: iso(alert.openedAt),
 				first_seen_at: iso(alert.firstSeenAt),
 				last_seen_at: iso(alert.lastSeenAt),
-				first_seen_version: version ? (version.tag ?? version.id) : null,
-				new_in_version: newInVersion ? (newInVersion.tag ?? newInVersion.id) : null,
+				first_seen_version: version ? version.tag || version.id : null,
+				new_in_version: newInVersion ? newInVersion.tag || newInVersion.id : null,
 				error: error
 					? { name: error.name, ...(withMessage ? { message: error.message } : {}) }
 					: null,

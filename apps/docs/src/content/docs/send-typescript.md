@@ -44,8 +44,8 @@ standard APIs, but it hasn't been tried there yet.
    ```
 
    Set `GIT_COMMIT` when you build or deploy, or use whatever your host sets. Without it, no
-   version is sent. What else
-   `version` takes is in [Send a version](/flarebell/send-other/#send-a-version).
+   version is sent. What else `version` takes is in
+   [Send a version](/flarebell/send-other/#send-a-version).
 
 4. Report an error where you catch it:
 

@@ -131,7 +131,7 @@ describe("what it says", () => {
 		expect(newInText({ id: "ab\n cd", heardAt: T, errorAt: T })).toContain("New in ab cd.");
 	});
 
-	it("is in the webhook as the tag or id, or null", () => {
+	it("is in the webhook as the tag or id, or null, as the first seen version is", () => {
 		const alert = {
 			id: "a",
 			title: "t",
@@ -144,12 +144,15 @@ describe("what it says", () => {
 			firstSeenAt: T,
 			lastSeenAt: T,
 		};
-		const sent = (newInVersion?: { id: string; tag?: string }) =>
+		const sent = (
+			newInVersion?: { id: string; tag?: string },
+			firstSeenVersion?: { id: string; tag?: string }
+		) =>
 			JSON.parse(
 				webhookBody(
 					"alert.opened",
 					T,
-					{ ...alert, newInVersion },
+					{ ...alert, newInVersion, firstSeenVersion },
 					{
 						publicUrl: "https://x.test",
 						withMessage: false,
@@ -159,5 +162,10 @@ describe("what it says", () => {
 		expect(sent()).toMatchObject({ version: 1, alert: { new_in_version: null } });
 		expect(sent({ id: "v2" }).alert.new_in_version).toBe("v2");
 		expect(sent({ id: "v2", tag: "v1.2.3" }).alert.new_in_version).toBe("v1.2.3");
+		const untagged = { id: "v2", tag: "" };
+		expect(sent(untagged, untagged).alert).toMatchObject({
+			new_in_version: "v2",
+			first_seen_version: "v2",
+		});
 	});
 });
