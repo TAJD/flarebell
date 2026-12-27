@@ -11,8 +11,9 @@ own app's server, which checks it and passes it on with the key or binding it al
 
 **Anyone can post made-up errors to that address.** A script can send whatever a browser can,
 including the `Origin` header. The checks below limit how much gets through, and keep other sites'
-pages out. The limit is for each address, so someone with many addresses can send more. They can't tell a real error from an invented one. Treat a browser alert as a report
-from a stranger.
+pages out. The limit is for each visitor's address, so someone with many addresses can send more.
+The checks can't tell a real error from an invented one. Treat a browser alert as a report from a
+stranger.
 
 ## 1. Add the file to your pages
 
