@@ -327,22 +327,23 @@ describe("an app whose alerts are switched off", () => {
 		await addRule(serviceId, 0);
 		await addRule(serviceId, 0, "/api/*");
 		const page = (await get(path)).text;
-		expect(page).toContain("<dd>Never. Alerts are switched off for this app.</dd>");
+		expect(page).toContain("<dd>Never alerts.");
+		expect(page).toContain("And 1 group for some errors.");
 		expect(page).not.toContain("of the same error");
 		expect((await get("/admin/apps")).text).toContain(OFF);
 	});
 
-	it("says only some errors alert when a route still has a rule on", async () => {
+	it("isn't listed as switched off when a route still has a rule on", async () => {
 		const { serviceId, path } = await seedApp();
 		await addRule(serviceId, 0);
 		await addRule(serviceId, 1, "/api/*");
-		expect((await get(path)).text).toContain("<dd>Only for some errors.");
+		expect((await get(path)).text).toContain("<dd>Never alerts.");
 		expect((await get("/admin/apps")).text).not.toContain(OFF);
 	});
 
 	it.each([
-		["switched off", 0, "Only for some errors.", "Never."],
-		["on", 1, "After 5 of the same error", "After 3 of the same error"],
+		["switched off", 0, "Never alerts.", "Alerts after 3"],
+		["on", 1, "Alerts after 5 of the same error", "Alerts after 3"],
 	])(
 		"doesn't take a rule for one kind, with the app's rule %s, for the app's own",
 		async (_, enabled, said, unsaid) => {
@@ -357,7 +358,7 @@ describe("an app whose alerts are switched off", () => {
 
 	it("shows the default for an app with no rule", async () => {
 		const { path } = await seedApp();
-		expect((await get(path)).text).toContain("After 5 of the same error in 5 minutes");
+		expect((await get(path)).text).toContain("Alerts after 5 of the same error in 5 minutes.");
 		expect((await get("/admin/apps")).text).not.toContain(OFF);
 	});
 });

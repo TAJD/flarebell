@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
 import type { Env } from "../../src/env";
 import { expect, freshData, press, test } from "./fixtures";
-import { ALERTS, seed, VERIFY } from "./seed";
+import { ALERTS, LONG_NAME, seed, VERIFY } from "./seed";
 
 const MAX_BYTES = 24_000;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -215,6 +215,55 @@ test.describe("with apps and alerts", () => {
 			},
 			see: "A test was sent less than a minute ago",
 			status: 429,
+		},
+		{
+			name: "alert settings",
+			open: at("/admin/apps/my-api/alerts"),
+			see: "Errors named /webhooks/*",
+		},
+		{
+			name: "alert settings with no groups",
+			open: at("/admin/apps/my-shop/alerts"),
+			see: "All errors get the same settings",
+		},
+		{
+			name: "alert settings saved",
+			open: at("/admin/apps/my-api/alerts?saved=long"),
+			see: "Settings saved",
+		},
+		{
+			name: "settings for most errors",
+			open: at("/admin/apps/my-api/alerts/main"),
+			see: "When to alert",
+		},
+		{
+			name: "settings for a group",
+			open: at("/admin/apps/my-api/alerts/long"),
+			see: "Its errors then get the settings",
+		},
+		{
+			name: "new group with errors",
+			open: submit("/admin/apps/my-api/alerts/new", "Save settings", async (page) => {
+				await page.getByLabel("Name", { exact: true }).fill(LONG_NAME);
+				await page.getByLabel("Number of errors").fill("none");
+			}),
+			see: "There is a problem",
+			status: 422,
+		},
+		{
+			name: "group that is already there",
+			open: submit("/admin/apps/my-api/alerts/new", "Save settings", async (page) => {
+				await page.getByLabel("Kind of error").selectOption("job");
+				await page.getByLabel("Name", { exact: true }).fill(LONG_NAME);
+			}),
+			see: "Change that group instead",
+			status: 409,
+		},
+		{
+			name: "group not found",
+			open: at("/admin/apps/my-api/alerts/gone"),
+			see: "This group doesn't exist",
+			status: 404,
 		},
 		{ name: "app not found", open: at("/admin/apps/gone"), see: "doesn't exist", status: 404 },
 		{

@@ -1,6 +1,7 @@
 import type { IntegrationKeyRow, IntegrationRow, ServiceRow, TeamMemberRow } from "../db/schema";
 import { DEFAULT_RULE } from "../rules-cache";
 import type { ServiceCtx } from "./context";
+import { isMainRule, listRules } from "./rules";
 import { listTeams } from "./teams";
 
 const APP_RULE_OFF = `EXISTS (SELECT 1 FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
@@ -77,11 +78,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 	const { env, orgId } = ctx;
 	const service = await env.DB.prepare(
 		`SELECT s.id, s.name, s.team_id, t.name AS team, s.alert_environments_json AS environments,
-			s.privacy, s.last_heard_at,
-			(SELECT r.params_json FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
-				AND r.enabled = 1 AND r.route_pattern IS NULL AND r.error_kind IS NULL) AS rule,
-			${APP_RULE_OFF} AS ruleOff,
-			${ROUTE_RULE_ON} AS routeRuleOn
+			s.privacy, s.last_heard_at
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? AND s.id = ?`
 	)
@@ -94,9 +91,6 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 			environments: string;
 			privacy: ServiceRow["privacy"];
 			last_heard_at: number | null;
-			rule: string | null;
-			ruleOff: number;
-			routeRuleOn: number;
 		}>();
 	if (!service) return null;
 	const members = await env.DB.prepare(
@@ -118,6 +112,8 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 					.all<Pick<IntegrationKeyRow, "id" | "created_at">>()
 			).results
 		: [];
+	const { rules } = await listRules(ctx, { serviceId });
+	const mainRule = rules.find(isMainRule);
 	return {
 		id: service.id,
 		name: service.name,
@@ -125,13 +121,8 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		team: service.team,
 		environments: JSON.parse(service.environments) as string[],
 		privacy: service.privacy,
-		alertAfter: service.ruleOff
-			? service.routeRuleOn
-				? ("some-routes" as const)
-				: ("never" as const)
-			: service.rule
-				? (JSON.parse(service.rule) as { count: number; windowMin: number })
-				: { count: DEFAULT_RULE.count, windowMin: DEFAULT_RULE.windowMin },
+		mainRule: mainRule ?? DEFAULT_RULE,
+		groups: rules.length - (mainRule ? 1 : 0),
 		lastHeardAt: service.last_heard_at,
 		members: members.results.map((m) => ({
 			id: m.id,

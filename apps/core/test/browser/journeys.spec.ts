@@ -105,6 +105,36 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 		await expect(page.getByRole("status")).toContainText(`Marked as resolved: ${ALERT}`);
 	});
 
+	await test.step("add, change and remove a group of alert settings, by keyboard", async () => {
+		const enter = async (role: "link" | "button", name: string) => {
+			await page.getByRole(role, { name }).focus();
+			await page.keyboard.press("Enter");
+		};
+		await page.goto("/admin/apps");
+		await page.getByRole("link", { name: "checkout" }).click();
+		await enter("link", "Change alert settings");
+		await enter("link", "Add a group");
+		await page.getByLabel("Kind of error").focus();
+		await page.keyboard.type("Jobs");
+		await page.getByLabel("On the first error").focus();
+		await page.keyboard.press("ArrowDown");
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("3");
+		await page.getByLabel("By itself, after a quiet period").focus();
+		await page.keyboard.press("Space");
+		await enter("button", "Save settings");
+		await expect(page.getByRole("status")).toContainText("Jobs: Alerts after 3 of the same error");
+		await enter("link", "Change the settings for Jobs");
+		await page.getByLabel("By itself, after a quiet period").focus();
+		await page.keyboard.press("ArrowDown");
+		await enter("button", "Save settings");
+		await expect(page.getByRole("status")).toContainText("Ends only when someone resolves it.");
+		await enter("link", "Change the settings for Jobs");
+		await enter("button", "Remove this group");
+		await expect(page.getByText("All errors get the same settings.")).toBeVisible();
+	});
+
 	await test.step("find it under Resolved", async () => {
 		await page.goto("/admin/alerts");
 		await expect(page.getByText("Nothing to review.")).toBeVisible();

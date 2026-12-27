@@ -15,6 +15,9 @@ arrival either way.
 
 **What's new:**
 
+- Each app has an [alert settings page](/flarebell/alert-settings/#in-the-dashboard), so you no
+  longer need the admin API to change when it alerts and when an alert ends. The app's page now
+  says both, and how many groups of errors have their own settings.
 - An event can say [what kind of error](/flarebell/send-other/) it is, such as a job or a page,
   and the alerts page can be filtered by it. Upgrade Flarebell before your apps send
   `errorKind`: an older one still asks every event for a `method` and a `status`.
