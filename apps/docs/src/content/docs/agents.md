@@ -10,7 +10,7 @@ rules, teams, members, webhooks or keys.
 
 ## Make a key
 
-On the **Apps** page, open **Keys for tools and agents** and press **New key**. Give it a name,
+On the **Apps** page, open **Keys for tools and agents** and press **Make a key**. Give it a name,
 tick the apps it may see and choose what it may do:
 
 | Choice | Lets the key | Ticked to begin with |

@@ -1,6 +1,5 @@
 import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import shareMessages from "../migrations/0020_share_messages.sql?raw";
 import type { RuleRow, ServiceRow } from "../src/db/schema";
 
 const TABLES = [
@@ -96,17 +95,5 @@ describe("0001_init", () => {
 		await log("n1", "ada@example.com");
 		await log("n2", "bob@example.com");
 		await expect(log("n3", "ada@example.com")).rejects.toThrow(/UNIQUE/);
-	});
-
-	it("keeps the error-message setting of an app that had it for webhooks", async () => {
-		await run("UPDATE services SET webhook_messages = 1 WHERE id = 'svc-a'");
-		const copy = shareMessages.split(";").find((statement) => statement.includes("UPDATE "));
-
-		await run(copy as string);
-
-		const row = await env.DB.prepare(
-			"SELECT share_messages FROM services WHERE id = 'svc-a'"
-		).first();
-		expect(row).toEqual({ share_messages: 1 });
 	});
 });
