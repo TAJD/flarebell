@@ -308,12 +308,17 @@ describe("an app that alerts nobody", () => {
 });
 
 describe("an app whose alerts are switched off", () => {
-	const addRule = (serviceId: string, enabled: 0 | 1, route: string | null = null) =>
+	const addRule = (
+		serviceId: string,
+		enabled: 0 | 1,
+		route: string | null = null,
+		kind: string | null = null
+	) =>
 		env.DB.prepare(
-			`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, enabled, created_at, updated_at)
-			VALUES (?, 'default', ?, ?, '{"count":3,"windowMin":2}', ?, 1, 1)`
+			`INSERT INTO rules (id, org_id, service_id, route_pattern, params_json, enabled, created_at, updated_at, error_kind)
+			VALUES (?, 'default', ?, ?, '{"count":3,"windowMin":2}', ?, 1, 1, ?)`
 		)
-			.bind(crypto.randomUUID(), serviceId, route, enabled)
+			.bind(crypto.randomUUID(), serviceId, route, enabled, kind)
 			.run();
 	const OFF = "Alerts are switched off";
 
@@ -327,13 +332,28 @@ describe("an app whose alerts are switched off", () => {
 		expect((await get("/admin/apps")).text).toContain(OFF);
 	});
 
-	it("says only some routes alert when a route still has a rule on", async () => {
+	it("says only some errors alert when a route still has a rule on", async () => {
 		const { serviceId, path } = await seedApp();
 		await addRule(serviceId, 0);
 		await addRule(serviceId, 1, "/api/*");
-		expect((await get(path)).text).toContain("<dd>Only for some routes.");
+		expect((await get(path)).text).toContain("<dd>Only for some errors.");
 		expect((await get("/admin/apps")).text).not.toContain(OFF);
 	});
+
+	it.each([
+		["switched off", 0, "Only for some errors.", "Never."],
+		["on", 1, "After 5 of the same error", "After 3 of the same error"],
+	])(
+		"doesn't take a rule for one kind, with the app's rule %s, for the app's own",
+		async (_, enabled, said, unsaid) => {
+			const { serviceId, path } = await seedApp();
+			if (!enabled) await addRule(serviceId, 0);
+			await addRule(serviceId, 1, null, "job");
+			const { text } = await get(path);
+			expect(text).toContain(`<dd>${said}`);
+			expect(text).not.toContain(`<dd>${unsaid}`);
+		}
+	);
 
 	it("shows the default for an app with no rule", async () => {
 		const { path } = await seedApp();

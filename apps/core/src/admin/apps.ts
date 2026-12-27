@@ -269,7 +269,7 @@ function emailNotice(code: EmailCode | undefined): Content | "" {
 function alertWords(after: App["alertAfter"]): string {
 	if (after === "never") return "Never. Alerts are switched off for this app.";
 	if (after === "some-routes")
-		return "Only for some routes. Alerts are switched off for the rest of this app.";
+		return "Only for some errors. Alerts are switched off for the rest of this app.";
 	const { count, windowMin } = after;
 	return count === 1
 		? "On the first error"

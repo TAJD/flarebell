@@ -117,7 +117,7 @@ async function recordGroup(env: Env, group: Group): Promise<ServiceConfig | null
 			title: errorTitle(first, route),
 		},
 		route,
-		rule: pickRule(config, route),
+		rule: pickRule(config, route, first.errorKind ?? "request"),
 		muted: !config.alertEnvironments.includes(group.environment),
 		events: group.events.map(({ count, timestamp, version, error }) => ({
 			count,

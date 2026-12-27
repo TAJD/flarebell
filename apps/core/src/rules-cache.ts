@@ -1,4 +1,4 @@
-import type { PrivacyLevel } from "@flarebell/shared";
+import type { ErrorKind, PrivacyLevel } from "@flarebell/shared";
 import { DEFAULT_ORG_ID, type RuleRow, type ServiceRow } from "./db/schema";
 import type { Env } from "./env";
 import type { RuleConfig } from "./incident-types";
@@ -22,7 +22,13 @@ export interface ServiceConfig {
 	alertEnvironments: string[];
 	/** Unset in settings cached before the upgrade. */
 	privacy?: PrivacyLevel;
-	rules: (RuleConfig & { routePattern: string | null })[];
+	rules: (RuleConfig & RuleTarget)[];
+}
+
+export interface RuleTarget {
+	routePattern: string | null;
+	/** Unset in settings cached before the upgrade. */
+	errorKind?: ErrorKind | null;
 }
 
 const cacheKey = (orgId: string, name: string) => `service:${orgId}:${name}`;
@@ -79,6 +85,7 @@ async function loadServiceConfig(
 		rules: results.map((row) => ({
 			...(JSON.parse(row.params_json) as Pick<RuleConfig, "count" | "windowMin">),
 			routePattern: row.route_pattern,
+			errorKind: row.error_kind,
 			cooldownMin: row.cooldown_min,
 			resolveAfterMin: row.resolve_after_min,
 			hourlyCap: row.hourly_cap,
@@ -88,17 +95,27 @@ async function loadServiceConfig(
 	};
 }
 
-function matches(pattern: string, route: string): boolean {
-	return pattern.endsWith("*") ? route.startsWith(pattern.slice(0, -1)) : route === pattern;
+function matches(rule: RuleTarget, route: string, errorKind: ErrorKind): boolean {
+	const { routePattern } = rule;
+	if (rule.errorKind && rule.errorKind !== errorKind) return false;
+	if (routePattern === null) return true;
+	return routePattern.endsWith("*")
+		? route.startsWith(routePattern.slice(0, -1))
+		: route === routePattern;
 }
 
-export function pickRule(config: ServiceConfig, route: string): RuleConfig {
-	const specificity = (pattern: string | null) =>
-		pattern === route ? Infinity : (pattern?.length ?? -1);
-	const [best] = config.rules
-		.filter((rule) => rule.routePattern === null || matches(rule.routePattern, route))
-		.sort((a, b) => specificity(b.routePattern) - specificity(a.routePattern));
+const isExact = ({ routePattern }: RuleTarget) =>
+	routePattern !== null && !routePattern.endsWith("*");
+
+/** The order rules apply in: the first that matches an error is the one it gets. */
+export const compareRules = (a: RuleTarget, b: RuleTarget) =>
+	Number(isExact(b)) - Number(isExact(a)) ||
+	(b.routePattern?.length ?? -1) - (a.routePattern?.length ?? -1) ||
+	Number(Boolean(b.errorKind)) - Number(Boolean(a.errorKind));
+
+export function pickRule(config: ServiceConfig, route: string, errorKind: ErrorKind): RuleConfig {
+	const [best] = config.rules.filter((rule) => matches(rule, route, errorKind)).sort(compareRules);
 	if (!best) return DEFAULT_RULE;
-	const { routePattern: _, ...rule } = best;
+	const { routePattern: _, errorKind: __, ...rule } = best;
 	return rule;
 }

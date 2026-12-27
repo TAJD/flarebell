@@ -1,7 +1,9 @@
 import { env } from "cloudflare:test";
+import type { ErrorKind } from "@flarebell/shared";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
 	clearServiceConfig,
+	compareRules,
 	DEFAULT_RULE,
 	getServiceConfig,
 	pickRule,
@@ -44,6 +46,7 @@ describe("getServiceConfig", () => {
 				enabled: true,
 				autoResolve: true,
 				routePattern: null,
+				errorKind: null,
 			},
 		]);
 	});
@@ -76,6 +79,10 @@ describe("pickRule", () => {
 		routePattern,
 		count,
 	});
+	const kinded = (errorKind: ErrorKind, routePattern: string | null, count: number) => ({
+		...rule(routePattern, count),
+		errorKind,
+	});
 	const config = (...rules: ServiceConfig["rules"]): ServiceConfig => ({
 		id: "s",
 		orgId: "default",
@@ -96,23 +103,55 @@ describe("pickRule", () => {
 		["/api/import", 3],
 		["/api/import/csv", 4],
 	])("picks the most specific rule for %s", (route, count) => {
-		expect(pickRule(all, route)).toEqual({ ...DEFAULT_RULE, count });
+		expect(pickRule(all, route, "request")).toEqual({ ...DEFAULT_RULE, count });
 	});
 
 	it.each(["/a/b*", "/a/bc*"])("picks an exact rule over %s, listed either way round", (wild) => {
 		const rules = [rule(wild, 1), rule("/a/bc", 2)];
 		for (const listed of [rules, [...rules].reverse()]) {
-			expect(pickRule(config(...listed), "/a/bc")).toEqual({ ...DEFAULT_RULE, count: 2 });
+			expect(pickRule(config(...listed), "/a/bc", "request")).toEqual({
+				...DEFAULT_RULE,
+				count: 2,
+			});
 		}
 	});
 
 	it("uses the defaults when nothing matches", () => {
-		expect(pickRule(config(), "/x")).toEqual(DEFAULT_RULE);
-		expect(pickRule(config(rule("/api/import", 3)), "/x")).toEqual(DEFAULT_RULE);
+		expect(pickRule(config(), "/x", "request")).toEqual(DEFAULT_RULE);
+		expect(pickRule(config(rule("/api/import", 3)), "/x", "request")).toEqual(DEFAULT_RULE);
 	});
 
 	it("keeps a switched-off rule off", () => {
 		const off = { ...rule("/noisy", 1), enabled: false };
-		expect(pickRule(config(rule(null, 1), off), "/noisy").enabled).toBe(false);
+		expect(pickRule(config(rule(null, 1), off), "/noisy", "request").enabled).toBe(false);
+	});
+
+	const byKind = [
+		rule(null, 1),
+		kinded("job", null, 2),
+		rule("Shop.Workers.*", 3),
+		kinded("job", "Shop.Workers.*", 4),
+		rule("Shop.Workers.Backup", 5),
+		kinded("log", "Shop.Workers.*", 6),
+		kinded("job", "Shop.*", 7),
+	];
+
+	it.each([
+		["Elsewhere", "request", 1],
+		["Elsewhere", "job", 2],
+		["Shop.Workers.Digest", "request", 3],
+		["Shop.Workers.Digest", "job", 4],
+		["Shop.Workers.Digest", "log", 6],
+		["Shop.Workers.Backup", "job", 5],
+		["Shop.Mailer", "job", 7],
+		["Shop.Mailer", "browser", 1],
+	] as const)("picks for %s, a %s, whichever way the rules are listed", (route, kind, count) => {
+		for (const listed of [byKind, [...byKind].reverse()]) {
+			expect(pickRule(config(...listed), route, kind)).toEqual({ ...DEFAULT_RULE, count });
+		}
+	});
+
+	it("orders rules as they apply", () => {
+		expect([...byKind].sort(compareRules).map((r) => r.count)).toEqual([5, 4, 6, 3, 7, 2, 1]);
 	});
 });

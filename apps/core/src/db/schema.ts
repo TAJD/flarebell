@@ -41,6 +41,8 @@ export interface RuleRow {
 	org_id: string;
 	service_id: string;
 	route_pattern: string | null;
+	/** Null for a rule about any kind of error. */
+	error_kind: ErrorKind | null;
 	kind: "count";
 	params_json: string;
 	cooldown_min: number;
