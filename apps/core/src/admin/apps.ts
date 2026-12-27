@@ -23,6 +23,7 @@ import {
 } from "./forms";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
 import { ruleSentence } from "./rule-words";
+import { webhookNotice, webhookPages, webhookSection } from "./webhooks";
 
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
 const CLIENT_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/client.ts";
@@ -55,6 +56,11 @@ ol.steps { list-style: decimal; padding-left: 1.5rem; }
 ol.steps > li { padding-left: 4px; }
 .members li { padding: 4px 0; }
 .members .act { margin: 4px 0 8px; }
+.hooks li { padding: 8px 0; border-top: 1px solid currentColor; }
+.hooks span { display: block; }
+.hook-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.hook-acts .ctl { border-color: var(--ink); color: var(--ink); }
+.problem { padding: 0 8px; background: #c4122f; color: #fff; }
 main > h2 { margin-top: 32px; }
 .unregistered { margin-top: 32px; }
 .privacy .choice { margin-bottom: 12px; }
@@ -248,6 +254,7 @@ interface Notes {
 	keyProblem?: string;
 	testProblem?: string;
 	privacySaved?: boolean;
+	query?: Record<string, string>;
 }
 
 function emailNotice(code: EmailCode | undefined): Content | "" {
@@ -302,6 +309,11 @@ ${
 
 function nobody(app: App): Content | "" {
 	if (app.members.some((m) => m.confirmed)) return "";
+	// A team with a webhook has someone to tell, unless it is failing.
+	if (app.webhooks.some((hook) => hook.lastError)) {
+		return html`<div class="notice"><p><strong>A webhook is failing</strong>, and no one on this app's team gets email. See Webhooks below.</p></div>`;
+	}
+	if (app.webhooks.length) return "";
 	return html`<div class="notice"><p><strong>Nobody gets alerts</strong> for this app.</p>
 <p>${
 		app.members.length
@@ -327,7 +339,8 @@ ${
 			)}</ul>`
 		: html`<p>No one is on this team yet.</p>`
 }
-${app.members.some((m) => !m.confirmed) ? html`<p>If a confirmation email hasn't arrived, check Junk and, on Microsoft 365, quarantine.</p>` : ""}`;
+${app.members.some((m) => !m.confirmed) ? html`<p>If a confirmation email hasn't arrived, check Junk and, on Microsoft 365, quarantine.</p>` : ""}
+${webhookSection(app)}`;
 }
 
 const PRIVACY: Record<PrivacyLevel, [name: string, keeps: string]> = {
@@ -358,6 +371,9 @@ ${PRIVACY_LEVELS.map(
 		}><span><strong>${PRIVACY[level][0]}.</strong> ${PRIVACY[level][1]}</span></label>`
 )}
 </fieldset>
+<label class="choice"><input type="checkbox" name="webhookMessages" value="on" aria-describedby="messages-hint"${
+		app.webhookMessages ? raw(" checked") : ""
+	}><span><strong>Include error messages in webhooks.</strong> <span id="messages-hint">Sent after the privacy level above is applied.</span></span></label>
 <button class="btn" type="submit">Save privacy level</button>
 </form>`;
 }
@@ -447,6 +463,7 @@ function renderSetup(app: App, env: AdminEnv["Bindings"], notes: Notes): Content
 		app.name,
 		html`${emailNotice(notes.email)}
 ${notes.privacySaved ? html`<div class="notice" role="status"><p>Privacy level saved.</p></div>` : ""}
+${webhookNotice(app, notes.query ?? {})}
 <p class="note">All times are in UTC.</p>
 ${nobody(app)}
 ${status(app)}
@@ -511,17 +528,23 @@ async function showSetup(
 	const code = c.req.query("email");
 	const email = code === "sent" || code === "restricted" || code === "failed" ? code : undefined;
 	const privacySaved = c.req.query("saved") === "privacy";
-	return c.html(renderSetup(app, c.env, { ...notes, email, privacySaved }), status);
+	const query = c.req.query();
+	return c.html(renderSetup(app, c.env, { ...notes, email, privacySaved, query }), status);
 }
 
 appPages.route("/:serviceId/alerts", alertSettingsPages);
+appPages.route("/:serviceId/webhooks", webhookPages);
 
 appPages.get("/:serviceId", (c) => showSetup(c, c.req.param("serviceId")));
 
 appPages.post("/:serviceId/privacy", async (c) => {
 	const serviceId = c.req.param("serviceId");
 	const body = await c.req.parseBody();
-	const parsed = UpdateService.safeParse({ serviceId, privacy: formText(body, "privacy") });
+	const parsed = UpdateService.safeParse({
+		serviceId,
+		privacy: formText(body, "privacy"),
+		webhookMessages: formText(body, "webhookMessages") === "on",
+	});
 	if (!parsed.success) return showSetup(c, serviceId, {}, 422);
 	try {
 		await updateService(ctxOf(c), parsed.data);

@@ -405,3 +405,26 @@ export function renderSelfError(where: string, error: ErrorInfo, publicUrl: stri
 		]
 	);
 }
+
+export function renderWebhookFailing(
+	webhook: { name: string; serviceId: string; serviceName: string; error: string },
+	publicUrl: string
+): Content {
+	const heading = "A webhook is failing";
+	return toContent(
+		publicUrl,
+		`Flarebell can't send to the webhook ${webhook.name}`,
+		{ heading, sub: webhook.serviceName },
+		[
+			{
+				text: `The webhook ${webhook.name} has failed 6 times for an alert in ${webhook.serviceName}: ${webhook.error}.`,
+			},
+			{ text: "Flarebell keeps trying for 24 hours from the event." },
+			{
+				button: "See the webhook",
+				url: new URL(`/admin/apps/${encodeURIComponent(webhook.serviceId)}`, publicUrl).href,
+			},
+			{ text: "You got this because you're the operator of this Flarebell." },
+		]
+	);
+}

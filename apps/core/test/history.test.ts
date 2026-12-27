@@ -15,11 +15,11 @@ import type { Incident } from "../src/incident";
 import { incidentName, type RecordInput } from "../src/incident-types";
 import worker from "../src/index";
 import type { ServiceCtx } from "../src/services/context";
-import { notifications, seedMember, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedMember, seedService } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";
 const ORIGIN = "https://flarebell.test";
-const START = Math.floor(Date.now() / 1000);
+const START = Math.floor(ahead() / 1000);
 const HOUR = 60 * 60;
 
 const RULE = {
@@ -92,7 +92,11 @@ async function setup({ muted = false, service = "svc", autoResolve = true } = {}
 		muted,
 		events: [],
 	};
-	const record = () => stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] });
+	const record = async () => {
+		const result = await stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] });
+		await runDue(stub);
+		return result;
+	};
 	/** Quiet long enough to resolve itself. */
 	const goQuiet = async () => {
 		advance(HOUR);

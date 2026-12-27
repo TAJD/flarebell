@@ -3,7 +3,7 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordInput } from "../src/incident-types";
-import { notifications, seedService } from "./helpers";
+import { notifications, runDue, seedService } from "./helpers";
 
 const T = 1_800_000_000;
 const RULE = {
@@ -127,6 +127,35 @@ describe("an alert saved by v0.3.0", () => {
 			WHERE h.org_id = 'default' AND i.fingerprint = 'open'`
 		).all();
 		expect(results).toEqual([{ kind: "resolved", at: T + 3600 }]);
+	});
+
+	it("tells a team's webhook what happens to it next", async () => {
+		const bodies: string[] = [];
+		const outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+			bodies.push(String(init?.body));
+			return new Response(null, { status: 204 });
+		});
+		await env.DB.prepare(
+			`INSERT INTO webhooks (id, org_id, team_id, name, url, secret, created_at)
+			VALUES ('hook', 'default', 'team-svc', 'pager', 'https://hooks.example/x', 'whsec_c2VjcmV0', 1)`
+		).run();
+		const { stub } = await stored("hooked", opened("hooked"));
+		at(1);
+		await stub.ack("sam@example.com");
+		await runDue(stub);
+		expect(JSON.parse(bodies[0])).toMatchObject({
+			type: "alert.acknowledged",
+			data: {
+				alert: {
+					status: "acknowledged",
+					count: 8,
+					first_seen_version: "v0.3.0",
+					error: { name: "TypeError" },
+				},
+			},
+		});
+		outbound.mockRestore();
+		await env.DB.prepare("DELETE FROM webhooks WHERE id = 'hook'").run();
 	});
 
 	it("can be acknowledged, keeping who did it", async () => {

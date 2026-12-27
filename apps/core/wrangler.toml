@@ -1,6 +1,8 @@
 name = "flarebell"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+# Without it, a webhook can't reach a Worker in the same zone as Flarebell.
+compatibility_flags = ["global_fetch_strictly_public"]
 
 [assets]
 directory = "./public"

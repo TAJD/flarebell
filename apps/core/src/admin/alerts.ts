@@ -10,6 +10,7 @@ import { NotFoundError, ValidationError } from "../services/errors";
 import {
 	ALERT_TABS,
 	type AlertActivity,
+	type AlertDelivery,
 	type AlertEmail,
 	type AlertMoment,
 	type AlertNote,
@@ -287,7 +288,7 @@ ${status}
 ${alert.state === "regressed" ? html`<span class="state">${STATE_WORDS.regressed}</span>` : ""}
 ${alert.state === "acked" && filters.tab === "muted" ? html`<span class="state">${STATE_WORDS.acked}</span>` : ""}
 ${
-	alert.emails === 0 && alert.sends && !alert.confirmed
+	alert.emails === 0 && alert.sends && !alert.confirmed && !alert.hooked
 		? html`<strong class="nobody">Nobody was emailed</strong>`
 		: ""
 }
@@ -415,11 +416,28 @@ const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
 	"incident.unmute": "Unmuted",
 };
 
-const EMAIL_LINE: Record<string, string> = {
+const EVENT_LINE: Record<string, string> = {
 	open: "Alert opened",
 	regressed: "Alert back again",
 	resolved: "Alert resolved",
+	acknowledged: "Alert acknowledged",
 };
+
+/** A webhook event under the name its email would have, so that the two read alike. */
+const TRANSITION_OF: Record<string, string> = {
+	"alert.opened": "open",
+	"alert.still_failing": "still_firing",
+	"alert.still_open": "still_open",
+	"alert.reopened": "regressed",
+	"alert.acknowledged": "acknowledged",
+	"alert.resolved": "resolved",
+};
+
+const byMessage = <T extends { message_id: string }>(rows: T[]) =>
+	rows.reduce(
+		(found, row) => found.set(row.message_id, [...(found.get(row.message_id) ?? []), row]),
+		new Map<string, T[]>()
+	);
 
 const isReminder = (transition: string) =>
 	transition === "still_firing" || transition === "still_open";
@@ -434,7 +452,17 @@ type Happening =
 	| { at: number; action: AlertActivity }
 	| { at: number; moment: AlertMoment }
 	| { at: number; note: AlertNote }
-	| { at: number; from: number; transition: string; events: number; emails: AlertEmail[] };
+	| Telling;
+
+/** The emails and webhook deliveries of one event, or of reminders in a row. */
+interface Telling {
+	at: number;
+	from: number;
+	transition: string;
+	events: number;
+	emails: AlertEmail[];
+	deliveries: AlertDelivery[];
+}
 
 /** Newest first. Reminders with nothing between them are one line. */
 function happenings({
@@ -442,24 +470,28 @@ function happenings({
 	activity,
 	moments,
 	notes,
-}: Pick<Detail, "emails" | "activity" | "moments" | "notes">): Happening[] {
-	const sent = new Map<string, AlertEmail[]>();
-	for (const email of emails) {
-		const same = sent.get(email.message_id);
-		if (same) same.push(email);
-		else sent.set(email.message_id, [email]);
-	}
+	deliveries,
+}: Pick<Detail, "emails" | "activity" | "moments" | "notes" | "deliveries">): Happening[] {
+	const sent = byMessage(emails);
+	const hooked = byMessage(deliveries);
 	const all: Happening[] = [
 		// What people did comes first, so that in the same second as an email it counts as after it.
 		...activity.map((action) => ({ at: action.at, action })),
 		...notes.map((note) => ({ at: note.at, note })),
-		// A moment that was emailed is the email's line.
+		// A moment that was emailed, or sent to a webhook, is that line.
 		...moments
-			.filter((moment) => !sent.has(moment.id))
+			.filter((moment) => !sent.has(moment.id) && !hooked.has(moment.id))
 			.map((moment) => ({ at: moment.at, moment })),
-		...[...sent.values()].map((group) => {
-			const at = Math.min(...group.map((email) => email.sent_at));
-			return { at, from: at, transition: group[0].transition, events: 1, emails: group };
+		...[...new Set([...sent.keys(), ...hooked.keys()])].map((id) => {
+			const emails = sent.get(id) ?? [];
+			const deliveries = hooked.get(id) ?? [];
+			// A delivery's time is its last attempt's, so it only counts where there is no other.
+			const at = emails.length
+				? Math.min(...emails.map((email) => email.sent_at))
+				: (moments.find((moment) => moment.id === id)?.at ??
+					Math.min(...deliveries.map((delivery) => delivery.at)));
+			const transition = emails[0]?.transition ?? TRANSITION_OF[deliveries[0].type];
+			return { at, from: at, transition, events: 1, emails, deliveries };
 		}),
 	].sort((a, b) => b.at - a.at);
 	const lines: Happening[] = [];
@@ -475,28 +507,54 @@ function happenings({
 			line.from = next.from;
 			line.events++;
 			line.emails.push(...next.emails);
+			line.deliveries.push(...next.deliveries);
 		} else lines.push(next);
 	}
 	return lines;
 }
 
-function emailLine(line: Extract<Happening, { emails: AlertEmail[] }>): Content {
-	const { transition, events, emails } = line;
+const webhooks = (n: number) => `${n} ${n === 1 ? "webhook" : "webhooks"}`;
+
+const deliveryResult = ({ status, error }: AlertDelivery): Content | string =>
+	status === "delivered"
+		? "Sent"
+		: html`${status === "failed" ? "Failed" : "Trying again"}: ${error}`;
+
+function toldLine({ transition, events, emails, deliveries, from, at }: Telling): Content {
 	const count = (result: string) => emails.filter((email) => delivery(email) === result).length;
 	const reached = count("sent") + count("caughtUp");
+	const delivered = deliveries.filter((d) => d.status === "delivered").length;
+	const emailed = reached
+		? `${reached} ${reached === 1 ? "person" : "people"} emailed`
+		: emails.length
+			? "nobody emailed"
+			: "";
+	const hooks = delivered
+		? `${webhooks(delivered)} sent`
+		: deliveries.length
+			? "no webhook sent"
+			: "";
+	const name = isReminder(transition) ? "Reminder" : (EVENT_LINE[transition] ?? transition);
 	const what =
 		events > 1
-			? `${events} reminders${reached ? " emailed" : ""}`
-			: `${isReminder(transition) ? "Reminder" : (EMAIL_LINE[transition] ?? transition)}, ${
-					reached ? `${reached} ${reached === 1 ? "person" : "people"} emailed` : "nobody emailed"
-				}`;
+			? `${events} reminders${reached ? " emailed" : ""}${
+					delivered ? `${reached ? " and" : ""} sent to webhooks` : ""
+				}`
+			: [name, emailed, hooks].filter(Boolean).join(", ");
 	const problems = [
 		["failed", "failed"],
 		["capped", "held back by the hourly limit"],
 		["waiting", "waiting to be sent"],
 	].flatMap(([result, words]) => (count(result) ? [`${count(result)} ${words}`] : []));
+	for (const [status, words] of [
+		["failed", "failed"],
+		["retrying", "being tried again"],
+	]) {
+		const found = deliveries.filter((d) => d.status === status).length;
+		if (found) problems.push(`${webhooks(found)} ${words}`);
+	}
 	return html`<li><details>
-<summary>${what}, ${events > 1 ? timeSpan(line.from, line.at) : time(line.at)}${
+<summary>${what}, ${events > 1 ? timeSpan(from, at) : time(at)}${
 		problems.length ? html` <strong class="problem">${problems.join(", ")}</strong>` : ""
 	}</summary>
 <ol class="emails">
@@ -507,12 +565,20 @@ ${emails.map(
 <span>${EMAIL_RESULT(email)}</span>
 </li>`
 )}
+${deliveries.map((delivery) => {
+	const transition = TRANSITION_OF[delivery.type];
+	return html`<li>
+<span><strong>${TRANSITION_WORDS[transition] ?? EVENT_LINE[transition]}</strong> ${time(delivery.at)}</span>
+<span>Webhook ${delivery.webhook_name}</span>
+<span>${deliveryResult(delivery)}</span>
+</li>`;
+})}
 </ol>
 </details></li>`;
 }
 
 function happeningLine(line: Happening): Content {
-	if ("emails" in line) return emailLine(line);
+	if ("emails" in line) return toldLine(line);
 	if ("note" in line) {
 		return html`<li class="action"><p class="said">${line.note.body}</p>
 <p>Note by ${line.note.actor}, ${time(line.at)}</p></li>`;
@@ -545,6 +611,7 @@ ${noteForm(detail.id, filters, refused)}
 ${detail.emails.length ? "" : html`<p>No emails have been sent about this alert.</p>`}
 ${detail.olderEmails ? html`<p>Only the latest ${detail.emails.length} emails are shown.</p>` : ""}
 ${detail.olderNotes ? html`<p>Only the latest ${detail.notes.length} notes are shown.</p>` : ""}
+${detail.olderDeliveries ? html`<p>Only the latest ${detail.deliveries.length} webhook deliveries are shown.</p>` : ""}
 ${lines.length ? html`<ol class="happened">${lines.map(happeningLine)}</ol>` : ""}`;
 }
 
@@ -578,11 +645,16 @@ function noticeText(detail: Detail, notice: Notice | undefined, now: number): st
 const canEmail = (detail: Detail) => Boolean(detail.sends && detail.confirmed);
 
 function reach(detail: Detail): Content | "" {
+	const [failing] = detail.failingWebhooks;
+	// With no one to email, a failing webhook can mean that no one is told.
+	if (detail.sends && !detail.confirmed && failing) {
+		return html`<div class="notice"><p><strong>A webhook is failing:</strong> ${failing.name} ${failing.error}, and no one on this app's team gets email. <a href="/admin/apps/${encodeURIComponent(detail.service_id)}">See the app's page</a></p></div>`;
+	}
 	if (detail.emails.length > 0) return "";
 	if (!detail.sends) {
 		return html`<p>Emails aren't sent for ${detail.environment}, as this app is set up.</p>`;
 	}
-	if (detail.confirmed) return "";
+	if (detail.confirmed || detail.hooked) return "";
 	return html`<div class="notice"><p><strong>Nobody was emailed:</strong> no one on this app's team has confirmed their address. <a href="/admin/apps/${encodeURIComponent(detail.service_id)}">See the app's page</a></p></div>`;
 }
 

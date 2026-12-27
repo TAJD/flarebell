@@ -73,7 +73,12 @@ export default defineConfig({
 				},
 				{
 					label: "Use Flarebell",
-					items: [{ slug: "alerts" }, { slug: "emails" }, { slug: "alert-settings" }],
+					items: [
+						{ slug: "alerts" },
+						{ slug: "emails" },
+						{ slug: "alert-settings" },
+						{ slug: "webhooks" },
+					],
 				},
 				{
 					label: "Reference",

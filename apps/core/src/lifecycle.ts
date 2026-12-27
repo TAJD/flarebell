@@ -8,6 +8,7 @@ import type {
 	RecordInput,
 	RuleConfig,
 	Transition,
+	WebhookEventType,
 } from "./incident-types";
 
 const OBSERVING_EXPIRY_SEC = 30 * 60;
@@ -81,6 +82,35 @@ export function momentOf(
 ): "open" | "regressed" | "resolved" | undefined {
 	if (isActive(before)) return after === "resolved" ? after : undefined;
 	if (after === "open" || after === "regressed") return after;
+}
+
+/**
+ * What a team's webhooks are told of a change, if anything. `alert` is as it is afterwards, and
+ * `email` what the change has to email.
+ */
+export function webhookEvent(
+	before: IncidentState,
+	alert: Pick<Alert, "state" | "mutedUntil">,
+	email?: Transition
+): WebhookEventType | undefined {
+	const type = eventOf(before, alert.state, email);
+	// Muted, only what ends the matter is told, so nothing stays open at the receiver.
+	const told = type === "alert.acknowledged" || type === "alert.resolved";
+	return alert.mutedUntil === undefined || told ? type : undefined;
+}
+
+function eventOf(
+	before: IncidentState,
+	after: IncidentState,
+	email: Transition | undefined
+): WebhookEventType | undefined {
+	// Back from resolved: the error came back, or a person undid the resolve.
+	if (before === "resolved") return isActive(after) ? "alert.reopened" : undefined;
+	if (!isActive(before)) return isActive(after) ? "alert.opened" : undefined;
+	if (after === "resolved") return "alert.resolved";
+	if (after === "acked" && before !== "acked") return "alert.acknowledged";
+	if (email === "still_firing") return "alert.still_failing";
+	if (email === "still_open") return "alert.still_open";
 }
 
 export const newAlert = (rule: RuleConfig, at: number): Alert => ({

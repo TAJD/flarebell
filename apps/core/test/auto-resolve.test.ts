@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { IncidentRow } from "../src/db/schema";
 import type { RecordInput, RuleConfig } from "../src/incident-types";
 import { clearServiceConfig } from "../src/rules-cache";
-import { notifications, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedService } from "./helpers";
 
 const RULE: RuleConfig = {
 	count: 1,
@@ -41,7 +41,11 @@ function setup(rule: Partial<RuleConfig> = {}) {
 	};
 	return {
 		stub,
-		record: () => stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] }),
+		record: async () => {
+			const result = await stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] });
+			await runDue(stub);
+			return result;
+		},
 		row: () =>
 			env.DB.prepare("SELECT * FROM incidents WHERE fingerprint = ?")
 				.bind(fingerprint)
@@ -52,6 +56,7 @@ function setup(rule: Partial<RuleConfig> = {}) {
 beforeAll(() => seedService());
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(ahead());
 	await notifications.reset();
 });
 afterEach(async () => {

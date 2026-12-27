@@ -12,7 +12,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { RecordInput, RuleConfig } from "../src/incident-types";
 import worker from "../src/index";
 import { clearServiceConfig } from "../src/rules-cache";
-import { emails, notifications, seedMember, seedService } from "./helpers";
+import { ahead, emails, notifications, runDue, seedMember, seedService } from "./helpers";
 
 const RULE: RuleConfig = {
 	count: 1,
@@ -73,7 +73,11 @@ async function setup(overrides: Partial<RuleConfig> = {}, service = "svc") {
 	};
 	return {
 		stub,
-		record: () => stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] }),
+		record: async () => {
+			const result = await stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] });
+			await runDue(stub);
+			return result;
+		},
 		alarmAt: () => runInDurableObject(stub, (_, state) => state.storage.getAlarm()),
 		/** Moves to the next alarm and runs it. */
 		wake: async () => {
@@ -87,6 +91,7 @@ async function setup(overrides: Partial<RuleConfig> = {}, service = "svc") {
 beforeAll(() => seedService());
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(ahead());
 	await notifications.reset();
 	await emails.reset();
 });
@@ -123,6 +128,7 @@ describe("a quiet, open alert", () => {
 		advance(HOUR);
 		await stub.ack("sam@x.test");
 		const acked = seconds();
+		await runDue(stub);
 		await wake();
 		expect(seconds()).toBe(acked + DAY * 60);
 		expect((await notifications.sent())[1]).toMatchObject({
@@ -135,6 +141,7 @@ describe("a quiet, open alert", () => {
 		const { stub, record, alarmAt } = await setup();
 		await record();
 		await stub.resolve("sam@x.test");
+		await runDue(stub);
 		expect(await alarmAt()).toBeNull();
 	});
 

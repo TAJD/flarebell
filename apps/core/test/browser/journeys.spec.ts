@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { TestHarness } from "wrangler";
 import type { Env } from "../../src/env";
-import { expect, freshData, press, test } from "./fixtures";
+import { expect, freshData, HOOKS, press, test } from "./fixtures";
 
 const ALERT = "TypeError in GET /orders/:id";
 
@@ -172,5 +172,34 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 		await page.getByRole("link", { name: "Resolved 1" }).focus();
 		await page.keyboard.press("Enter");
 		await expect(page.getByRole("link", { name: ALERT })).toBeVisible();
+	});
+});
+
+test.describe("without JavaScript", () => {
+	test.use({ javaScriptEnabled: false });
+	test.beforeAll(({ server }) => freshData(server));
+
+	test("adds a webhook by keyboard, tests it and removes it", async ({ page }) => {
+		await connectApp(page);
+		const app = page.url().split("?")[0];
+
+		await page.getByRole("link", { name: "Add a webhook" }).click();
+		await page.getByLabel("Name", { exact: true }).focus();
+		await page.keyboard.type("PagerDuty");
+		await page.keyboard.press("Tab");
+		await page.keyboard.type(`${HOOKS}ok`);
+		await page.keyboard.press("Enter");
+		await expect(page.getByText(/^whsec_/)).toBeVisible();
+
+		await page.goto(app);
+		await expect(page.getByText("PagerDuty, hooks.example.net")).toBeVisible();
+		await page.getByRole("button", { name: "Send a test to PagerDuty" }).focus();
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("status")).toHaveText("The test to PagerDuty was accepted.");
+
+		await page.getByRole("button", { name: "Remove PagerDuty" }).focus();
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("status")).toHaveText("Webhook removed.");
+		await expect(page.getByText("PagerDuty, hooks.example.net")).toHaveCount(0);
 	});
 });

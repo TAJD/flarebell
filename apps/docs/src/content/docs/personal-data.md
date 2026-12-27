@@ -89,6 +89,13 @@ within about a minute. Details already stored or emailed stay until they expire.
 If Flarebell can't read an app's settings when an error arrives, it keeps only the type and
 location.
 
+## Webhooks are copies too
+
+A [webhook](/flarebell/webhooks/) is sent the error's name, and its message only if you turn on
+**Include error messages in webhooks** for the app. The message is text from your app's errors:
+whatever receives it should treat it as untrusted. What the receiver keeps, Flarebell can't
+delete.
+
 ## Emails are copies
 
 An alert email holds the error message and part of the stack trace. Flarebell can't delete an

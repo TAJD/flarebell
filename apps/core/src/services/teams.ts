@@ -71,6 +71,10 @@ export async function deleteTeam(ctx: ServiceCtx, { teamId }: z.output<typeof Te
 			ctx.orgId,
 			teamId
 		),
+		ctx.env.DB.prepare("DELETE FROM webhooks WHERE org_id = ? AND team_id = ?").bind(
+			ctx.orgId,
+			teamId
+		),
 		ctx.env.DB.prepare("DELETE FROM teams WHERE org_id = ? AND id = ?").bind(ctx.orgId, teamId),
 		audit(ctx, "team.delete", teamId, { name }),
 	]);

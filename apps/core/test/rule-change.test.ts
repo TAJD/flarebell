@@ -7,7 +7,7 @@ import { recordEvents } from "../src/consumer";
 import type { Incident } from "../src/incident";
 import type { RecordInput, RuleConfig } from "../src/incident-types";
 import { clearServiceConfig } from "../src/rules-cache";
-import { notifications, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedService } from "./helpers";
 
 const RULE: RuleConfig = {
 	count: 5,
@@ -48,6 +48,7 @@ async function openAlert({
 		events: [{ count, timestamp: seconds() }],
 	});
 	await stub.record(input());
+	await runDue(stub);
 
 	const change = async (sql: string, ...values: unknown[]) => {
 		await env.DB.prepare(sql)
@@ -105,6 +106,7 @@ async function openAlert({
 
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(ahead());
 	await notifications.reset();
 });
 afterEach(() => {

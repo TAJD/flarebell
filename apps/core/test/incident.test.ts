@@ -7,7 +7,7 @@ import type {
 	RecordInput,
 	RuleConfig,
 } from "../src/incident-types";
-import { notifications, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedService } from "./helpers";
 
 const RULE: RuleConfig = {
 	count: 5,
@@ -42,8 +42,11 @@ function setup(options: { rule?: Partial<RuleConfig>; muted?: boolean } = {}) {
 	return {
 		stub,
 		input,
-		record: (count: number, event: Partial<IncidentEvent> = {}) =>
-			stub.record(input([{ count, timestamp: seconds(), ...event }])),
+		record: async (count: number, event: Partial<IncidentEvent> = {}) => {
+			const result = await stub.record(input([{ count, timestamp: seconds(), ...event }]));
+			await runDue(stub);
+			return result;
+		},
 		row: () =>
 			env.DB.prepare("SELECT * FROM incidents WHERE fingerprint = ?")
 				.bind(fingerprint)
@@ -57,6 +60,7 @@ const transitions = async () => (await notifications.sent()).map((m) => m.transi
 beforeAll(() => seedService());
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(ahead());
 	await notifications.reset();
 });
 afterEach(() => {
@@ -274,6 +278,7 @@ describe("resolving by hand", () => {
 		const { stub, record, row, alarmAt } = setup();
 		await record(5);
 		expect(await stub.resolve()).toBe(true);
+		await runDue(stub);
 		expect(await transitions()).toEqual(["open"]);
 		expect(await row()).toMatchObject({ state: "resolved" });
 		expect(await alarmAt()).toBeNull();

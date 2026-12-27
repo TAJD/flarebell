@@ -12,7 +12,7 @@ import { incidentName } from "../src/incident-types";
 import worker from "../src/index";
 import { DEFAULT_RULE } from "../src/rules-cache";
 import { getAlert } from "../src/services/incidents";
-import { notifications, seedMember, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedMember, seedService } from "./helpers";
 
 const ISSUER = "https://team.cloudflareaccess.com";
 const ORIGIN = "https://flarebell.test";
@@ -474,13 +474,15 @@ describe("undoing a resolve", () => {
 	});
 
 	it("has nothing to undo for an alert that went quiet", async () => {
-		const id = await fire();
-		const fingerprint = await fingerprintOf(id);
 		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(Date.now() + 2 * 3600_000);
-		await runDurableObjectAlarm(
-			env.INCIDENT.getByName(incidentName("default", "svc", "production", fingerprint))
+		vi.setSystemTime(ahead());
+		const id = await fire();
+		const stub = env.INCIDENT.getByName(
+			incidentName("default", "svc", "production", await fingerprintOf(id))
 		);
+		await runDue(stub);
+		vi.setSystemTime(Date.now() + 2 * 3600_000);
+		await runDurableObjectAlarm(stub);
 		// Back to now, so that the sign-in token hasn't expired.
 		vi.useRealTimers();
 		expect(await stateOf(id)).toBe("resolved");

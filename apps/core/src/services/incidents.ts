@@ -37,10 +37,12 @@ const EMAIL_LIMIT = 100;
 const ACTIVITY_LIMIT = 50;
 const MOMENT_LIMIT = 50;
 const NOTE_LIMIT = 100;
+const DELIVERY_LIMIT = 100;
 // Whether the incident's environment sends email, and whether anyone on the team can get it.
 const REACH = `EXISTS (SELECT 1 FROM json_each(s.alert_environments_json) WHERE value = i.environment) AS sends,
 	EXISTS (SELECT 1 FROM team_members m
-		WHERE m.org_id = s.org_id AND m.team_id = s.team_id AND m.verified_at IS NOT NULL) AS confirmed`;
+		WHERE m.org_id = s.org_id AND m.team_id = s.team_id AND m.verified_at IS NOT NULL) AS confirmed,
+	EXISTS (SELECT 1 FROM webhooks w WHERE w.org_id = s.org_id AND w.team_id = s.team_id) AS hooked`;
 
 export interface AlertRow {
 	id: string;
@@ -59,6 +61,17 @@ export interface AlertRow {
 	emails: number;
 	sends: number;
 	confirmed: number;
+	/** Whether the team has a webhook. */
+	hooked: number;
+}
+
+export interface AlertDelivery {
+	message_id: string;
+	type: string;
+	webhook_name: string;
+	status: "delivered" | "retrying" | "failed";
+	error: string | null;
+	at: number;
 }
 
 export interface AlertEmail {
@@ -224,7 +237,7 @@ async function currentNumbers(
 
 export async function getAlert(ctx: ServiceCtx, id: string) {
 	const { env, orgId } = ctx;
-	const [found, emails, activity, moments, notes] = await env.DB.batch([
+	const [found, emails, activity, moments, notes, deliveries, failing] = await env.DB.batch([
 		env.DB.prepare(
 			`SELECT i.id, i.title, i.state, i.environment, s.name AS service, i.count, i.count_since_open,
 				i.first_seen_at, i.last_seen_at, i.first_seen_version, i.sample_r2_key, i.service_id,
@@ -258,6 +271,19 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 			WHERE org_id = ?1 AND incident_id = ?2 AND kind = 'note'
 			ORDER BY at DESC, rowid DESC LIMIT ${NOTE_LIMIT + 1}`
 		).bind(orgId, id),
+		env.DB.prepare(
+			`SELECT message_id, type, webhook_name, status, error, at FROM webhook_deliveries
+			WHERE org_id = ?1 AND incident_id = ?2
+			ORDER BY at DESC, rowid DESC LIMIT ${DELIVERY_LIMIT + 1}`
+		).bind(orgId, id),
+		// The team's webhooks whose latest result is a failure, for a team with no one to email.
+		env.DB.prepare(
+			`SELECT w.name, w.last_error AS error FROM incidents i
+			JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
+			JOIN webhooks w ON w.org_id = s.org_id AND w.team_id = s.team_id
+			WHERE i.org_id = ?1 AND i.id = ?2 AND w.last_error IS NOT NULL
+			ORDER BY w.name`
+		).bind(orgId, id),
 	]);
 	const row = found.results[0] as
 		| (Omit<AlertRow, "emails" | "error_message"> & {
@@ -290,5 +316,8 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 		moments: moments.results as unknown as AlertMoment[],
 		notes: notes.results.slice(0, NOTE_LIMIT) as unknown as AlertNote[],
 		olderNotes: notes.results.length > NOTE_LIMIT,
+		deliveries: deliveries.results.slice(0, DELIVERY_LIMIT) as unknown as AlertDelivery[],
+		olderDeliveries: deliveries.results.length > DELIVERY_LIMIT,
+		failingWebhooks: failing.results as unknown as { name: string; error: string }[],
 	};
 }

@@ -1,9 +1,12 @@
 import type { TestHarness } from "wrangler";
 import type { IncidentState } from "../../src/db/schema";
 import type { Env } from "../../src/env";
+import { HOOKS } from "./fixtures";
 
 /** Long and unbroken, so that the page scan proves it wraps. */
 export const LONG_NAME = `Shop.Workers.${"ReconcileEveryOpenOrder".repeat(8)}`;
+
+export const LONG_HOOK = `OnCall${"EscalationRota".repeat(6)}`;
 
 export const VERIFY = { pending: "a".repeat(64), confirmed: "b".repeat(64) };
 
@@ -139,6 +142,37 @@ export async function seed(server: TestHarness): Promise<void> {
 			at: now - ago,
 		});
 
+	const webhook = (
+		id: string,
+		name: string,
+		path: string,
+		result: Record<string, string | number>
+	) =>
+		insert("webhooks", {
+			id,
+			org_id: "default",
+			team_id: "platform",
+			name,
+			url: `${HOOKS}${path}`,
+			secret: "whsec_c2VjcmV0",
+			created_at: now - 9000,
+			...result,
+		});
+
+	const delivery = (id: string, messageId: string, type: string, name: string, error?: string) =>
+		insert("webhook_deliveries", {
+			id,
+			org_id: "default",
+			incident_id: "open",
+			webhook_id: name,
+			webhook_name: name,
+			message_id: messageId,
+			type,
+			status: error ? "retrying" : "delivered",
+			error: error ?? null,
+			at: now - 3500,
+		});
+
 	await DB.batch([
 		history("h1", "open", 7200),
 		history("h2", "resolved", 5000),
@@ -214,6 +248,14 @@ export async function seed(server: TestHarness): Promise<void> {
 			})
 		),
 		incident("expired"),
+		webhook("hook-ok", "PagerDuty", "ok", { last_ok_at: now - 3500 }),
+		webhook("hook-failing", LONG_HOOK, "failing", {
+			last_error: "no answer within 15 seconds",
+			last_error_at: now - 600,
+		}),
+		delivery("d1", "sent", "alert.opened", "PagerDuty"),
+		delivery("d2", "sent", "alert.opened", LONG_HOOK, "no answer within 15 seconds"),
+		delivery("d3", "hook-only", "alert.acknowledged", "PagerDuty"),
 		email("sent", "open", "sent"),
 		email("quiet", "open", "sent", { transition: "still_open" }),
 		email("failed", "open", "failed", { error: "E_RECIPIENT_NOT_ALLOWED" }),

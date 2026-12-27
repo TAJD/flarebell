@@ -92,6 +92,10 @@ async function deleteOld(
 			`DELETE FROM incident_history WHERE org_id = ?1 AND incident_id IN
 				(SELECT id FROM incidents WHERE ${listed})`
 		).bind(orgId, alertsBefore, ids),
+		env.DB.prepare(
+			`DELETE FROM webhook_deliveries WHERE org_id = ?1 AND incident_id IN
+				(SELECT id FROM incidents WHERE ${listed})`
+		).bind(orgId, alertsBefore, ids),
 		env.DB.prepare(`DELETE FROM incidents WHERE ${listed}`).bind(orgId, alertsBefore, ids),
 		// Emails about no one alert, such as summaries and tests, unless still waiting to go out.
 		env.DB.prepare(

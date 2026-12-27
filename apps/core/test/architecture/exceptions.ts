@@ -18,6 +18,10 @@ export const IN_EXCEPTIONS: Record<string, string> = {
 export const DEPENDENT_ROW_EXCEPTIONS: Record<string, string> = {
 	"services/teams.ts#deleteTeam: teams -> services":
 		"deleteTeam refuses while the team still owns a service",
+	"services/webhooks.ts#removeWebhook: webhooks -> webhook_deliveries":
+		"A removed webhook's deliveries stay as its alerts' history, and carry its name",
+	"services/teams.ts#deleteTeam: webhooks -> webhook_deliveries":
+		"Its apps are gone by then, and a moved app's history keeps the webhook's name",
 };
 
 export const SQL_PLACES: Record<string, string> = {

@@ -3,6 +3,7 @@ import { DEFAULT_RULE } from "../rules-cache";
 import type { ServiceCtx } from "./context";
 import { isMainRule, listRules } from "./rules";
 import { listTeams } from "./teams";
+import { listWebhooks } from "./webhooks";
 
 const APP_RULE_OFF = `EXISTS (SELECT 1 FROM rules r WHERE r.org_id = s.org_id AND r.service_id = s.id
 	AND r.route_pattern IS NULL AND r.error_kind IS NULL AND r.enabled = 0)`;
@@ -26,7 +27,9 @@ export async function listApps({ env, orgId }: ServiceCtx): Promise<AppRow[]> {
 			s.last_heard_at AS lastHeardAt,
 			EXISTS (SELECT 1 FROM integrations i WHERE i.org_id = s.org_id AND i.service_id = s.id) AS outside,
 			EXISTS (SELECT 1 FROM team_members m WHERE m.org_id = s.org_id AND m.team_id = s.team_id
-				AND m.verified_at IS NOT NULL) AS alertsSomeone,
+				AND m.verified_at IS NOT NULL)
+			OR EXISTS (SELECT 1 FROM webhooks w WHERE w.org_id = s.org_id AND w.team_id = s.team_id)
+				AS alertsSomeone,
 			${APP_RULE_OFF} AND NOT ${ROUTE_RULE_ON} AS switchedOff
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? ORDER BY s.name`
@@ -78,7 +81,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 	const { env, orgId } = ctx;
 	const service = await env.DB.prepare(
 		`SELECT s.id, s.name, s.team_id, t.name AS team, s.alert_environments_json AS environments,
-			s.privacy, s.last_heard_at
+			s.privacy, s.webhook_messages, s.last_heard_at
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? AND s.id = ?`
 	)
@@ -90,6 +93,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 			team: string;
 			environments: string;
 			privacy: ServiceRow["privacy"];
+			webhook_messages: number;
 			last_heard_at: number | null;
 		}>();
 	if (!service) return null;
@@ -121,6 +125,8 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		team: service.team,
 		environments: JSON.parse(service.environments) as string[],
 		privacy: service.privacy,
+		webhookMessages: service.webhook_messages === 1,
+		webhooks: (await listWebhooks(ctx, { teamId: service.team_id })).webhooks,
 		mainRule: mainRule ?? DEFAULT_RULE,
 		groups: rules.length - (mainRule ? 1 : 0),
 		lastHeardAt: service.last_heard_at,
