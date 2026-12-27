@@ -29,6 +29,7 @@ const adminCtx = (testEnv: Env = env): ServiceCtx => ({
 	env: testEnv,
 	orgId: "default",
 	actor: "test",
+	access: "full",
 });
 
 const testEnv = (extra: Partial<Env> = {}) =>

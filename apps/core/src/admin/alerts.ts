@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import type { IncidentState } from "../db/schema";
 import { UNTIL_UNMUTED } from "../lifecycle";
+import { MUTE_LENGTHS } from "../services/alert-actions";
+import type { ServiceCtx } from "../services/context";
 import { NotFoundError } from "../services/errors";
 import {
 	ALERT_TABS,
@@ -11,19 +13,13 @@ import {
 	type AlertEmail,
 	type AlertRow,
 	type AlertTab,
-	acknowledgeAlert,
 	alertTitle,
 	failingNow,
-	getAlert,
+	type getAlert,
 	isMuted,
-	listAlerts,
+	type listAlerts,
 	listServiceOptions,
-	MUTE_LENGTHS,
-	muteAlert,
-	resolveAlert,
 	tabOf,
-	undoResolveAlert,
-	unmuteAlert,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
 import { ctxOf, formText } from "./forms";
@@ -37,6 +33,7 @@ import {
 	time,
 	timeSpan,
 } from "./layout";
+import { alertOperations, type Operation, runOperation } from "./operations";
 
 type Detail = Awaited<ReturnType<typeof getAlert>>;
 type Listing = Awaited<ReturnType<typeof listAlerts>>;
@@ -695,7 +692,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	const notice = NOTICES.find((known) => known === code);
 	const read = async (alertId: string) => {
 		try {
-			return await getAlert(ctx, alertId);
+			return await runOperation(alertOperations.read, ctx, { alertId });
 		} catch (err) {
 			if (!(err instanceof NotFoundError)) throw err;
 			return null;
@@ -706,7 +703,11 @@ async function show(c: Context<AdminEnv>, id: string | undefined) {
 	if (id && !detail) return c.html(renderNotFound(filters), 404);
 	const at = Math.floor(Date.now() / 1000);
 	if (detail) filters.tab = tabOf(detail.state, isMuted(detail, at));
-	const list = await listAlerts(ctx, filters.service, filters.tab, filters.kind);
+	const list = await runOperation(alertOperations.list, ctx, {
+		serviceId: filters.service,
+		tab: filters.tab,
+		errorKind: filters.kind,
+	});
 	if (!id && list.rows[0]) {
 		detail = await read(list.rows[0].id);
 		if (!detail) return c.html(renderNotFound(filters), 404);
@@ -740,17 +741,22 @@ for (const guard of formGuards) alertPages.post("*", guard);
 alertPages.get("/", (c) => show(c, undefined));
 alertPages.get("/:id", (c) => show(c, c.req.param("id")));
 
+const button =
+	(operation: Operation<typeof alertOperations.ack.input, boolean>) =>
+	(ctx: ServiceCtx, alertId: string) =>
+		runOperation(operation, ctx, { alertId });
+
 const PRESSES = {
-	ack: acknowledgeAlert,
-	resolve: resolveAlert,
-	undo: undoResolveAlert,
-	unmute: unmuteAlert,
+	ack: button(alertOperations.ack),
+	resolve: button(alertOperations.resolve),
+	undo: button(alertOperations.undoResolve),
+	unmute: button(alertOperations.unmute),
 };
 
 /** Runs one button's change, then says what came of it. */
 async function press(
 	c: Context<AdminEnv>,
-	change: (ctx: ReturnType<typeof ctxOf>, id: string) => Promise<boolean>,
+	change: (ctx: ServiceCtx, id: string) => Promise<boolean>,
 	then: (id: string, filters: Filters, changed: boolean) => string
 ) {
 	const ctx = ctxOf(c);
@@ -795,5 +801,9 @@ alertPages.post("/:id/mute", async (c) => {
 	const chosen = formText(await c.req.parseBody(), "for");
 	const length = MUTE_LENGTHS.find(({ id }) => id === chosen);
 	if (!length) return c.text("Choose how long to mute the alert for", 400);
-	return press(c, (ctx, id) => muteAlert(ctx, id, length.seconds), toList("muted", "stillmuted"));
+	return press(
+		c,
+		(ctx, alertId) => runOperation(alertOperations.mute, ctx, { alertId, for: length.id }),
+		toList("muted", "stillmuted")
+	);
 });

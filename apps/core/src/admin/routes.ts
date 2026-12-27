@@ -1,10 +1,10 @@
 import { type Context, Hono } from "hono";
-import { DEFAULT_ORG_ID } from "../db/schema";
 import { ValidationError } from "../services/errors";
 import { type AdminEnv, requireAccess } from "./access";
 import { alertPages } from "./alerts";
 import { appPages } from "./apps";
-import { operations } from "./operations";
+import { ctxOf } from "./forms";
+import { operations, runOperation } from "./operations";
 
 const STATUS = { GET: 200, POST: 201, PATCH: 200 } as const;
 
@@ -25,13 +25,12 @@ async function readBody(c: Context<AdminEnv>): Promise<object> {
 	return body;
 }
 
-for (const { method, path, input, run } of operations) {
+for (const operation of operations) {
+	const { method, path } = operation;
+	if (!method || !path) continue;
 	admin.on(method, path, async (c) => {
 		const body = method === "POST" || method === "PATCH" ? await readBody(c) : {};
-		const parsed = input.safeParse({ ...body, ...c.req.param() });
-		if (!parsed.success) throw ValidationError.fromZod(parsed.error);
-		const ctx = { env: c.env, orgId: DEFAULT_ORG_ID, actor: c.get("actor") };
-		const result = await run(ctx, parsed.data);
+		const result = await runOperation(operation, ctxOf(c), { ...body, ...c.req.param() });
 		return method === "DELETE" ? c.body(null, 204) : c.json(result as object, STATUS[method]);
 	});
 }

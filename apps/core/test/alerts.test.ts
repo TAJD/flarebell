@@ -792,7 +792,7 @@ describe("error counts", () => {
 			getByName: () => ({ numbers: () => Promise.reject(new Error("unavailable")) }),
 		} as unknown as typeof env.INCIDENT;
 		const detail = await getAlert(
-			{ env: { ...env, INCIDENT }, orgId: "default", actor: "admin@x.test" },
+			{ env: { ...env, INCIDENT }, orgId: "default", actor: "admin@x.test", access: "full" },
 			id
 		);
 		expect(detail).toMatchObject({ count: 2, total: 6, behind: true });

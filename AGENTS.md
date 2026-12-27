@@ -22,7 +22,9 @@ normalize rules from `packages/shared`. Change them together.
   Don't raise a timeout, add a retry or rerun until it passes.
 - **Service layer:** each admin operation is declared once, with its Zod schema, in
   `admin/operations.ts`. Logic lives in `services/`; routes are thin adapters. Services throw typed
-  `ServiceError`s, and raw error strings never reach a client.
+  `ServiceError`s, and raw error strings never reach a client. Pages change and read alerts by
+  running the operation with `runOperation`, which checks what the caller may do before
+  anything else. An operation is for people only unless it is marked `forKeys`.
 - **SQL lives in `services/` and in the alert, ingest and email code** (`incident.ts`,
   `rules-cache.ts`, `ingest/`, `notifier/`), never in pages or routes.
 - **Scope every query by `org_id`.** A missing scope is a cross-tenant leak.
@@ -40,6 +42,7 @@ normalize rules from `packages/shared`. Change them together.
 In `apps/core/test/architecture/`, run by `test:coverage`. They read the source. An exception
 goes in `exceptions.ts` with its reason.
 
+- `alert-changes`: an alert is changed only through its operation.
 - `org-scope`: every query is scoped by `org_id`.
 - `in-chunking`: a variable-length `IN (...)` is bound in chunks of 90 or passed to `json_each`.
 - `dependent-rows`: a delete takes the dependent rows with it.
