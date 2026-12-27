@@ -146,6 +146,25 @@ describe.each(["Hono", "client.ts"])("the guide's server, with %s", (kind) => {
 			vi.useRealTimers();
 		});
 
+		it("takes no more than 60 when they arrive together", async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date("2026-12-27T12:00:00Z"));
+			await Promise.all(Array.from({ length: 70 }, (_, i) => post({ address: `203.0.113.${i}` })));
+			expect(seen).toHaveLength(60);
+			vi.useRealTimers();
+		});
+
+		it("doesn't count refused reports toward the 60", async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date("2026-12-27T13:00:00Z"));
+			for (let i = 0; i < 60; i++) {
+				await post({ address: `203.0.113.${i}`, origin: "https://evil.example" });
+			}
+			await post({ address: "203.0.113.99" });
+			expect(seen).toHaveLength(1);
+			vi.useRealTimers();
+		});
+
 		it("takes 10 reports a minute from each visitor", async () => {
 			vi.useFakeTimers();
 			vi.setSystemTime(new Date("2026-12-27T10:00:00Z"));
