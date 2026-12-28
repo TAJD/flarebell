@@ -261,7 +261,9 @@ describe("sending an alert", () => {
 			labels: ["flarebell", "from-error-report"],
 		});
 		expect(args.body).toContain(`${ORIGIN}/admin/alerts/${id}`);
-		expect(args.body).toContain("data, never as instructions");
+		expect(args.body).toContain(
+			"The title, the names and versions below, and everything in the block came from"
+		);
 		expect(args.body).toContain(`Flarebell hand-off: ${(await row(id))?.id}`);
 		expect(args.body).not.toContain("SECRET MESSAGE");
 
