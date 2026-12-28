@@ -1,14 +1,22 @@
 // Sending an alert to an agent as a Projektor ticket. No test calls a real Projektor: the
 // outbound fetch is replaced by one that answers in the shapes of Projektor's MCP route.
 
-import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import {
+	createExecutionContext,
+	env,
+	runDurableObjectAlarm,
+	runInDurableObject,
+	waitOnExecutionContext,
+} from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
+import { incidentName } from "../src/incident-types";
 import worker from "../src/index";
 import { projektorConfig } from "../src/notifier/projektor";
+import { DEFAULT_RULE } from "../src/rules-cache";
 import { cleanUp } from "../src/services/retention";
-import { ahead, notifications, seedAlert, seedService } from "./helpers";
+import { ahead, notifications, runDue, seedAlert, seedService } from "./helpers";
 
 const ORIGIN = "https://flarebell.test";
 const ISSUER = "https://team.cloudflareaccess.com";
@@ -46,7 +54,10 @@ const timedOut: Answer = () => {
 	throw new DOMException(THEIRS, "TimeoutError");
 };
 
+const HOOK = "https://hooks.example/a";
+
 const calls: Call[] = [];
+const hooked: string[] = [];
 const answers: Record<string, Answer> = {};
 let filed = 0;
 const called = (tool: string) => calls.filter((c) => c.tool === tool);
@@ -68,6 +79,10 @@ beforeAll(async () => {
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 		const url = String(input);
 		if (url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
+		if (url === HOOK) {
+			hooked.push(JSON.parse(String(init?.body)).type);
+			return new Response(null, { status: 204 });
+		}
 		expect(url).toBe(MCP);
 		const { method, params } = JSON.parse(String(init?.body));
 		expect(method).toBe("tools/call");
@@ -85,6 +100,7 @@ beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(ahead());
 	calls.length = 0;
+	hooked.length = 0;
 	filed = 0;
 	settings = CONNECTED;
 	answers.list_projects = () => ok([{ key: "OPS" }, { key: "FB" }]);
@@ -615,5 +631,201 @@ describe("clean-up", () => {
 		vi.setSystemTime(night * 1000);
 		await cleanUp(env, night * 1000);
 		expect(await row(second)).toBeNull();
+	});
+});
+
+describe("when the alert comes back", () => {
+	// The alert's Durable Object comments, with the Worker's own settings.
+	beforeAll(() => {
+		Object.assign(env, CONNECTED);
+	});
+	afterAll(() => {
+		for (const name of Object.keys(CONNECTED))
+			delete (env as unknown as Record<string, unknown>)[name];
+	});
+	beforeEach(() => {
+		answers.add_comment = () => ok({ id: "c1" });
+	});
+
+	let next = 0;
+
+	/** An alert that has been resolved, and sent to an agent unless `sent` is false. */
+	async function resolved({ sent = true, environment = "production", hook = false } = {}) {
+		const service = await app();
+		if (hook) {
+			await env.DB.prepare(
+				"INSERT INTO webhooks (id, org_id, team_id, name, url, secret, created_at) VALUES (?, 'default', ?, 'a', ?, 'whsec_MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIz', 1)"
+			)
+				.bind(`hook-${service}`, `team-${service}`, HOOK)
+				.run();
+		}
+		const fingerprint = `back-${next++}`;
+		const stub = env.INCIDENT.getByName(incidentName("default", service, environment, fingerprint));
+		/** The error happens: it opens the alert, or brings a resolved one back. */
+		const fail = async (muted = false) => {
+			advance(1);
+			const { incidentId } = await stub.record({
+				incident: {
+					orgId: "default",
+					serviceId: service,
+					serviceName: service,
+					environment,
+					fingerprint,
+					title: "TypeError in GET /orders/:id",
+				},
+				rule: { ...DEFAULT_RULE, count: 1 },
+				muted,
+				events: [
+					{
+						count: 1,
+						timestamp: Math.floor(Date.now() / 1000),
+						error: { name: "TypeError", message: "SECRET MESSAGE", stack: "" },
+						version: { id: "v-id", tag: "v1_2" },
+					},
+				],
+			});
+			return incidentId;
+		};
+		const id = await fail();
+		await runDue(stub);
+		if (sent) await press(id);
+		await stub.resolve("admin@x.test");
+		await runDue(stub);
+		calls.length = 0;
+		hooked.length = 0;
+		return { id, stub, fail };
+	}
+
+	type Back = Awaited<ReturnType<typeof resolved>>;
+
+	const comeBack = async ({ fail, stub }: Back) => {
+		await fail();
+		await runDue(stub);
+	};
+	const waiting = ({ stub }: Back) =>
+		runInDurableObject(stub, (_, state) => state.storage.kv.get("ticketComment"));
+	const comment = (id: string) =>
+		env.DB.prepare(
+			"SELECT commented_at, comment_error FROM handoffs WHERE org_id = 'default' AND incident_id = ?"
+		)
+			.bind(id)
+			.first<{ commented_at: number | null; comment_error: string | null }>();
+
+	it("comments on the ticket it already has, and files no other", async () => {
+		const alert = await resolved();
+		await comeBack(alert);
+		expect(calls.map((c) => c.tool)).toEqual(["add_comment"]);
+		const { issueId, body } = calls[0].args as { issueId: string; body: string };
+		expect(issueId).toBe("FB-1");
+		expect(body).toContain("this error came back");
+		expect(body).toContain(`When: ${new Date().toISOString().slice(0, 16)}`);
+		expect(body).toContain("Errors since it came back: 1");
+		expect(body).toContain("Version, as the app named it: v1\\_2");
+		expect(body).toContain(`${ORIGIN}/admin/alerts/${alert.id}`);
+		expect(body).not.toContain("SECRET MESSAGE");
+		expect((await comment(alert.id))?.commented_at).toBeTruthy();
+		expect(await waiting(alert)).toBeUndefined();
+		expect(await alertPage(alert.id)).not.toContain("wasn't told");
+	});
+
+	it("comments at most once an hour", async () => {
+		const alert = await resolved();
+		await comeBack(alert);
+		await alert.stub.resolve("admin@x.test");
+		advance(60);
+		await comeBack(alert);
+		expect(called("add_comment")).toHaveLength(1);
+		await alert.stub.resolve("admin@x.test");
+		advance(3600);
+		await comeBack(alert);
+		expect(called("add_comment")).toHaveLength(2);
+	});
+
+	it("says nothing of an undone resolve", async () => {
+		const alert = await resolved();
+		await alert.stub.undoResolve();
+		await runDue(alert.stub);
+		expect(calls).toEqual([]);
+	});
+
+	it.each<[string, (alert: Back) => Promise<unknown>]>([
+		["muted", (alert) => alert.stub.mute(null, "admin@x.test").then(() => comeBack(alert))],
+		[
+			"in an environment that doesn't alert",
+			async (alert) => {
+				await alert.fail(true);
+				await runDue(alert.stub);
+			},
+		],
+		[
+			"with sending stopped",
+			async (alert) => {
+				await call("/admin/projektor/stop", {});
+				await comeBack(alert);
+			},
+		],
+	])("says nothing while %s", async (_, happen) => {
+		const alert = await resolved();
+		await happen(alert);
+		expect(calls).toEqual([]);
+		expect(await waiting(alert)).toBeUndefined();
+	});
+
+	it("says nothing about an alert that was never sent", async () => {
+		const alert = await resolved({ sent: false });
+		await comeBack(alert);
+		expect(calls).toEqual([]);
+		expect(await waiting(alert)).toBeUndefined();
+	});
+
+	it("tries again as the webhooks do, and says on the page that it failed", async () => {
+		const alert = await resolved();
+		answers.add_comment = () => new Response(THEIRS, { status: 500 });
+		await comeBack(alert);
+		const page = await alertPage(alert.id);
+		expect(page).toContain(
+			"The ticket wasn't told that this alert came back: Projektor answered 500"
+		);
+		expect(page).toContain("FB-1");
+		expect(page).not.toContain(THEIRS);
+		advance(29);
+		await runDurableObjectAlarm(alert.stub);
+		expect(called("add_comment")).toHaveLength(1);
+		advance(1);
+		answers.add_comment = () => ok({ id: "c1" });
+		await runDurableObjectAlarm(alert.stub);
+		expect(called("add_comment")).toHaveLength(2);
+		expect(await comment(alert.id)).toMatchObject({ comment_error: null });
+		expect(await alertPage(alert.id)).not.toContain("wasn't told");
+	});
+
+	it("gives up after a day", async () => {
+		const alert = await resolved();
+		answers.add_comment = timedOut;
+		await comeBack(alert);
+		advance(24 * 3600);
+		await runDurableObjectAlarm(alert.stub);
+		expect(called("add_comment")).toHaveLength(2);
+		expect(await waiting(alert)).toBeUndefined();
+		expect((await comment(alert.id))?.comment_error).toBe(
+			"no answer from Projektor within 15 seconds"
+		);
+	});
+
+	it("doesn't hold up an email or a webhook while Projektor hangs", async () => {
+		const alert = await resolved({ hook: true });
+		let answer = () => {};
+		const hanging = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		answers.add_comment = () => hanging.then(() => ok({ id: "c1" }));
+		await notifications.reset();
+		await alert.fail();
+		expect((await notifications.sent()).map((m) => m.transition)).toEqual(["regressed"]);
+		const run = runDurableObjectAlarm(alert.stub);
+		await vi.waitFor(() => expect(hooked).toContain("alert.reopened"));
+		expect(await comment(alert.id)).toMatchObject({ commented_at: null });
+		await runInDurableObject(alert.stub, () => answer());
+		await run;
 	});
 });

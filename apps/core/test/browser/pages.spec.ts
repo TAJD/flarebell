@@ -435,6 +435,11 @@ test.describe("sending an alert to an agent", () => {
 		{ name: "alert sent", open: at("/admin/alerts/open"), see: "Sent to an agent:" },
 		{ name: "switch", open: at("/admin/projektor"), see: "Sending is running." },
 		{
+			name: "comment failed",
+			open: at("/admin/alerts/regressed"),
+			see: "The ticket wasn't told that this alert came back",
+		},
+		{
 			name: "filing failed",
 			open: async (page) => {
 				await page.goto("/admin/apps/my-api");

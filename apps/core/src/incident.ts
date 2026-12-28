@@ -6,6 +6,7 @@ import type {
 	NotificationMessage,
 	RecordInput,
 	RecordResult,
+	Version,
 } from "./incident-types";
 import {
 	type Alert,
@@ -31,6 +32,7 @@ import {
 	webhookEvent,
 } from "./lifecycle";
 import { reportSelf } from "./notifier/self";
+import { TicketComment } from "./notifier/ticket-comment";
 import { type WebhookEvent, WebhookOutbox } from "./notifier/webhook-outbox";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 
@@ -60,6 +62,7 @@ const now = () => Math.floor(Date.now() / 1000);
 export class Incident extends DurableObject<Env> {
 	private flushing: Promise<unknown> = Promise.resolve();
 	private readonly webhooks: WebhookOutbox;
+	private readonly comment: TicketComment;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -73,6 +76,7 @@ export class Incident extends DurableObject<Env> {
 			"CREATE TABLE IF NOT EXISTS moments (seq INTEGER PRIMARY KEY AUTOINCREMENT, moment TEXT NOT NULL)"
 		);
 		this.webhooks = new WebhookOutbox(ctx.storage, env);
+		this.comment = new TicketComment(ctx.storage, env);
 	}
 
 	async record(input: RecordInput): Promise<RecordResult> {
@@ -94,7 +98,8 @@ export class Incident extends DurableObject<Env> {
 			const seconds = uncounted.map((u) => u.second);
 			opened = this.openIfOverThreshold(s, at, Math.min(...seconds), Math.max(...seconds));
 		}
-		this.keepMoment(before, s.state, at, this.tell(before, s, email ?? opened, at));
+		const version = input.events.at(-1)?.version;
+		this.keepMoment(before, s.state, at, this.tell(before, s, email ?? opened, at, version));
 
 		this.save(s);
 		await this.flush();
@@ -219,11 +224,12 @@ export class Incident extends DurableObject<Env> {
 		if (!(await this.flush(true))) return;
 		const latest = this.load();
 		if (!latest) return;
-		await this.webhooks.run({
-			id: latest.id,
-			incident: latest.incident,
-			muted: latest.mutedUntil !== undefined && latest.mutedUntil > now(),
-		});
+		const muted = latest.mutedUntil !== undefined && latest.mutedUntil > now();
+		// Together, so that neither waits for the other's address.
+		await Promise.all([
+			this.webhooks.run({ id: latest.id, incident: latest.incident, muted }),
+			this.comment.run(latest.incident, muted || latest.muted),
+		]);
 		await this.scheduleAlarm();
 	}
 
@@ -296,9 +302,15 @@ export class Incident extends DurableObject<Env> {
 
 	/**
 	 * Keeps the email and the webhook event a change calls for, under one id, which it returns so
-	 * that the moment can share it.
+	 * that the moment can share it. An error that came back also owes its ticket a comment.
 	 */
-	private tell(before: IncidentState, s: Stored, email: Email | undefined, at: number): string {
+	private tell(
+		before: IncidentState,
+		s: Stored,
+		email: Email | undefined,
+		at: number,
+		version?: Version
+	): string {
 		const id = crypto.randomUUID();
 		// The app doesn't alert from this environment.
 		if (s.muted) return id;
@@ -312,6 +324,8 @@ export class Incident extends DurableObject<Env> {
 		}
 		const type = webhookEvent(before, s, email?.transition);
 		if (type) this.webhooks.keep({ id, type, at, alert: this.asSent(s) });
+		// Not on an undo, which also brings it back but emails nothing.
+		if (email?.transition === "regressed") this.comment.keep({ at, count: s.count, version });
 		return id;
 	}
 
@@ -426,6 +440,7 @@ export class Incident extends DurableObject<Env> {
 		this.ctx.storage.sql.exec("DELETE FROM outbox");
 		this.ctx.storage.sql.exec("DELETE FROM moments");
 		this.webhooks.clear();
+		this.comment.clear();
 		await this.ctx.storage.deleteAlarm();
 	}
 
@@ -555,6 +570,8 @@ export class Incident extends DurableObject<Env> {
 		// Sent only after a flush succeeds, so while one is failing they wait for its retry.
 		const webhook = s.retries === 0 ? this.webhooks.nextDueAt() : undefined;
 		if (webhook !== undefined) due.push(webhook);
+		const comment = s.retries === 0 ? this.comment.nextDueAt() : undefined;
+		if (comment !== undefined) due.push(comment);
 		const next = nextDueAt(s);
 		if (next !== undefined) due.push(next);
 		if (isActive(s.state) && s.retries === 0 && s.total > s.syncedTotal) {

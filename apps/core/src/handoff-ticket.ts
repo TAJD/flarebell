@@ -20,6 +20,19 @@ function fenced(text: string): string {
 
 export const ticketTitle = (alert: Alert) => oneLine(alert.title).slice(0, TITLE_MAX);
 
+export const returnComment = (
+	{ at, count, version }: { at: number; count: number; version?: { id: string; tag?: string } },
+	url: string
+) =>
+	[
+		"Flarebell: this error came back.",
+		"",
+		`- When: ${new Date(at * 1000).toISOString()}`,
+		`- Errors since it came back: ${count}`,
+		...(version ? [`- Version, as the app named it: ${inert(version.tag || version.id)}`] : []),
+		`- Alert: <${url}>`,
+	].join("\n");
+
 export function ticketBody(alert: Alert, handoffId: string): string {
 	const { error } = alert;
 	const block = [
