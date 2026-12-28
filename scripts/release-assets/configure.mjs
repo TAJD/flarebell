@@ -14,6 +14,7 @@ const KEYS = [
 const OPTIONAL = {
 	incidentRetentionDays: "INCIDENT_RETENTION_DAYS",
 	auditRetentionDays: "AUDIT_RETENTION_DAYS",
+	projektorMcpUrl: "PROJEKTOR_MCP_URL",
 };
 const MAY_BE_EMPTY = ["emailFrom", "operatorEmail"];
 const DEFAULT_NAME = "flarebell";

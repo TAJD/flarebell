@@ -6,6 +6,7 @@ import { appPages } from "./apps";
 import { ctxOf } from "./forms";
 import { keyPages } from "./keys";
 import { operations, runOperation } from "./operations";
+import { projektorPages } from "./projektor";
 
 const STATUS = { GET: 200, POST: 201, PATCH: 200 } as const;
 
@@ -17,6 +18,7 @@ admin.get("/", (c) => c.redirect("/admin/alerts"));
 admin.route("/alerts", alertPages);
 admin.route("/apps", appPages);
 admin.route("/keys", keyPages);
+admin.route("/projektor", projektorPages);
 
 async function readBody(c: Context<AdminEnv>): Promise<object> {
 	const isJson = c.req.header("Content-Type")?.split(";")[0].trim() === "application/json";

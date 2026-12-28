@@ -137,7 +137,7 @@ export async function deleteService(ctx: ServiceCtx, { serviceId }: z.output<typ
 	const { DB } = ctx.env;
 	const integrationIds = await integrationIdsOf(DB, ctx.orgId, serviceId);
 	await DB.batch([
-		...["notifications", "incident_history", "webhook_deliveries"].map((table) =>
+		...["notifications", "incident_history", "webhook_deliveries", "handoffs"].map((table) =>
 			DB.prepare(
 				`DELETE FROM ${table} WHERE org_id = ?1 AND incident_id IN
 					(SELECT id FROM incidents WHERE org_id = ?1 AND service_id = ?2)`

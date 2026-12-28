@@ -7,6 +7,21 @@ const TEAM_DOMAIN = "team.cloudflareaccess.com";
 const AUD = "flarebell-admin";
 const CERTS_URL = `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`;
 export const HOOKS = "https://hooks.example.net/";
+const PROJEKTOR = "https://projektor.example.net/mcp/ws-1";
+
+// Answers as Projektor does, and fails for the project DOWN.
+function fakeProjektor(body: string): Response {
+	const { name, arguments: args } = JSON.parse(body).params;
+	if (name === "create_issue" && args.projectId === "DOWN") {
+		return new Response(null, { status: 500 });
+	}
+	const value = name === "create_issue" ? { id: "i", number: 1 } : { items: [] };
+	return Response.json({
+		jsonrpc: "2.0",
+		id: 1,
+		result: { content: [{ type: "text", text: JSON.stringify(value) }] },
+	});
+}
 
 // The Worker keeps its real Access check: the harness sends its outbound requests through this
 // process's fetch, so the certificates it asks for are the ones for our test key.
@@ -21,6 +36,7 @@ async function testAccess(): Promise<string> {
 		if (url.startsWith(HOOKS)) {
 			return new Response(null, { status: url.includes("failing") ? 500 : 204 });
 		}
+		if (url === PROJEKTOR) return fakeProjektor(await new Request(input, init).text());
 		return realFetch(input, init);
 	};
 	return new SignJWT({ email: "admin@example.com" })
@@ -62,6 +78,8 @@ export const test = base.extend<object, { token: string; server: TestHarness }>(
 							ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
 							ACCESS_AUD: AUD,
 							EMAIL_FROM: "alerts@flarebell.example.com",
+							PROJEKTOR_MCP_URL: PROJEKTOR,
+							PROJEKTOR_TOKEN: "pk_not_a_real_token",
 						},
 					},
 				],

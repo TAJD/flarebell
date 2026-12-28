@@ -18,6 +18,7 @@ import m0017 from "../migrations/0017_webhooks.sql?raw";
 import m0018 from "../migrations/0018_versions.sql?raw";
 import m0019 from "../migrations/0019_api_keys.sql?raw";
 import m0020 from "../migrations/0020_share_messages.sql?raw";
+import m0021 from "../migrations/0021_handoffs.sql?raw";
 
 export const MIGRATIONS = [
 	m0001,
@@ -40,4 +41,5 @@ export const MIGRATIONS = [
 	m0018,
 	m0019,
 	m0020,
+	m0021,
 ];

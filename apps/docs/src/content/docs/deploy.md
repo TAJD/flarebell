@@ -270,6 +270,35 @@ Then see [Send errors over the HTTP API](/flarebell/connect/#send-errors-over-th
 If an app's reports get `403`, Cloudflare's bot protection is probably challenging them. See
 [Troubleshooting](/flarebell/troubleshooting/#an-app-outside-cloudflare-gets-403).
 
+## 9. Optional: send alerts to Projektor
+
+An alert can be filed as a ticket in Projektor, with a button on the alert's page, for a
+coding agent to pick up. Flarebell needs two settings:
+
+| Setting | Value |
+| --- | --- |
+| `PROJEKTOR_MCP_URL` | `https://projektor.example.com/mcp/<workspace id>`. It must be `https`. |
+| `PROJEKTOR_TOKEN` | A Projektor API token that can read and write. Always a secret. |
+
+Add `PROJEKTOR_MCP_URL` under `[vars]`, or as `projektorMcpUrl` in a values file. Store the
+token as a secret, with the config file you deploy with:
+
+```bash
+pnpm exec wrangler secret put PROJEKTOR_TOKEN --config wrangler.production.toml
+```
+
+If your Projektor is behind Cloudflare Access, also store a service token's ID and secret as
+the secrets `PROJEKTOR_ACCESS_CLIENT_ID` and `PROJEKTOR_ACCESS_CLIENT_SECRET`. Set both or
+neither.
+
+Deploy again. Then, on an app's page, under **Send to agent**, save the key of the project
+its tickets go to. Each app can send 10 alerts a day. **Send alerts to an agent** on the Apps
+page stops all sending.
+
+A ticket holds the error's name, route and stack frames, and its message only if the app
+includes messages in webhooks and the API. All of it came from your app, and may have been
+written by a stranger.
+
 ## Deploy from the download
 
 The download carries its own settings, so you keep only your own values, in a small file
@@ -298,7 +327,7 @@ Two optional keys, `incidentRetentionDays` and `auditRetentionDays`, set
 [how long records are kept](/flarebell/alerts/#how-long-alerts-are-kept), as strings such as
 `"730"`.
 
-The other optional key is `name`, for a second copy of Flarebell, such as a test or staging
+Another optional key is `name`, for a second copy of Flarebell, such as a test or staging
 install, in an account that already runs one. It defaults to `flarebell`. Use 1 to 40
 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.
 With any other name, `configure.mjs` uses it for the Worker and the D1 database, and as a

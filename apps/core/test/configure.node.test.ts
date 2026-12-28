@@ -117,6 +117,13 @@ describe("configure.mjs", () => {
 		expect(bad.stderr).toContain("auditRetentionDays must be a string");
 	});
 
+	it("sets the Projektor address, when the values file gives it", () => {
+		const projektorMcpUrl = "https://projektor.example.com/mcp/ws";
+		const result = run(writeValues({ ...VALUES, projektorMcpUrl }));
+		expect(result.status, result.stderr).toBe(0);
+		expect(output().vars).toMatchObject({ PROJEKTOR_MCP_URL: projektorMcpUrl });
+	});
+
 	it("passes a setting added to the template through untouched", () => {
 		const extended = join(dir, "extended.toml");
 		const added = readFileSync(SOURCE_TOML, "utf8").replace(

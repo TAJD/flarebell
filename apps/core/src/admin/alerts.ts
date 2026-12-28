@@ -8,6 +8,7 @@ import { newInText } from "../notifier/render";
 import { MUTE_LENGTHS } from "../services/alert-actions";
 import { actorName, type ServiceCtx } from "../services/context";
 import { NotFoundError, ValidationError } from "../services/errors";
+import { type AlertHandoff, alertHandoff, DAILY_LIMIT } from "../services/handoffs";
 import {
 	ALERT_TABS,
 	type AlertActivity,
@@ -37,7 +38,13 @@ import {
 	time,
 	timeSpan,
 } from "./layout";
-import { alertOperations, NOTE_MAX, type Operation, runOperation } from "./operations";
+import {
+	alertOperations,
+	handoffOperations,
+	NOTE_MAX,
+	type Operation,
+	runOperation,
+} from "./operations";
 
 type Detail = Awaited<ReturnType<typeof getAlert>>;
 type Listing = Awaited<ReturnType<typeof listAlerts>>;
@@ -78,6 +85,8 @@ interface Page {
 	services: Service[];
 	list: Listing;
 	detail: Detail | null;
+	/** For the alert in `detail`. */
+	handoff?: AlertHandoff;
 	view: "list" | "detail";
 	notice?: Notice;
 	/** A note that couldn't be added, as typed, so that it isn't lost. */
@@ -196,8 +205,11 @@ const listHref = (filters: Filters, notice?: Notice, alert?: string) =>
 	`/admin/alerts${query(filters, notice, alert)}`;
 const alertHref = (id: string, filters: Filters, notice?: Notice) =>
 	`/admin/alerts/${encodeURIComponent(id)}${query(filters, notice)}`;
-const actionHref = (id: string, action: keyof typeof PRESSES | "mute" | "note", filters: Filters) =>
-	`/admin/alerts/${encodeURIComponent(id)}/${action}${query(filters)}`;
+const actionHref = (
+	id: string,
+	action: keyof typeof PRESSES | "mute" | "note" | "agent",
+	filters: Filters
+) => `/admin/alerts/${encodeURIComponent(id)}/${action}${query(filters)}`;
 
 function frame(
 	title: string,
@@ -420,6 +432,7 @@ const ACTIVITY_WORDS: Record<AlertActivity["action"], string> = {
 	"incident.undo_resolve": "Resolve undone",
 	"incident.mute": "Muted",
 	"incident.unmute": "Unmuted",
+	"incident.send_to_agent": "Sent to an agent",
 };
 
 const EVENT_LINE: Record<string, string> = {
@@ -730,6 +743,34 @@ ${detail.total > detail.count ? html`<dt>Errors since first seen</dt><dd>${detai
 ${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}`;
 }
 
+function handoffBlock(detail: Detail, filters: Filters, handoff: AlertHandoff): Content | "" {
+	const form = (label: string, files: string) =>
+		html`<div class="acts"><form method="post" action="${actionHref(detail.id, "agent", filters)}">
+<button class="ctl" type="submit" aria-describedby="agent-note">${label}</button>
+</form></div>
+<p id="agent-note">${files}</p>`;
+	const files = (project: string) => `Files a ticket in ${project}.`;
+	switch (handoff.state) {
+		case "off":
+			return "";
+		case "stopped":
+			return html`<p>Sending alerts to an agent is stopped. <a href="/admin/projektor">Start it again</a></p>`;
+		case "limit":
+			return html`<p>This app has sent ${DAILY_LIMIT} alerts to an agent today, which is the limit. It can send more after 00:00 UTC.</p>`;
+		case "ready":
+			return form("Send to agent", files(handoff.project));
+		case "sending":
+			return html`<p>Being sent. Reload this page in a minute.</p>`;
+		case "filed":
+			return html`<p>Sent to an agent: ${
+				handoff.href ? html`<a href="${handoff.href}">${handoff.ref}</a>` : handoff.ref
+			}</p>`;
+		case "failed":
+			return html`<p><strong class="problem">Filing failed: ${handoff.error}</strong></p>
+${handoff.retry ? form("Try again", files(handoff.project)) : html`<p>Reload this page in a minute to try again.</p>`}`;
+	}
+}
+
 function details(detail: Detail, page: Page, ownPage: boolean): Content {
 	const { filters, notice, refused, now } = page;
 	const noticeLine = noticeText(detail, notice, now);
@@ -752,6 +793,7 @@ ${
 }
 ${reach(detail)}
 ${actions(detail, filters, now)}
+${page.handoff ? handoffBlock(detail, filters, page.handoff) : ""}
 <h3>Error</h3>
 ${sampleBlock(detail.sample)}
 ${facts(detail)}
@@ -864,6 +906,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined, refused?: Page
 			services,
 			list,
 			detail,
+			handoff: detail ? await alertHandoff(ctx, detail.id) : undefined,
 			view: id ? "detail" : "list",
 			notice,
 			refused,
@@ -927,6 +970,7 @@ alertPages.get("/:id/resolve", (c) => lost(c));
 alertPages.get("/:id/mute", (c) => lost(c));
 alertPages.get("/:id/unmute", (c) => lost(c));
 alertPages.get("/:id/note", (c) => lost(c, "notesignin"));
+alertPages.get("/:id/agent", (c) => lost(c));
 // Undo is on the list, so that's where it can be pressed again.
 alertPages.get("/:id/undo", async (c) => {
 	const filters = readFilters(c, await listServiceOptions(ctxOf(c)));
@@ -963,3 +1007,16 @@ alertPages.post("/:id/mute", async (c) => {
 		toList("muted", "stillmuted")
 	);
 });
+alertPages.post("/:id/agent", (c) =>
+	press(
+		c,
+		async (ctx, alertId) => {
+			const sent = runOperation(handoffOperations.send, ctx, { alertId });
+			// A second press makes the browser drop the first request, which must still finish.
+			c.executionCtx.waitUntil(sent.catch(() => {}));
+			await sent;
+			return true;
+		},
+		(id, filters) => alertHref(id, filters)
+	)
+);

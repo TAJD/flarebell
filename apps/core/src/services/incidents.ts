@@ -120,7 +120,8 @@ export interface AlertActivity {
 		| "incident.resolve"
 		| "incident.undo_resolve"
 		| "incident.mute"
-		| "incident.unmute";
+		| "incident.unmute"
+		| "incident.send_to_agent";
 	at: number;
 }
 
@@ -285,7 +286,8 @@ export async function getAlert(ctx: ServiceCtx, id: string) {
 		env.DB.prepare(
 			`SELECT actor, action, at FROM audit_log
 			WHERE org_id = ?1 AND target = ?2 AND action IN
-				('incident.ack', 'incident.resolve', 'incident.undo_resolve', 'incident.mute', 'incident.unmute')
+				('incident.ack', 'incident.resolve', 'incident.undo_resolve', 'incident.mute', 'incident.unmute',
+				'incident.send_to_agent')
 			ORDER BY at DESC, rowid DESC LIMIT ${ACTIVITY_LIMIT}`
 		).bind(orgId, id),
 		// Apart, so that an alert that keeps coming back doesn't push its notes out.
