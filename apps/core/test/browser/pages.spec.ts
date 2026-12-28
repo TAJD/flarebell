@@ -1,11 +1,12 @@
-import { AxeBuilder } from "@axe-core/playwright";
 import type { Page, Response } from "@playwright/test";
+import axe, { type AxeResults } from "axe-core";
 import type { Env } from "../../src/env";
 import { expect, freshData, press, test } from "./fixtures";
 import { ALERTS, LONG_HOOK, LONG_KEY_NAME, LONG_NAME, MUTED, seed, VERIFY } from "./seed";
 
 const MAX_BYTES = 24_000;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+const AXE_RUN = `axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(AXE_TAGS)} } })`;
 
 interface Case {
 	name: string;
@@ -34,13 +35,16 @@ function scan(cases: Case[]) {
 
 			const html = (await response?.text()) ?? "";
 			expect(html).not.toContain("<script");
+			// axe is only put in the page itself, so a frame would go unscanned.
+			expect(html).not.toContain("<iframe");
 			expect(Buffer.byteLength(html)).toBeLessThan(MAX_BYTES);
 			const overflow = await page.evaluate("document.documentElement.scrollWidth - innerWidth");
 			expect(overflow, "scrolls sideways").toBeLessThanOrEqual(0);
 
+			await page.evaluate(axe.source);
 			for (const colorScheme of ["light", "dark"] as const) {
 				await page.emulateMedia({ colorScheme });
-				const { violations } = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+				const { violations } = await page.evaluate<AxeResults>(AXE_RUN);
 				const found = violations.flatMap((v) =>
 					v.nodes.map((n) => `${v.id}: ${n.target.join(" ")}`)
 				);
