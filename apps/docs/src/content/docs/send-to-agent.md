@@ -14,13 +14,22 @@ coding agent looks for work. Nothing is sent until somebody presses it.
 
 ## Make a token in Projektor
 
-In Projektor's settings, under API tokens, press **New token**. Choose read and write access.
-Copy the token: it is shown once.
+In Projektor, open **Connect Agent** and, under **API tokens**, press **New token**. Choose
+read and write access. Copy the token: it is shown once.
 
-- A token covers the **whole workspace**, not only the projects you pick in Flarebell. Store it
-  as a secret, and revoke it in Projektor if it may have been seen.
-- It **expires**, after 90 days at most. Filing then fails with "Projektor or Cloudflare Access
-  refused Flarebell's credentials". Make a new token and store it the same way.
+A token covers the **whole workspace**, not only the projects you pick in Flarebell. Store it as
+a secret, and revoke it in Projektor if it may have been seen.
+
+### When a token stops working
+
+Filing then fails with "Projektor or Cloudflare Access refused Flarebell's credentials". Check
+for a lapse first: the token list shows the dates.
+
+- It **lapses**, on a Projektor behind Cloudflare Access, if the person who made it hasn't signed
+  in to Projektor's web app for 90 days, or fewer if the workspace says so. That person signs in
+  again. A new token doesn't help.
+- It **expires** after the days chosen when it was made: 90 unless the workspace sets another
+  limit, and never more than 365. Make a new token and store it the same way.
 
 ## Connect Flarebell
 
