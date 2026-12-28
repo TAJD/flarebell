@@ -47,10 +47,24 @@ async function testAccess(): Promise<string> {
 		.sign(keys.privateKey);
 }
 
-/** Empties every store and applies the migrations again. The server's address may change. */
+/**
+ * Empties D1, KV and R2. The server is kept: on Windows, ending its runtime can take over 10 s.
+ * Durable Objects keep their state, which no other block reaches, as each connected app's id is new.
+ */
 export async function freshData(server: TestHarness): Promise<void> {
-	await server.reset();
-	await server.getWorker<Env>().applyD1Migrations("DB");
+	const { DB, KV, SAMPLES } = await server.getWorker<Env>().getEnv();
+	const tables = await DB.prepare(
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'd1_migrations'
+		AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'`
+	).all<{ name: string }>();
+	await DB.batch([
+		DB.prepare("PRAGMA defer_foreign_keys = TRUE"),
+		...tables.results.map(({ name }) => DB.prepare(`DELETE FROM ${name}`)),
+	]);
+	const { keys } = await KV.list();
+	await Promise.all(keys.map(({ name }) => KV.delete(name)));
+	const { objects } = await SAMPLES.list();
+	await Promise.all(objects.map(({ key }) => SAMPLES.delete(key)));
 }
 
 /** Presses a button that submits a form, and returns what came back. */
@@ -85,6 +99,7 @@ export const test = base.extend<object, { token: string; server: TestHarness }>(
 				],
 			});
 			await server.listen();
+			await server.getWorker<Env>().applyD1Migrations("DB");
 			await use(server);
 			await server.close();
 		},
