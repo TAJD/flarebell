@@ -73,7 +73,10 @@ describe("a caller with no permission", () => {
 	it("can be offered only alerts by the API, and never rules, teams, members or keys", () => {
 		for (const operation of operations) {
 			if (operation.api) expect(operation.forKeys, operation.name).toBe(true);
-			expect(Boolean(operation.forKeys), operation.name).toBe(operation.name.startsWith("alert."));
+			// Sending an alert to another system is for people only.
+			const offered =
+				operation.name.startsWith("alert.") && operation.name !== "alert.send_to_agent";
+			expect(Boolean(operation.forKeys), operation.name).toBe(offered);
 		}
 	});
 

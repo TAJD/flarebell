@@ -38,6 +38,7 @@ describe("deletes take their dependent rows with them", () => {
 			expect.arrayContaining(["rules", "incidents", "deployments", "integrations"])
 		);
 		expect(dependants("incidents").sort()).toEqual([
+			"handoffs",
 			"incident_history",
 			"notifications",
 			"webhook_deliveries",
@@ -55,7 +56,7 @@ describe("deletes take their dependent rows with them", () => {
 				db.prepare("DELETE FROM integrations WHERE id = ?");
 			}
 			function mapped() {
-				["notifications", "incident_history", "webhook_deliveries", "incidents"].map((t) => db.prepare(\`DELETE FROM \${t}\`));
+				["notifications", "incident_history", "webhook_deliveries", "handoffs", "incidents"].map((t) => db.prepare(\`DELETE FROM \${t}\`));
 			}
 		`;
 		expect(leftBehind(sqlIn({ file: "s.ts", text: sample }))).toEqual([

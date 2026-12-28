@@ -394,6 +394,61 @@ test.describe("with apps and alerts", () => {
 	]);
 });
 
+test.describe("sending an alert to an agent", () => {
+	test.describe.configure({ mode: "serial" });
+
+	test.beforeAll(async ({ server }) => {
+		await freshData(server);
+		await seed(server);
+	});
+
+	const enter = async (page: Page, button: string) => {
+		await page.getByRole("button", { name: button }).focus();
+		await page.keyboard.press("Enter");
+	};
+
+	test.describe("without JavaScript", () => {
+		test.use({ javaScriptEnabled: false });
+
+		test("sets a project, sends an alert and stops by keyboard", async ({ page }) => {
+			await page.goto("/admin/apps/my-api");
+			await page.getByLabel("Projektor project key").focus();
+			await page.keyboard.type("fb");
+			await page.keyboard.press("Enter");
+			await expect(page.getByRole("status")).toHaveText("Project saved.");
+
+			await page.goto("/admin/alerts/open");
+			await enter(page, "Send to agent");
+			await expect(page.getByRole("link", { name: "FB-1" })).toBeVisible();
+
+			await page.goto("/admin/projektor");
+			await enter(page, "Stop sending");
+			await expect(page.getByText("Sending is stopped.")).toBeVisible();
+			await enter(page, "Start sending");
+			await expect(page.getByText("Sending is running.")).toBeVisible();
+		});
+	});
+
+	scan([
+		{ name: "app with a project", open: at("/admin/apps/my-api"), see: "Save project" },
+		{ name: "alert to send", open: at("/admin/alerts/resolved"), see: "Files a ticket in FB." },
+		{ name: "alert sent", open: at("/admin/alerts/open"), see: "Sent to an agent:" },
+		{ name: "switch", open: at("/admin/projektor"), see: "Sending is running." },
+		{
+			name: "filing failed",
+			open: async (page) => {
+				await page.goto("/admin/apps/my-api");
+				await page.getByLabel("Projektor project key").fill("DOWN");
+				await press(page, "Save project");
+				await page.goto("/admin/alerts/acked");
+				await press(page, "Send to agent");
+				return page.goto("/admin/alerts/acked");
+			},
+			see: "Filing failed: Projektor answered 500",
+		},
+	]);
+});
+
 test.describe("the alert page's layout", () => {
 	const TITLE = "TypeError in GET /organisations/:org/projects/:id";
 

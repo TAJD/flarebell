@@ -12,6 +12,15 @@ import {
 import { ApiKeyId, CreateKey, createKey, listKeys, revokeKey } from "../services/api-keys";
 import type { ServiceCtx } from "../services/context";
 import { ForbiddenError, ValidationError } from "../services/errors";
+import {
+	handoffStatus,
+	SendToAgent,
+	SetProject,
+	sendToAgent,
+	setProject,
+	startHandoffs,
+	stopHandoffs,
+} from "../services/handoffs";
 import { ALERT_TABS, getAlert, getIncident, IncidentId, listAlerts } from "../services/incidents";
 import {
 	AddKey,
@@ -244,6 +253,14 @@ export const apiKeyOperations = {
 	revoke: operation("api_key.revoke", ApiKeyId, revokeKey),
 };
 
+export const handoffOperations = {
+	send: operation("alert.send_to_agent", SendToAgent, sendToAgent),
+	setProject: operation("handoff.set_project", SetProject, setProject),
+	status: operation("handoff.status", None, handoffStatus),
+	stop: operation("handoff.stop", None, stopHandoffs),
+	start: operation("handoff.start", None, startHandoffs),
+};
+
 export const operations: readonly Operation[] = [
 	operation("team.list", None, listTeams, { method: "GET", path: "/teams" }),
 	operation("team.create", CreateTeam, createTeam, { method: "POST", path: "/teams" }),
@@ -268,6 +285,7 @@ export const operations: readonly Operation[] = [
 
 	...Object.values(webhookOperations),
 	...Object.values(apiKeyOperations),
+	...Object.values(handoffOperations),
 
 	operation("service.list", None, listServices, { method: "GET", path: "/services" }),
 	operation("service.create", CreateService, createService, { method: "POST", path: "/services" }),

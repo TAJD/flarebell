@@ -22,6 +22,10 @@ export interface Env {
 	ACCESS_TEAM_DOMAIN?: string;
 	ACCESS_AUD?: string;
 	TOKEN_SIGNING_KEY?: string;
+	PROJEKTOR_MCP_URL?: string;
+	PROJEKTOR_TOKEN?: string;
+	PROJEKTOR_ACCESS_CLIENT_ID?: string;
+	PROJEKTOR_ACCESS_CLIENT_SECRET?: string;
 	INCIDENT_RETENTION_DAYS?: string;
 	AUDIT_RETENTION_DAYS?: string;
 }

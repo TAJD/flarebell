@@ -24,6 +24,9 @@ namespace_id = "1002"
 
 **What's new:**
 
+- An alert can be [sent to Projektor](/flarebell/deploy/#9-optional-send-alerts-to-projektor) as
+  a ticket, for a coding agent to work on. Nothing is sent until you set up the connection and
+  give an app a project.
 - A tool or a coding agent can read alerts and take them through an API, with a key you make
   from **Keys for tools and agents** on the Apps page. A key works only for the apps and the
   actions you choose. See [Use alerts from a tool or agent](/flarebell/agents/).
@@ -31,7 +34,7 @@ namespace_id = "1002"
   `/api/mcp`, with the same keys. See
   [Connect Claude Code](/flarebell/agents/#connect-claude-code).
 - An app can let its error messages be given to webhooks and the API, with **Include error
-  messages in webhooks and the API** under **Privacy**. A message is marked `"untrusted": true`,
+  messages in webhooks, tickets and the API** under **Privacy**. A message is marked `"untrusted": true`,
   as a visitor may have written it.
 - At the **Masked** and **Type and location only** privacy levels, a stack line that repeats
   part of the error message is no longer kept, even if it looks like a frame, and an error whose

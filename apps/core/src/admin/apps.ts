@@ -1,6 +1,7 @@
 import { PRIVACY_LEVELS, type PrivacyLevel } from "@flarebell/shared";
 import { type Context, Hono } from "hono";
 import { html, raw } from "hono/html";
+import { projektorConfig } from "../notifier/projektor";
 import { listUnregistered, type UnregisteredRow } from "../services/activity";
 import { type App, type AppRow, getApp, listApps, listTeamOptions } from "../services/apps";
 import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
@@ -22,6 +23,8 @@ import {
 	renderMissingApp,
 } from "./forms";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
+import { handoffOperations, runOperation } from "./operations";
+import { connectHint } from "./projektor";
 import { ruleSentence } from "./rule-words";
 import { webhookNotice, webhookPages, webhookSection } from "./webhooks";
 
@@ -237,7 +240,8 @@ ${
 </section>`
 		: ""
 }
-<p><a class="link" href="/admin/keys">Keys for tools and agents</a></p>`,
+<p><a class="link" href="/admin/keys">Keys for tools and agents</a></p>
+<p><a class="link" href="/admin/projektor">Send alerts to an agent</a></p>`,
 		{ button: true }
 	);
 }
@@ -255,6 +259,8 @@ interface Notes {
 	keyProblem?: string;
 	testProblem?: string;
 	privacySaved?: boolean;
+	projectSaved?: boolean;
+	project?: { typed: string; problem: string };
 	query?: Record<string, string>;
 }
 
@@ -374,9 +380,28 @@ ${PRIVACY_LEVELS.map(
 </fieldset>
 <label class="choice"><input type="checkbox" name="shareMessages" value="on" aria-describedby="messages-hint"${
 		app.shareMessages ? raw(" checked") : ""
-	}><span><strong>Include error messages in webhooks and the API.</strong> <span id="messages-hint">Sent after the privacy level above is applied.</span></span></label>
+	}><span><strong>Include error messages in webhooks, tickets and the API.</strong> <span id="messages-hint">Sent after the privacy level above is applied.</span></span></label>
 <button class="btn" type="submit">Save privacy level</button>
 </form>`;
+}
+
+function agentForm(app: App, env: AdminEnv["Bindings"], refused: Notes["project"]): Content {
+	const id = "project";
+	const problem = refused && { message: refused.problem };
+	return html`<h2>Send to agent</h2>
+${
+	projektorConfig(env)
+		? html`<form class="stack" method="post" action="${appHref(app.id)}/projektor" novalidate>
+<div class="field">
+<label for="${id}">Projektor project key</label>
+<p class="hint" id="${id}-hint">Each alert of this app then has a button that files it there as a ticket. Leave it empty to turn that off.</p>
+${fieldError(id, problem)}
+<input type="text" id="${id}" name="${id}" value="${refused?.typed ?? app.projektorProject ?? ""}" spellcheck="false" autocomplete="off" ${describedBy(id, problem)}>
+</div>
+<button class="btn" type="submit">Save project</button>
+</form>`
+		: connectHint()
+}`;
 }
 
 function workerSteps(app: App): Content {
@@ -464,6 +489,7 @@ function renderSetup(app: App, env: AdminEnv["Bindings"], notes: Notes): Content
 		app.name,
 		html`${emailNotice(notes.email)}
 ${notes.privacySaved ? html`<div class="notice" role="status"><p>Privacy level saved.</p></div>` : ""}
+${notes.projectSaved ? html`<div class="notice" role="status"><p>Project saved.</p></div>` : ""}
 ${webhookNotice(app, notes.query ?? {})}
 <p class="note">All times are in UTC.</p>
 ${nobody(app)}
@@ -471,6 +497,7 @@ ${status(app)}
 ${people(app)}
 ${testAlert(app, notes.testProblem)}
 ${privacyForm(app)}
+${agentForm(app, env, notes.project)}
 ${app.integration ? outsideSteps(app, env, notes.keyProblem) : workerSteps(app)}`
 	);
 }
@@ -521,7 +548,7 @@ appPages.post("/", async (c) => {
 async function showSetup(
 	c: Context<AdminEnv>,
 	serviceId: string,
-	notes: Omit<Notes, "email" | "privacySaved"> = {},
+	notes: Omit<Notes, "email" | "privacySaved" | "projectSaved"> = {},
 	status: 200 | 409 | 422 | 429 = 200
 ) {
 	const app = await getApp(ctxOf(c), serviceId);
@@ -529,8 +556,12 @@ async function showSetup(
 	const code = c.req.query("email");
 	const email = code === "sent" || code === "restricted" || code === "failed" ? code : undefined;
 	const privacySaved = c.req.query("saved") === "privacy";
+	const projectSaved = c.req.query("saved") === "project";
 	const query = c.req.query();
-	return c.html(renderSetup(app, c.env, { ...notes, email, privacySaved, query }), status);
+	return c.html(
+		renderSetup(app, c.env, { ...notes, email, privacySaved, projectSaved, query }),
+		status
+	);
 }
 
 appPages.route("/:serviceId/alerts", alertSettingsPages);
@@ -554,6 +585,19 @@ appPages.post("/:serviceId/privacy", async (c) => {
 		throw err;
 	}
 	return c.redirect(`${appHref(serviceId)}?saved=privacy`, 303);
+});
+
+appPages.post("/:serviceId/projektor", async (c) => {
+	const serviceId = c.req.param("serviceId");
+	const typed = formText(await c.req.parseBody(), "project");
+	try {
+		await runOperation(handoffOperations.setProject, ctxOf(c), { serviceId, project: typed });
+	} catch (err) {
+		if (err instanceof NotFoundError) return c.html(renderMissingApp(), 404);
+		if (!(err instanceof ValidationError)) throw err;
+		return showSetup(c, serviceId, { project: { typed, problem: err.issues[0].message } }, 422);
+	}
+	return c.redirect(`${appHref(serviceId)}?saved=project`, 303);
 });
 
 appPages.post("/:serviceId/test", async (c) => {
