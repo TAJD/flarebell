@@ -5,7 +5,13 @@
 import { z } from "zod";
 import { alertAnswer } from "../api/format";
 import { ticketBody, ticketTitle } from "../handoff-ticket";
-import { callTool, type Projektor, projektorConfig, type ToolResult } from "../notifier/projektor";
+import {
+	callTool,
+	type Projektor,
+	projektorConfig,
+	type ToolResult,
+	UNREADABLE_ANSWER,
+} from "../notifier/projektor";
 import { audit, now, type ServiceCtx } from "./context";
 import { NotFoundError, ValidationError } from "./errors";
 import { getAlert } from "./incidents";
@@ -32,16 +38,20 @@ export const SetProject = z.strictObject({
 });
 
 async function checkProject(env: ServiceCtx["env"], project: string) {
+	const notSaved = (why: string) =>
+		new ValidationError([{ field: "project", message: `Not saved: ${why}.` }]);
 	const projektor = projektorConfig(env);
-	const answer = projektor
-		? await callTool(projektor, "list_issues", { projectId: project, limit: 1 })
-		: { status: "refused" as const, error: "Flarebell isn't connected to a Projektor" };
-	if (answer.status !== "ok") {
-		throw new ValidationError([{ field: "project", message: `Not saved: ${answer.error}.` }]);
+	if (!projektor) throw notSaved("Flarebell isn't connected to a Projektor");
+	// Not `list_issues`: Projektor answers a key it doesn't have with an empty list.
+	const answer = await callTool(projektor, "list_projects", { writable: true });
+	if (answer.status !== "ok") throw notSaved(answer.error);
+	if (!Array.isArray(answer.value)) throw notSaved(UNREADABLE_ANSWER);
+	if (!answer.value.some((row) => row?.key === project)) {
+		throw notSaved(`Projektor has no project ${project} that this token can write to`);
 	}
 }
 
-/** Saved only once Projektor answers for it. A blank key turns the button off. */
+/** Saved only if the token can write to it. A blank key turns the button off. */
 export async function setProject(
 	ctx: ServiceCtx,
 	{ serviceId, project }: z.output<typeof SetProject>
@@ -94,7 +104,7 @@ const refPattern = (project: string) => new RegExp(`^${project}-[1-9][0-9]*$`);
 
 type Filing = { ref: string } | Exclude<ToolResult, { status: "ok" }>;
 
-const UNREADABLE: Filing = { status: "unsure", error: "its answer couldn't be read" };
+const UNREADABLE: Filing = { status: "unsure", error: UNREADABLE_ANSWER };
 
 async function file(
 	projektor: Projektor,

@@ -296,7 +296,7 @@ its tickets go to. Each app can send 10 alerts a day. **Send alerts to an agent*
 page stops all sending.
 
 A ticket holds the error's name, route and stack frames, and its message only if the app
-includes messages in webhooks and the API. All of it came from your app, and may have been
+includes messages in webhooks, tickets and the API. All of it came from your app, and may have been
 written by a stranger.
 
 ## Deploy from the download

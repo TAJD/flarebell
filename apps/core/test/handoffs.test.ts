@@ -87,7 +87,7 @@ beforeEach(() => {
 	calls.length = 0;
 	filed = 0;
 	settings = CONNECTED;
-	answers.list_issues = () => ok({ items: [] });
+	answers.list_projects = () => ok([{ key: "OPS" }, { key: "FB" }]);
 	answers.search_issues = () => ok({ items: [] });
 	answers.create_issue = () => ok({ id: crypto.randomUUID(), number: ++filed, rank: "a0" });
 });
@@ -184,7 +184,14 @@ describe("the connection", () => {
 		const setup = (await call(`/admin/apps/${service}`)).text;
 		expect(setup).toContain("PROJEKTOR_MCP_URL");
 		expect(setup).not.toContain('name="project"');
-		expect((await call("/admin/projektor")).text).toContain("PROJEKTOR_MCP_URL");
+		const page = (await call("/admin/projektor")).text;
+		expect(page).toContain("PROJEKTOR_MCP_URL");
+		expect(page).not.toContain("Sending is running.");
+		expect(page).not.toContain('class="switch"');
+		await env.DB.prepare("INSERT INTO handoff_settings VALUES ('default', 1)").run();
+		const stopped = (await call("/admin/projektor")).text;
+		expect(stopped).toContain("Sending is stopped.");
+		expect(stopped).toContain("Start sending");
 		await press(id);
 		expect(calls).toEqual([]);
 	});
@@ -198,7 +205,7 @@ describe("an app's project", () => {
 		const service = await app(null);
 		const res = await save(service, " fb ");
 		expect(res.location).toBe(`/admin/apps/${service}?saved=project`);
-		expect(calls).toMatchObject([{ tool: "list_issues", args: { projectId: "FB", limit: 1 } }]);
+		expect(calls).toMatchObject([{ tool: "list_projects", args: { writable: true } }]);
 		expect(await projectOf(service)).toBe("FB");
 		const page = (await call(res.location as string)).text;
 		expect(page).toContain("Project saved.");
@@ -215,13 +222,23 @@ describe("an app's project", () => {
 		expect(calls).toEqual([]);
 	});
 
-	it("is not saved if Projektor doesn't answer for it, or it isn't a key", async () => {
+	it("is not saved unless the token can write to it", async () => {
 		const service = await app(null);
-		answers.list_issues = toolError;
-		const refused = await save(service, "NOPE");
+		const absent = await save(service, "NOPE");
+		expect(absent.status).toBe(422);
+		expect(absent.text).toContain(
+			"Not saved: Projektor has no project NOPE that this token can write to."
+		);
+		expect(absent.text).toContain('value="NOPE"');
+		answers.list_projects = () => ok({ items: [{ key: "FB" }] });
+		expect((await save(service, "FB")).text).toContain(
+			"Not saved: Projektor&#39;s answer couldn&#39;t be read."
+		);
+		calls.length = 0;
+		answers.list_projects = toolError;
+		const refused = await save(service, "FB");
 		expect(refused.status).toBe(422);
-		expect(refused.text).toContain("Not saved: it refused the request.");
-		expect(refused.text).toContain('value="NOPE"');
+		expect(refused.text).toContain("Not saved: Projektor refused the request.");
 		expect(refused.text).not.toContain(THEIRS);
 		const invalid = await save(service, "not a key");
 		expect(invalid.status).toBe(422);
@@ -328,7 +345,7 @@ describe("sending an alert", () => {
 		answers.create_issue = timedOut;
 		await press(id);
 		let page = await alertPage(id);
-		expect(page).toContain("Filing failed: no answer within 15 seconds");
+		expect(page).toContain("Filing failed: no answer from Projektor within 15 seconds");
 		expect(page).toContain("Reload this page in a minute to try again.");
 		expect(page).not.toContain("Try again</button>");
 		calls.length = 0;
@@ -370,7 +387,7 @@ describe("sending an alert", () => {
 		const id = await seedAlert(await app());
 		answers.create_issue = toolError;
 		await press(id);
-		expect(await alertPage(id)).toContain("Filing failed: it refused the request");
+		expect(await alertPage(id)).toContain("Filing failed: Projektor refused the request");
 		answers.create_issue = () => ok({ id: "i", number: 4 });
 		await press(id);
 		expect(await row(id)).toMatchObject({ status: "filed", ref: "FB-4", attempts: 2 });
@@ -433,24 +450,40 @@ describe("sending an alert", () => {
 	});
 
 	it.each<[string, Answer, string]>([
-		["no connection", () => Promise.reject(new TypeError(THEIRS)), "couldn&#39;t connect"],
-		["a timeout", timedOut, "no answer within 15 seconds"],
-		["401", () => new Response(THEIRS, { status: 401 }), "the token was refused or has expired"],
-		["403", () => rpcError(-32003, 403), "the token was refused or has expired"],
-		["a scope error", () => rpcError(-32003), "the token was refused or has expired"],
+		[
+			"no connection",
+			() => Promise.reject(new TypeError(THEIRS)),
+			"couldn&#39;t connect to Projektor",
+		],
+		["a timeout", timedOut, "no answer from Projektor within 15 seconds"],
+		[
+			"401",
+			() => new Response(THEIRS, { status: 401 }),
+			"Projektor or Cloudflare Access refused Flarebell&#39;s credentials, which may have expired",
+		],
+		[
+			"403",
+			() => rpcError(-32003, 403),
+			"Projektor or Cloudflare Access refused Flarebell&#39;s credentials, which may have expired",
+		],
+		[
+			"a scope error",
+			() => rpcError(-32003),
+			"Projektor or Cloudflare Access refused Flarebell&#39;s credentials, which may have expired",
+		],
 		[
 			"a redirect",
 			() => new Response(null, { status: 302, headers: { Location: "https://x.test" } }),
-			"Cloudflare Access turned it away",
+			"Cloudflare Access turned Flarebell away",
 		],
-		["404", () => new Response(THEIRS, { status: 404 }), "it answered 404"],
-		["500", () => new Response(THEIRS, { status: 500 }), "it answered 500"],
-		["bad input", () => rpcError(-32602), "it refused the request"],
-		["its own failure", () => rpcError(-32603), "it reported an error"],
-		["its internal error", () => rpcError(-32000), "it reported an error"],
-		["no JSON", () => new Response(THEIRS), "its answer couldn&#39;t be read"],
-		["no number", () => ok({ id: THEIRS }), "its answer couldn&#39;t be read"],
-		["no content", () => rpc({ result: {} }), "its answer couldn&#39;t be read"],
+		["404", () => new Response(THEIRS, { status: 404 }), "Projektor answered 404"],
+		["500", () => new Response(THEIRS, { status: 500 }), "Projektor answered 500"],
+		["bad input", () => rpcError(-32602), "Projektor refused the request"],
+		["its own failure", () => rpcError(-32603), "Projektor reported an error"],
+		["its internal error", () => rpcError(-32000), "Projektor reported an error"],
+		["no JSON", () => new Response(THEIRS), "Projektor&#39;s answer couldn&#39;t be read"],
+		["no number", () => ok({ id: THEIRS }), "Projektor&#39;s answer couldn&#39;t be read"],
+		["no content", () => rpc({ result: {} }), "Projektor&#39;s answer couldn&#39;t be read"],
 	])("says what happened after %s, and nothing of the token", async (_, answer, reason) => {
 		const logs = (["log", "warn", "error"] as const).map((level) => vi.spyOn(console, level));
 		const id = await seedAlert(await app());
@@ -534,7 +567,7 @@ describe("the switch", () => {
 		await press(id);
 		expect(calls).toEqual([]);
 		expect(await row(id)).toBeNull();
-		expect((await call("/admin/projektor")).text).toContain("Start hand-offs");
+		expect((await call("/admin/projektor")).text).toContain("Start sending");
 		expect(await alertPage(id)).toContain("Sending alerts to an agent is stopped.");
 		expect(await alertPage(done)).toContain(">FB-1</a>");
 

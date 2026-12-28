@@ -159,6 +159,7 @@ const css = raw(`
 .acts .ctl { border-color: var(--ink); color: var(--ink); }
 .acts select.ctl { max-width: 12rem; color: #43271c; }
 .acts + p { margin: 8px 0 0; }
+.acts.agent { margin-top: 16px; }
 .happened > li { border-top: 1px solid currentColor; }
 .happened > li.action { padding: 10px 0; }
 .happened summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
@@ -745,7 +746,7 @@ ${detail.behind ? html`<p>These numbers can be a few minutes old.</p>` : ""}`;
 
 function handoffBlock(detail: Detail, filters: Filters, handoff: AlertHandoff): Content | "" {
 	const form = (label: string, files: string) =>
-		html`<div class="acts"><form method="post" action="${actionHref(detail.id, "agent", filters)}">
+		html`<div class="acts agent"><form method="post" action="${actionHref(detail.id, "agent", filters)}">
 <button class="ctl" type="submit" aria-describedby="agent-note">${label}</button>
 </form></div>
 <p id="agent-note">${files}</p>`;

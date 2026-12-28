@@ -34,7 +34,7 @@ namespace_id = "1002"
   `/api/mcp`, with the same keys. See
   [Connect Claude Code](/flarebell/agents/#connect-claude-code).
 - An app can let its error messages be given to webhooks and the API, with **Include error
-  messages in webhooks and the API** under **Privacy**. A message is marked `"untrusted": true`,
+  messages in webhooks, tickets and the API** under **Privacy**. A message is marked `"untrusted": true`,
   as a visitor may have written it.
 - At the **Masked** and **Type and location only** privacy levels, a stack line that repeats
   part of the error message is no longer kept, even if it looks like a frame, and an error whose

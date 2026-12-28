@@ -15,7 +15,7 @@ function fakeProjektor(body: string): Response {
 	if (name === "create_issue" && args.projectId === "DOWN") {
 		return new Response(null, { status: 500 });
 	}
-	const value = name === "create_issue" ? { id: "i", number: 1 } : { items: [] };
+	const value = name === "create_issue" ? { id: "i", number: 1 } : [{ key: "FB" }, { key: "DOWN" }];
 	return Response.json({
 		jsonrpc: "2.0",
 		id: 1,

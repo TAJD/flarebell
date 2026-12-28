@@ -34,8 +34,9 @@ export function projektorConfig(env: Env): Projektor | undefined {
 const refused = (error: string): ToolResult => ({ status: "refused", error });
 const unsure = (error: string): ToolResult => ({ status: "unsure", error });
 
-const UNREADABLE = "its answer couldn't be read";
-const BAD_TOKEN = "the token was refused or has expired";
+export const UNREADABLE_ANSWER = "Projektor's answer couldn't be read";
+const BAD_CREDENTIALS =
+	"Projektor or Cloudflare Access refused Flarebell's credentials, which may have expired";
 
 export async function callTool(
 	{ url, token, access }: Projektor,
@@ -68,27 +69,31 @@ export async function callTool(
 		const { status } = response;
 		if (status !== 200) {
 			await response.body?.cancel();
-			if (status >= 300 && status < 400) return refused("Cloudflare Access turned it away");
-			if (status === 401 || status === 403) return refused(BAD_TOKEN);
-			return (status >= 400 && status < 500 ? refused : unsure)(`it answered ${status}`);
+			if (status >= 300 && status < 400) return refused("Cloudflare Access turned Flarebell away");
+			if (status === 401 || status === 403) return refused(BAD_CREDENTIALS);
+			return (status >= 400 && status < 500 ? refused : unsure)(`Projektor answered ${status}`);
 		}
 		text = await response.text();
 	} catch (err) {
 		return unsure(
-			(err as Error).name === "TimeoutError" ? "no answer within 15 seconds" : "couldn't connect"
+			(err as Error).name === "TimeoutError"
+				? "no answer from Projektor within 15 seconds"
+				: "couldn't connect to Projektor"
 		);
 	}
 	try {
 		const { error, result } = JSON.parse(text);
 		if (error) {
-			if (error.code === -32003) return refused(BAD_TOKEN);
+			if (error.code === -32003) return refused(BAD_CREDENTIALS);
 			// -32603 and Projektor's own -32000 are its failures, not ours.
 			const badInput = error.code === -32700 || (error.code >= -32602 && error.code <= -32600);
-			return badInput ? refused("it refused the request") : unsure("it reported an error");
+			return badInput
+				? refused("Projektor refused the request")
+				: unsure("Projektor reported an error");
 		}
-		if (result.isError) return refused("it refused the request");
+		if (result.isError) return refused("Projektor refused the request");
 		return { status: "ok", value: JSON.parse(result.content[0].text) };
 	} catch {
-		return unsure(UNREADABLE);
+		return unsure(UNREADABLE_ANSWER);
 	}
 }

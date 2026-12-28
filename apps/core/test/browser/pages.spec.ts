@@ -422,9 +422,9 @@ test.describe("sending an alert to an agent", () => {
 			await expect(page.getByRole("link", { name: "FB-1" })).toBeVisible();
 
 			await page.goto("/admin/projektor");
-			await enter(page, "Stop all hand-offs");
+			await enter(page, "Stop sending");
 			await expect(page.getByText("Sending is stopped.")).toBeVisible();
-			await enter(page, "Start hand-offs");
+			await enter(page, "Start sending");
 			await expect(page.getByText("Sending is running.")).toBeVisible();
 		});
 	});
@@ -444,7 +444,7 @@ test.describe("sending an alert to an agent", () => {
 				await press(page, "Send to agent");
 				return page.goto("/admin/alerts/acked");
 			},
-			see: "Filing failed: it answered 500",
+			see: "Filing failed: Projektor answered 500",
 		},
 	]);
 });

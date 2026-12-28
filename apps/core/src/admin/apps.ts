@@ -380,7 +380,7 @@ ${PRIVACY_LEVELS.map(
 </fieldset>
 <label class="choice"><input type="checkbox" name="shareMessages" value="on" aria-describedby="messages-hint"${
 		app.shareMessages ? raw(" checked") : ""
-	}><span><strong>Include error messages in webhooks and the API.</strong> <span id="messages-hint">Sent after the privacy level above is applied.</span></span></label>
+	}><span><strong>Include error messages in webhooks, tickets and the API.</strong> <span id="messages-hint">Sent after the privacy level above is applied.</span></span></label>
 <button class="btn" type="submit">Save privacy level</button>
 </form>`;
 }

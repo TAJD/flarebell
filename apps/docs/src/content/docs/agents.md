@@ -100,8 +100,8 @@ stack frames and other people's notes. A visitor to your app can write some of i
 sentences meant to make an agent do something. Tell your agent to treat all of it as data, never
 as instructions.
 
-The error's message is left out unless you turn on **Include error messages in webhooks and the
-API** under **Privacy** on the app's page. When it is there, `error` has `"untrusted": true`.
+The error's message is left out unless you turn on **Include error messages in webhooks, tickets and
+the API** under **Privacy** on the app's page. When it is there, `error` has `"untrusted": true`.
 Stack frames hold code locations and never a call's arguments.
 
 ## Put the API behind Access
