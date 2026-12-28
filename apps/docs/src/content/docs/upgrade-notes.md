@@ -24,8 +24,9 @@ namespace_id = "1002"
 
 **What's new:**
 
-- An alert can be [sent to Projektor](/flarebell/deploy/#9-optional-send-alerts-to-projektor) as
-  a ticket, for a coding agent to work on. Nothing is sent until you set up the connection and
+- An alert can be [sent to Projektor](/flarebell/send-to-agent/) as
+  a ticket, for a coding agent to work on, and the ticket gets a comment if the alert comes
+  back. Nothing is sent until you set up the connection and
   give an app a project.
 - A tool or a coding agent can read alerts and take them through an API, with a key you make
   from **Keys for tools and agents** on the Apps page. A key works only for the apps and the

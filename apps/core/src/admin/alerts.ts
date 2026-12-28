@@ -765,7 +765,8 @@ function handoffBlock(detail: Detail, filters: Filters, handoff: AlertHandoff): 
 		case "filed":
 			return html`<p>Sent to an agent: ${
 				handoff.href ? html`<a href="${handoff.href}">${handoff.ref}</a>` : handoff.ref
-			}</p>`;
+			}</p>
+${handoff.commentError ? html`<p><strong class="problem">The ticket wasn't told that this alert came back: ${handoff.commentError}</strong></p>` : ""}`;
 		case "failed":
 			return html`<p><strong class="problem">Filing failed: ${handoff.error}</strong></p>
 ${handoff.retry ? form("Try again", files(handoff.project)) : html`<p>Reload this page in a minute to try again.</p>`}`;

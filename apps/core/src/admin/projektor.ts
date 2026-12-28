@@ -8,7 +8,7 @@ import { appHref, ctxOf } from "./forms";
 import { type Content, formGuards, pageHeaders, shell } from "./layout";
 import { handoffOperations, runOperation } from "./operations";
 
-const DOCS_URL = "https://tajd.github.io/flarebell/deploy/#9-optional-send-alerts-to-projektor";
+const DOCS_URL = "https://tajd.github.io/flarebell/send-to-agent/";
 
 const css = raw(`
 .switch { margin-bottom: 32px; }

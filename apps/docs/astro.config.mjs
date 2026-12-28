@@ -79,6 +79,7 @@ export default defineConfig({
 						{ slug: "alert-settings" },
 						{ slug: "webhooks" },
 						{ slug: "agents" },
+						{ slug: "send-to-agent" },
 					],
 				},
 				{

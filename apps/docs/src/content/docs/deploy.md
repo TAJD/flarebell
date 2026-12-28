@@ -273,31 +273,8 @@ If an app's reports get `403`, Cloudflare's bot protection is probably challengi
 ## 9. Optional: send alerts to Projektor
 
 An alert can be filed as a ticket in Projektor, with a button on the alert's page, for a
-coding agent to pick up. Flarebell needs two settings:
-
-| Setting | Value |
-| --- | --- |
-| `PROJEKTOR_MCP_URL` | `https://projektor.example.com/mcp/<workspace id>`. It must be `https`. |
-| `PROJEKTOR_TOKEN` | A Projektor API token that can read and write. Always a secret. |
-
-Add `PROJEKTOR_MCP_URL` under `[vars]`, or as `projektorMcpUrl` in a values file. Store the
-token as a secret, with the config file you deploy with:
-
-```bash
-pnpm exec wrangler secret put PROJEKTOR_TOKEN --config wrangler.production.toml
-```
-
-If your Projektor is behind Cloudflare Access, also store a service token's ID and secret as
-the secrets `PROJEKTOR_ACCESS_CLIENT_ID` and `PROJEKTOR_ACCESS_CLIENT_SECRET`. Set both or
-neither.
-
-Deploy again. Then, on an app's page, under **Send to agent**, save the key of the project
-its tickets go to. Each app can send 10 alerts a day. **Send alerts to an agent** on the Apps
-page stops all sending.
-
-A ticket holds the error's name, route and stack frames, and its message only if the app
-includes messages in webhooks, tickets and the API. All of it came from your app, and may have been
-written by a stranger.
+coding agent to pick up. It needs `PROJEKTOR_MCP_URL` and the secret `PROJEKTOR_TOKEN`. See
+[Send alerts to an agent](/flarebell/send-to-agent/) to set it up.
 
 ## Deploy from the download
 

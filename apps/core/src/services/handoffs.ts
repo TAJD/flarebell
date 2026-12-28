@@ -4,7 +4,9 @@
 
 import { z } from "zod";
 import { alertAnswer } from "../api/format";
-import { ticketBody, ticketTitle } from "../handoff-ticket";
+import type { Env } from "../env";
+import { returnComment, ticketBody, ticketTitle } from "../handoff-ticket";
+import type { IncidentIdentity, Version } from "../incident-types";
 import {
 	callTool,
 	type Projektor,
@@ -19,6 +21,7 @@ import { getAlert } from "./incidents";
 export const DAILY_LIMIT = 10;
 /** Longer than a search and a filing can take together. */
 export const STALE_SEC = 60;
+const COMMENT_GAP_SEC = 60 * 60;
 const DAY_SEC = 86_400;
 
 const startOfDay = (at: number) => at - (at % DAY_SEC);
@@ -174,6 +177,46 @@ export async function sendToAgent(ctx: ServiceCtx, { alertId }: z.output<typeof 
 	await finish(ctx, alertId, claimed, await file(projektor, claimed, alert));
 }
 
+export interface Comeback {
+	at: number;
+	count: number;
+	version?: Version;
+}
+
+/** False if Projektor didn't take the comment, so that it is tried again. */
+export async function commentOnReturn(
+	env: Env,
+	{ orgId, serviceId, environment, fingerprint }: IncidentIdentity,
+	comeback: Comeback
+): Promise<boolean> {
+	const projektor = projektorConfig(env);
+	if (!projektor) return true;
+	// Found by its unique columns: D1's id for the alert can differ from the object's.
+	const due = await env.DB.prepare(
+		`SELECT h.id, h.ref, i.id AS alert FROM incidents i
+		JOIN handoffs h ON h.org_id = i.org_id AND h.incident_id = i.id AND h.status = 'filed'
+		WHERE i.org_id = ?1 AND i.service_id = ?2 AND i.environment = ?3 AND i.fingerprint = ?4
+			AND (h.commented_at IS NULL OR h.commented_at <= ?5)
+			AND NOT EXISTS (SELECT 1 FROM handoff_settings WHERE org_id = ?1 AND stopped = 1)`
+	)
+		.bind(orgId, serviceId, environment, fingerprint, now() - COMMENT_GAP_SEC)
+		.first<{ id: string; ref: string; alert: string }>();
+	if (!due) return true;
+	const url = new URL(`/admin/alerts/${encodeURIComponent(due.alert)}`, env.PUBLIC_URL).href;
+	const answer = await callTool(projektor, "add_comment", {
+		issueId: due.ref,
+		body: returnComment(comeback, url),
+	});
+	const error = answer.status === "ok" ? null : answer.error;
+	await env.DB.prepare(
+		`UPDATE handoffs SET comment_error = ?, commented_at = COALESCE(?, commented_at)
+		WHERE org_id = ? AND id = ?`
+	)
+		.bind(error, error ? null : now(), orgId, due.id)
+		.run();
+	return !error;
+}
+
 export const ticketHref = ({ url }: Projektor, ref: string) => {
 	const at = ref.lastIndexOf("-");
 	return `${url.origin}/projects/${ref.slice(0, at)}/issues/${ref.slice(at + 1)}/`;
@@ -182,7 +225,7 @@ export const ticketHref = ({ url }: Projektor, ref: string) => {
 export type AlertHandoff =
 	| { state: "off" | "stopped" | "limit" }
 	| { state: "ready"; project: string }
-	| { state: "filed"; ref: string; href?: string }
+	| { state: "filed"; ref: string; href?: string; commentError?: string }
 	| { state: "sending" }
 	/** `retry` is false while the last attempt may still be at work. */
 	| { state: "failed"; project: string; error: string; retry: boolean };
@@ -192,7 +235,7 @@ export async function alertHandoff(ctx: ServiceCtx, alertId: string): Promise<Al
 	const { env, orgId } = ctx;
 	const at = now();
 	const row = await env.DB.prepare(
-		`SELECT s.projektor_project, h.status, h.project, h.ref, h.error, h.started_at,
+		`SELECT s.projektor_project, h.status, h.project, h.ref, h.error, h.started_at, h.comment_error,
 			EXISTS (SELECT 1 FROM handoff_settings WHERE org_id = ?1 AND stopped = 1) AS stopped,
 			(SELECT count(*) FROM handoffs c
 				WHERE c.org_id = ?1 AND c.service_id = i.service_id AND c.created_at >= ?3) AS today
@@ -209,6 +252,7 @@ export async function alertHandoff(ctx: ServiceCtx, alertId: string): Promise<Al
 			ref: string | null;
 			error: string | null;
 			started_at: number | null;
+			comment_error: string | null;
 			stopped: number;
 			today: number;
 		}>();
@@ -216,7 +260,8 @@ export async function alertHandoff(ctx: ServiceCtx, alertId: string): Promise<Al
 	const projektor = projektorConfig(env);
 	if (row.status === "filed") {
 		const ref = row.ref as string;
-		return { state: "filed", ref, href: projektor && ticketHref(projektor, ref) };
+		const href = projektor && ticketHref(projektor, ref);
+		return { state: "filed", ref, href, commentError: row.comment_error ?? undefined };
 	}
 	if (!projektor || !row.projektor_project) return { state: "off" };
 	if (row.stopped) return { state: "stopped" };

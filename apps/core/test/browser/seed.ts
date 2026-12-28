@@ -177,7 +177,22 @@ export async function seed(server: TestHarness): Promise<void> {
 			at: now - 3500,
 		});
 
+	const handoff = insert("handoffs", {
+		id: "h1",
+		org_id: "default",
+		incident_id: "regressed",
+		service_id: "my-shop",
+		project: "FB",
+		status: "filed",
+		attempts: 1,
+		started_at: now - 9000,
+		created_at: now - 9000,
+		ref: "FB-7",
+		comment_error: "Projektor answered 500",
+	});
+
 	await DB.batch([
+		handoff,
 		history("h1", "open", 7200),
 		history("h2", "resolved", 5000),
 		history("h3", "regressed", 4000),
