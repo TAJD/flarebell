@@ -17,6 +17,7 @@ jobs:
   prepare:
     name: Bump version and open PR
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Check the release bot is set up
         env:

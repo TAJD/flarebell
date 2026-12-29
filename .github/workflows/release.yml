@@ -82,6 +82,7 @@ jobs:
     needs: publish
     if: vars.DEPLOY_DISPATCH_REPO != '' && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
+    environment: release
     permissions: {}
     steps:
       - name: Resolve deploy repo
