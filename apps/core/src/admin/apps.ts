@@ -569,6 +569,19 @@ appPages.route("/:serviceId/webhooks", webhookPages);
 
 appPages.get("/:serviceId", (c) => showSetup(c, c.req.param("serviceId")));
 
+for (const form of [
+	"privacy",
+	"projektor",
+	"test",
+	"members/:memberId/resend",
+	"integrations/:integrationId/keys",
+]) {
+	// Signing in again after a press comes back here without the form.
+	appPages.get(`/:serviceId/${form}`, (c) =>
+		c.redirect(`${appHref(c.req.param("serviceId") as string)}?notice=signin`, 303)
+	);
+}
+
 appPages.post("/:serviceId/privacy", async (c) => {
 	const serviceId = c.req.param("serviceId");
 	const body = await c.req.parseBody();

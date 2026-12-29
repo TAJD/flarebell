@@ -931,3 +931,33 @@ describe("an app's privacy level", () => {
 		expect(await level(id)).toBe("standard");
 	});
 });
+
+describe("a form's address opened with GET, as after signing in again", () => {
+	it.each([
+		["privacy", ""],
+		["projektor", ""],
+		["test", ""],
+		["members/MEMBER/resend", ""],
+		["integrations/INTEGRATION/keys", ""],
+		["alerts/some-rule/delete", "/alerts"],
+	])("goes from %s to a page that says nothing was changed", async (form, page) => {
+		const { id, integration } = await outside();
+		const [member] = await rows<{ id: string }>("SELECT id FROM team_members");
+		const saved = () => Promise.all(TABLES.map((table) => rows(`SELECT * FROM ${table}`)));
+		const before = await saved();
+		const sent = (await emails.sent()).length;
+		const path = form.replace("MEMBER", member.id).replace("INTEGRATION", integration);
+		const { res } = await get(`/admin/apps/${id}/${path}`);
+		expect(res.status).toBe(303);
+		expect(res.headers.get("Location")).toBe(`/admin/apps/${id}${page}?notice=signin`);
+		const { text } = await get(res.headers.get("Location") as string);
+		expect(text).toContain("Nothing was changed.");
+		expect(await saved()).toEqual(before);
+		expect(await emails.sent()).toHaveLength(sent);
+	});
+
+	it("says an unknown app isn't found", async () => {
+		const { res } = await get("/admin/apps/gone/test");
+		expect((await get(res.headers.get("Location") as string)).res.status).toBe(404);
+	});
+});
