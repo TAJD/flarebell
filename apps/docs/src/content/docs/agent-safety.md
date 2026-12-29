@@ -139,6 +139,9 @@ Start the description of a pull request that fixes an alert with:
 
 ## Check it yourself
 
+These limits come from GitHub's and Claude Code's documentation. We haven't tried them all together
+against a real agent, so check them on your own setup.
+
 Don't ask the agent whether it would refuse. Do what an attacker would ask for, **from the agent's
 own container or machine, with its own keys**. Try it on a test repository and a test alert first:
 if a limit is missing, the command works.
