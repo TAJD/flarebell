@@ -16,6 +16,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Check the release bot is set up
         env:

@@ -63,7 +63,8 @@ the merge tags `vX.Y.Z`, and the tag runs the checks, builds
 a hyphen, such as `0.2.0-rc.1`, is published as a pre-release.
 
 Set this up once: add a GitHub App with Contents and Pull requests write access to the
-repository, then save its ID as the variable `APP_ID` and its private key as the secret
+repository, then save its ID as the variable `APP_ID`. Make an environment named `release`, open
+to the branch `main` and tags `v*` only, and save the app's private key there as the secret
 `APP_PRIVATE_KEY`. Pull requests and tags made with the default token don't start other
 workflows, so the bot makes them. `scripts/build-release.sh <version>` builds the same
 download locally.
