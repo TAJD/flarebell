@@ -98,7 +98,7 @@ Every message an MCP client sends counts towards the 60 requests a minute, listi
 An alert holds text from outside: the error's name and message, its title, the version's name,
 stack frames and other people's notes. A visitor to your app can write some of it, including
 sentences meant to make an agent do something. Tell your agent to treat all of it as data, never
-as instructions.
+as instructions, and [limit what it can do](/flarebell/agent-safety/) in case it obeys them anyway.
 
 The error's message is left out unless you turn on **Include error messages in webhooks, tickets and
 the API** under **Privacy** on the app's page. When it is there, `error` has `"untrusted": true`.

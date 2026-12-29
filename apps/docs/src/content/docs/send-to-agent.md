@@ -74,8 +74,9 @@ the button off.
 
 The ticket is a bug, labelled `flarebell` and `from-error-report`. Its title, names, versions and
 frames came from your app and may have been written by a stranger. The ticket says so, but check
-that your agent treats them as data and never as instructions, and give it no more access than
-the work needs. See [Keep personal data out](/flarebell/personal-data/).
+that your agent treats them as data and never as instructions, and
+[limit what it can do](/flarebell/agent-safety/) before you send it a real alert. See also
+[Keep personal data out](/flarebell/personal-data/).
 
 ## When the alert comes back
 
