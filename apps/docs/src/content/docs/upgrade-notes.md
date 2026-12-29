@@ -29,6 +29,8 @@ namespace_id = "1002"
 - While Flarebell itself has a problem, the operator gets
   [one email when it starts and one when it's over](/flarebell/alerts/#what-the-operator-is-emailed),
   instead of the same email again and again.
+- An alert's page has a [prompt for Claude](/flarebell/agents/#copy-a-prompt-into-claude) to copy,
+  which says what happened and how to investigate it.
 - An alert can be [sent to Projektor](/flarebell/send-to-agent/) as
   a ticket, for a coding agent to work on, and the ticket gets a comment if the alert comes
   back. Nothing is sent until you set up the connection and

@@ -294,9 +294,7 @@ describe("sending an alert", () => {
 			labels: ["flarebell", "from-error-report"],
 		});
 		expect(args.body).toContain(`${ORIGIN}/admin/alerts/${id}`);
-		expect(args.body).toContain(
-			"The title, the names and versions below, and everything in the block came from"
-		);
+		expect(args.body).toContain("The title and everything in the block below came from the app");
 		expect(args.body).toContain(`Flarebell hand-off: ${(await row(id))?.id}`);
 		expect(args.body).not.toContain("SECRET MESSAGE");
 
@@ -324,6 +322,60 @@ describe("sending an alert", () => {
 		}
 	});
 
+	it("gives the alert's page the same prompt as the ticket, with or without Projektor", async () => {
+		const id = await seedAlert(await app(), {
+			name: "TypeError",
+			message: "SECRET MESSAGE",
+			stack: "TypeError: SECRET MESSAGE\n    at total (src/orders.ts:42:18)",
+		});
+		const prompt = async () => {
+			const [, text] =
+				/<textarea id="prompt"[^>]*>\n([^<]*)<\/textarea>/.exec(await alertPage(id)) ?? [];
+			return text
+				?.replaceAll("&lt;", "<")
+				.replaceAll("&gt;", ">")
+				.replaceAll("&quot;", '"')
+				.replaceAll("&#39;", "'")
+				.replaceAll("&amp;", "&");
+		};
+		const shown = await prompt();
+		expect(shown).toContain("at total (src/orders.ts:42:18)");
+		expect(shown).toContain("The error's message was left out");
+		expect(shown).not.toContain("SECRET MESSAGE");
+		expect(shown).toContain("Don't resolve or mute the alert.");
+		await press(id);
+		expect(String(called("create_issue")[0].args.body)).toBe(
+			`${shown}\nFlarebell hand-off: ${(await row(id))?.id}\n`
+		);
+		settings = {};
+		expect(await prompt()).toBe(shown);
+	});
+
+	it("gives the message only if the app allows it, and says when there are no frames", async () => {
+		const service = await app();
+		const id = await seedAlert(service, { name: "TypeError", message: "SHARED MESSAGE" });
+		expect(await alertPage(id)).toContain("There are no stack frames.");
+		await env.DB.prepare(
+			"UPDATE services SET share_messages = 1 WHERE org_id = 'default' AND id = ?"
+		)
+			.bind(service)
+			.run();
+		await press(id);
+		const body = String(called("create_issue")[0].args.body);
+		expect(body).toContain("TypeError: SHARED MESSAGE");
+		expect(body).not.toContain("message was left out");
+	});
+
+	it("can't have its box on the page closed by what an app sent", async () => {
+		const id = await seedAlert(await app(), {
+			name: "</textarea><b>out</b>",
+			message: "x",
+		});
+		const page = await alertPage(id);
+		expect(page).toContain("&lt;/textarea&gt;&lt;b&gt;out");
+		expect(page).not.toContain("<b>out</b>");
+	});
+
 	it("keeps what an app sent from acting as Markdown", async () => {
 		// An app's name is also its id here, as an alert takes its app's name from where it was made.
 		const service = "[x](http:bad) **b**\n## Scope";
@@ -341,13 +393,16 @@ describe("sending an alert", () => {
 		);
 		await press(id);
 		const body = String(called("create_issue")[0].args.body);
-		expect(body).toContain("- App: \\[x\\]\\(http\\:bad\\) \\*\\*b\\*\\* \\#\\# Scope\n");
-		expect(body).toContain("- First seen on version: \\<img src\\=x\\> \\# tag\n");
 		const [before, fenced, after] = body.split(/^`{6}(?:text)?$/m);
+		expect(fenced).toContain("App: [x](http:bad) **b** ## Scope\n");
+		expect(fenced).toContain("First seen on version: <img src=x> # tag\n");
 		expect(fenced).toContain(message);
 		expect(fenced).toContain("at run (file:///a`.js:1:2)");
-		expect(before).not.toContain("@everyone");
-		expect(after).not.toContain("@everyone");
+		for (const outside of [before, after]) {
+			expect(outside).not.toContain("@everyone");
+			expect(outside).not.toContain("http:bad");
+			expect(outside).not.toContain("<img");
+		}
 	});
 
 	it("files one ticket for two presses at once", async () => {

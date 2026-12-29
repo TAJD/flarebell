@@ -979,12 +979,12 @@ describe("what happened", () => {
 	}
 	const happened = async (id: string) => {
 		const { text } = await get(`/admin/alerts/${id}`);
-		const from = text.indexOf("<h3>What happened</h3>");
+		const after = text.slice(text.indexOf("<h3>What happened</h3>"));
 		const lines = [
-			...text.matchAll(/<summary>([\s\S]*?)<\/summary>|<li class="action">(.*?)<\/li>/g),
+			...after.matchAll(/<summary>([\s\S]*?)<\/summary>|<li class="action">(.*?)<\/li>/g),
 		];
 		return {
-			text: text.slice(from),
+			text: after,
 			lines: lines.map((m) => (m[1] ?? m[2]).replace(/<[^>]*>/g, "")),
 		};
 	};

@@ -426,6 +426,19 @@ test.describe("sending an alert to an agent", () => {
 			await enter(page, "Send to agent");
 			await expect(page.getByRole("link", { name: "FB-1" })).toBeVisible();
 
+			await page.getByText("Prompt for Claude").focus();
+			await page.keyboard.press("Enter");
+			const prompt = page.getByLabel("Prompt to copy");
+			await expect(prompt).toBeVisible();
+			await page.keyboard.press("Tab");
+			await expect(prompt).toBeFocused();
+			await page.keyboard.press("ControlOrMeta+A");
+			const selected = await prompt.evaluate(
+				(box: { value: string; selectionStart: number; selectionEnd: number }) =>
+					box.value.slice(box.selectionStart, box.selectionEnd)
+			);
+			expect(selected).toMatch(/^Investigate this error[\s\S]*once the fix is live\.\n$/);
+
 			await page.goto("/admin/projektor");
 			await enter(page, "Stop sending");
 			await expect(page.getByText("Sending is stopped.")).toBeVisible();
@@ -437,6 +450,15 @@ test.describe("sending an alert to an agent", () => {
 	scan([
 		{ name: "app with a project", open: at("/admin/apps/my-api"), see: "Save project" },
 		{ name: "alert to send", open: at("/admin/alerts/resolved"), see: "Files a ticket in FB." },
+		{
+			name: "prompt for Claude",
+			open: async (page) => {
+				const response = await page.goto("/admin/alerts/resolved");
+				await page.getByText("Prompt for Claude").click();
+				return response;
+			},
+			see: "Select all of it, copy it",
+		},
 		{ name: "alert sent", open: at("/admin/alerts/open"), see: "Sent to an agent:" },
 		{ name: "switch", open: at("/admin/projektor"), see: "Sending is running." },
 		{

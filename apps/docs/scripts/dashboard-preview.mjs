@@ -89,6 +89,7 @@ const page = await renderAlerts({
 	],
 	list: { rows: open, counts: { review: open.length, acked: 1, resolved: 4, muted: 1 } },
 	detail,
+	prompt: "Investigate this error.",
 	view: "list",
 	now: at(9, 45),
 });

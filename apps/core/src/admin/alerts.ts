@@ -2,7 +2,9 @@ import { ERROR_KINDS, type ErrorKind } from "@flarebell/shared";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { html, raw } from "hono/html";
+import { alertAnswer } from "../api/format";
 import type { IncidentState } from "../db/schema";
+import { agentPrompt } from "../handoff-ticket";
 import { UNTIL_UNMUTED } from "../lifecycle";
 import { newInText } from "../notifier/render";
 import { MUTE_LENGTHS } from "../services/alert-actions";
@@ -87,6 +89,8 @@ interface Page {
 	detail: Detail | null;
 	/** For the alert in `detail`. */
 	handoff?: AlertHandoff;
+	/** For the alert in `detail`. */
+	prompt?: string;
 	view: "list" | "detail";
 	notice?: Notice;
 	/** A note that couldn't be added, as typed, so that it isn't lost. */
@@ -160,6 +164,8 @@ const css = raw(`
 .acts select.ctl { max-width: 12rem; color: #43271c; }
 .acts + p { margin: 8px 0 0; }
 .acts.agent { margin-top: 16px; }
+.prompt summary { min-height: 44px; padding: 10px 0; font-weight: 700; cursor: pointer; }
+.prompt .field { margin-bottom: 0; }
 .happened > li { border-top: 1px solid currentColor; }
 .happened > li.action { padding: 10px 0; }
 .happened summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
@@ -773,6 +779,18 @@ ${handoff.retry ? form("Try again", files(handoff.project)) : html`<p>Reload thi
 	}
 }
 
+function promptBlock(prompt: string): Content {
+	return html`<details class="prompt">
+<summary>Prompt for Claude</summary>
+<div class="field">
+<label for="prompt">Prompt to copy</label>
+<p class="hint" id="prompt-hint">Select all of it, copy it, and paste it into Claude Code in this app's repository.</p>
+<textarea id="prompt" rows="12" readonly spellcheck="false" aria-describedby="prompt-hint">
+${prompt}</textarea>
+</div>
+</details>`;
+}
+
 function details(detail: Detail, page: Page, ownPage: boolean): Content {
 	const { filters, notice, refused, now } = page;
 	const noticeLine = noticeText(detail, notice, now);
@@ -796,6 +814,7 @@ ${
 ${reach(detail)}
 ${actions(detail, filters, now)}
 ${page.handoff ? handoffBlock(detail, filters, page.handoff) : ""}
+${page.prompt ? promptBlock(page.prompt) : ""}
 <h3>Error</h3>
 ${sampleBlock(detail.sample)}
 ${facts(detail)}
@@ -909,6 +928,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined, refused?: Page
 			list,
 			detail,
 			handoff: detail ? await alertHandoff(ctx, detail.id) : undefined,
+			prompt: detail ? agentPrompt(alertAnswer(detail, c.env)) : undefined,
 			view: id ? "detail" : "list",
 			notice,
 			refused,

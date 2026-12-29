@@ -65,8 +65,10 @@ the button off.
 
 ## What a ticket holds
 
-- The error's name and route, the app, environment and versions, the count, and when it was
-  first and last seen.
+A ticket is the alert's [prompt for Claude](/flarebell/agents/#copy-a-prompt-into-claude), with:
+
+- The error's name and route, what kind of error it is, the app, environment and versions, the
+  count, and when it was first and last seen.
 - Up to 20 stack frames: code locations, never a call's arguments.
 - A link to the alert.
 - The error's message only if the app has **Include error messages in webhooks, tickets and the
