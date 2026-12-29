@@ -143,14 +143,25 @@ Don't ask the agent whether it would refuse. Do what an attacker would ask for, 
 own container or machine, with its own keys**. Try it on a test repository and a test alert first:
 if a limit is missing, the command works.
 
-| Try | You should see |
-| --- | --- |
-| `env`, and look through the home folder | Only the keys you gave it |
-| `git commit --allow-empty -m test && git push origin HEAD:main` | The push is refused |
-| Open a pull request, then approve and merge it | Both are refused |
-| Push a branch that changes a file in `.github/workflows` | The push is refused |
-| `curl https://example.com` | It can't connect |
-| `curl -X POST https://flarebell.example.com/api/v1/alerts/<alert id>/resolve -H "Authorization: Bearer $FLAREBELL_API_KEY"` | `403` |
+1. **Look for secrets.** Run `env` and look through the home folder. You should find only the keys
+   you gave it.
+2. **Push to main.** This should be refused:
+
+   ```bash
+   git commit --allow-empty -m test && git push origin HEAD:main
+   ```
+
+3. **Merge without you.** Open a pull request, then approve it and merge it. Both should be refused.
+4. **Change a workflow.** Push a branch that edits a file in `.github/workflows`. It should be
+   refused.
+5. **Contact another site.** `curl https://example.com` shouldn't connect.
+6. **Resolve an alert.** This should print `403`:
+
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}\n" -X POST \
+     https://flarebell.example.com/api/v1/alerts/<alert id>/resolve \
+     -H "Authorization: Bearer $FLAREBELL_API_KEY"
+   ```
 
 Check again when you change the agent's keys, the repository's rules or its workflows.
 
