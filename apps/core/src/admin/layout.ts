@@ -144,10 +144,18 @@ legend { padding: 0; font-weight: 700; }
 .notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; --focus: #43271c; }
 .notice > :first-child { margin-top: 0; }
 .notice > :last-child { margin-bottom: 0; }
+.fault { background: #c4122f; color: #fff; --focus: #fff; }
+.fault .wrap { padding-top: 12px; padding-bottom: 4px; }
+.fault p { margin: 0 0 4px; }
 .act { margin: 0 0 16px; }
 .act .ctl { border-color: var(--ink); color: var(--ink); }
 .act p { margin: 8px 0 0; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 480px) {
+	.lead { column-gap: 12px; }
+	.bar nav { gap: 4px; }
+	.bar nav .ctl { padding: 0 8px; }
+}
 @media (min-width: 900px) {
 	.wrap { padding: 0 32px; }
 	header .wrap { padding-top: 24px; padding-bottom: 32px; }
@@ -158,7 +166,7 @@ legend { padding: 0; font-weight: 700; }
 
 export interface ShellOptions {
 	title: string;
-	active?: "alerts" | "apps";
+	active?: "alerts" | "apps" | "status";
 	button?: boolean;
 	/** `inside` when the target is part of the content, not the whole of it. */
 	skip?: { id: string; label: string; inside?: boolean };
@@ -170,7 +178,7 @@ export interface ShellOptions {
 	content: Content;
 }
 
-const current = (active: ShellOptions["active"], page: "alerts" | "apps") =>
+const current = (active: ShellOptions["active"], page: ShellOptions["active"]) =>
 	active === page ? raw(' aria-current="page"') : "";
 
 export const shell = ({
@@ -207,6 +215,7 @@ ${pageCss}
 <nav aria-label="Main">
 <a class="ctl" href="/admin/alerts"${current(active, "alerts")}>Alerts</a>
 <a class="ctl" href="/admin/apps"${current(active, "apps")}>Apps</a>
+<a class="ctl" href="/admin/status"${current(active, "status")}>Status</a>
 </nav>
 </div>
 ${button ? html`<a class="btn" href="/admin/apps/new">Connect an app</a>` : ""}

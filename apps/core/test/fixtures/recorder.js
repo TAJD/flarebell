@@ -14,6 +14,9 @@ function recorder(name) {
 			if (failing.has(name)) throw new Error(`${name} is unavailable`);
 			for (const { body } of messages) recorded[name].push(body);
 		}
+		async metrics() {
+			return { backlogCount: 0, backlogBytes: 0 };
+		}
 		async sent() {
 			return recorded[name];
 		}

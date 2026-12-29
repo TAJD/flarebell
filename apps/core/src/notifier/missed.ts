@@ -1,5 +1,8 @@
 const QUICK_RETRY_SEC = 10 * 60;
 export const KEEP_MISSED_SEC = 7 * 24 * 60 * 60;
+/** The error of an email that wasn't tried, because an earlier one about its alert is waiting. */
+export const HELD = "held for the catch-up email";
+export const BAD_ADDRESS = `(COALESCE(error, '') LIKE 'E_RECIPIENT%' OR COALESCE(error, '') LIKE 'E_DELIVERY_FAILED%')`;
 
 const now = () => Math.floor(Date.now() / 1000);
 

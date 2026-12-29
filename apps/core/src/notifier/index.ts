@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
 import { failingNow } from "../services/incidents";
 import { createNotifier, describeError } from "./email";
-import { isWaiting, markMissed } from "./missed";
+import { HELD, isWaiting, markMissed } from "./missed";
 import {
 	type CappedAlert,
 	renderAlert,
@@ -82,7 +82,7 @@ async function sendAlert(env: Env, message: NotificationMessage, attempts: numbe
 		};
 		if (await isWaiting(env.DB, orgId, to, incidentId, message.id)) {
 			await env.DB.batch([
-				log(env.DB, { ...entry, status: "failed", error: "held for the catch-up email" }),
+				log(env.DB, { ...entry, status: "failed", error: HELD }),
 				markMissed(env.DB, orgId, message.id, message.at, to),
 			]);
 			continue;
@@ -283,10 +283,12 @@ export function log(db: D1Database, entry: LogEntry): D1PreparedStatement {
 	return db
 		.prepare(
 			`INSERT INTO notifications
-				(id, org_id, incident_id, message_id, recipient, transition, status, error, sent_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+				(id, org_id, incident_id, message_id, recipient, transition, status, error, sent_at,
+					failing_since)
+			VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, CASE WHEN ?7 = 'failed' THEN ?9 END)
 			ON CONFLICT (org_id, message_id, recipient) DO UPDATE SET
-				status = excluded.status, error = excluded.error, sent_at = excluded.sent_at`
+				status = excluded.status, error = excluded.error, sent_at = excluded.sent_at,
+				failing_since = COALESCE(failing_since, excluded.failing_since)`
 		)
 		.bind(
 			crypto.randomUUID(),

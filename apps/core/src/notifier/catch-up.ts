@@ -1,14 +1,13 @@
 import type { Env } from "../env";
 import { createNotifier, describeError } from "./email";
 import { type AlertStanding, judged, log } from "./index";
-import { unsentSince } from "./missed";
+import { BAD_ADDRESS, unsentSince } from "./missed";
 import { renderCatchUp } from "./render";
 
 // Keeps a run within the Workers Free limit on subrequests.
 const PEOPLE_PER_RUN = 8;
 const BAD_ADDRESS_GAP_SEC = 60 * 60;
 const BAD_ADDRESS_KEEP_SEC = 24 * 60 * 60;
-const BAD_ADDRESS = `(COALESCE(error, '') LIKE 'E_RECIPIENT%' OR COALESCE(error, '') LIKE 'E_DELIVERY_FAILED%')`;
 const MISSED = "missed_since IS NOT NULL AND summary_id IS NULL";
 // Releasing a row puts its time back, so it no longer counts as being retried.
 const RELEASE = `UPDATE notifications SET status = 'failed', sent_at = COALESCE(missed_since, sent_at),
@@ -95,8 +94,11 @@ async function catchUp(env: Env, { orgId, recipient }: Person): Promise<void> {
 			...renderCatchUp(judged(alerts, at), since, at, env.PUBLIC_URL),
 		});
 	} catch (err) {
-		await env.DB.prepare(`UPDATE notifications SET sent_at = ?, error = ? WHERE ${IN_IDS}`)
-			.bind(at, describeError(err), orgId, ids(missed))
+		await env.DB.prepare(
+			`UPDATE notifications SET sent_at = ?, error = ?, failing_since = COALESCE(failing_since, ?)
+			WHERE ${IN_IDS}`
+		)
+			.bind(at, describeError(err), at, orgId, ids(missed))
 			.run();
 		throw err;
 	}
