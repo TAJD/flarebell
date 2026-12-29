@@ -10,8 +10,9 @@ rules, teams, members, webhooks or keys.
 
 ## Copy a prompt into Claude
 
-This needs no key. On an alert's page, open **Prompt for Claude**, select all of it, copy it and
-paste it into Claude Code in your app's repository. Other coding agents can use it too.
+This needs no key. On an alert's page, press **Copy prompt for Claude** and paste it into Claude
+Code in your app's repository. Other coding agents can use it too. To read it first, open
+**Prompt for Claude**. **Copy error** copies only the error and its stack trace.
 
 The prompt holds what Flarebell knows about the error and how to investigate it: find the cause,
 reproduce it with a failing test, and put a fix on a branch for you to review. It also tells the

@@ -346,7 +346,7 @@ describe("adding a note", () => {
 		expect(text).toContain(
 			'<p class="said">&lt;script&gt;alert(1)&lt;/script&gt;\nhttps://x.test **b**</p>'
 		);
-		expect(text).not.toContain("<script>");
+		expect(text).not.toContain("<script>alert");
 		expect(text).toMatch(/\.said \{ white-space: pre-wrap; \}/);
 	});
 

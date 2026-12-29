@@ -423,7 +423,11 @@ describe("list", () => {
 		]) {
 			expect(csp).toContain(part);
 		}
-		expect(csp).not.toContain("script-src");
+		const scripts = [...text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+		expect(scripts).toHaveLength(1);
+		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scripts[0][1]));
+		const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+		expect(csp.match(/script-src[^;]*/g)).toEqual([`script-src 'sha256-${hash}'`]);
 		expect(res.headers.get("Cache-Control")).toBe("no-store");
 		expect(text).toContain('<a class="skip" href="#alerts">Skip to alerts</a>');
 		expect(text).toContain('<link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2"');
@@ -432,7 +436,6 @@ describe("list", () => {
 			'<span class="brand"><img src="/favicon.svg" alt="" width="32" height="32">Flarebell</span>'
 		);
 		expect(text.match(/<h1>/g)).toHaveLength(1);
-		expect(text).not.toContain("<script");
 	});
 });
 
@@ -505,7 +508,7 @@ describe("details", () => {
 		});
 		const { text } = await get(`/admin/alerts/${id}`);
 		expect(text).toContain("<strong>TypeError: boom</strong>");
-		expect(text).toContain("<pre>TypeError: boom\n  at a (b.ts:1:1)</pre>");
+		expect(text).toContain('<pre id="error">TypeError: boom\n  at a (b.ts:1:1)</pre>');
 	});
 
 	it("shows an error stored with no message", async () => {

@@ -317,7 +317,7 @@ describe("filters and notices", () => {
 			for (const path of [`/admin/alerts/${open}?`, `/admin/alerts?alert=${open}&`]) {
 				const { text } = await get(`${path}notice=${code}`);
 				expect(text).not.toContain('role="status"');
-				expect(text).not.toContain("<script>");
+				expect(text.match(/<script>/g)).toHaveLength(1);
 			}
 		}
 		const foreign = await seed("acked", "other", "other-svc");
