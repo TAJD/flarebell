@@ -233,6 +233,17 @@ How long an alert keeps its message and stack trace is
 
 ## When email or the database fails
 
+While something is wrong with Flarebell itself, a red banner on every page of the dashboard says
+what, since when and what it means. It goes once the problem is over. It appears when:
+
+- **Flarebell can't send email.** The latest emails failed, and none has gone out since. One
+  address that can't receive email doesn't count.
+- **The database isn't answering.** Pages that need it can't be shown until it does.
+- **Flarebell is behind with saving errors.** An error has waited 5 minutes or more to be saved.
+
+**Status** in the menu shows the same three at any time, with when the last email went out, how
+many alerts are waiting to be sent and how many error reports are waiting to be saved.
+
 If an alert email can't be sent for about 15 minutes, Flarebell stops retrying it and sends
 one **catch-up email** once email works again. It lists every alert you missed, how each one
 stands now, and the time Flarebell couldn't email you. Until then the alert's page says

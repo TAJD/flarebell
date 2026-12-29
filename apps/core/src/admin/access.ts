@@ -1,8 +1,9 @@
 import type { MiddlewareHandler } from "hono";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import type { Env } from "../env";
+import type { Status } from "../services/status";
 
-export type AdminEnv = { Bindings: Env; Variables: { actor: string } };
+export type AdminEnv = { Bindings: Env; Variables: { actor: string; status?: Status } };
 
 const keySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 

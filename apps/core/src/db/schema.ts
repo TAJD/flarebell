@@ -144,6 +144,7 @@ export interface NotificationRow {
 	error: string | null;
 	sent_at: number;
 	summary_id: string | null;
+	failing_since: number | null;
 }
 
 export interface AuditLogRow {

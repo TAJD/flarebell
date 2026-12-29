@@ -66,6 +66,7 @@ import {
 	UpdateService,
 	updateService,
 } from "../services/services";
+import { readStatus } from "../services/status";
 import {
 	CreateTeam,
 	createTeam,
@@ -261,6 +262,8 @@ export const handoffOperations = {
 	start: operation("handoff.start", None, startHandoffs),
 };
 
+export const statusOperations = { read: operation("status.read", None, readStatus) };
+
 export const operations: readonly Operation[] = [
 	operation("team.list", None, listTeams, { method: "GET", path: "/teams" }),
 	operation("team.create", CreateTeam, createTeam, { method: "POST", path: "/teams" }),
@@ -286,6 +289,7 @@ export const operations: readonly Operation[] = [
 	...Object.values(webhookOperations),
 	...Object.values(apiKeyOperations),
 	...Object.values(handoffOperations),
+	...Object.values(statusOperations),
 
 	operation("service.list", None, listServices, { method: "GET", path: "/services" }),
 	operation("service.create", CreateService, createService, { method: "POST", path: "/services" }),

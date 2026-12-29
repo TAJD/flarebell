@@ -7,18 +7,20 @@ import { ctxOf } from "./forms";
 import { keyPages } from "./keys";
 import { operations, runOperation } from "./operations";
 import { projektorPages } from "./projektor";
+import { statusBanner, statusPages } from "./status";
 
 const STATUS = { GET: 200, POST: 201, PATCH: 200 } as const;
 
 export const admin = new Hono<AdminEnv>();
 
-admin.use(requireAccess);
+admin.use(requireAccess, statusBanner);
 
 admin.get("/", (c) => c.redirect("/admin/alerts"));
 admin.route("/alerts", alertPages);
 admin.route("/apps", appPages);
 admin.route("/keys", keyPages);
 admin.route("/projektor", projektorPages);
+admin.route("/status", statusPages);
 
 async function readBody(c: Context<AdminEnv>): Promise<object> {
 	const isJson = c.req.header("Content-Type")?.split(";")[0].trim() === "application/json";

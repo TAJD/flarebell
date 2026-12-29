@@ -62,6 +62,7 @@ test.describe("with nothing set up", () => {
 		{ name: "app list", open: at("/admin/apps"), see: "No apps are connected yet" },
 		{ name: "connect form", open: at("/admin/apps/new"), see: "First email address" },
 		{ name: "no keys", open: at("/admin/keys"), see: "There are no keys." },
+		{ name: "status", open: at("/admin/status"), see: "No email has been sent yet." },
 		{ name: "key with no app", open: at("/admin/keys/new"), see: "none is connected yet" },
 		{
 			name: "connect form with errors",
@@ -456,6 +457,47 @@ test.describe("sending an alert to an agent", () => {
 			see: "Filing failed: Projektor answered 500",
 		},
 	]);
+});
+
+test.describe("when Flarebell can't send email", () => {
+	test.beforeAll(async ({ server }) => {
+		await freshData(server);
+		await seed(server);
+		const { DB } = await server.getWorker<Env>().getEnv();
+		const now = Math.floor(Date.now() / 1000);
+		await DB.prepare(
+			`INSERT INTO notifications (id, org_id, incident_id, message_id, recipient, transition, status,
+				error, sent_at, failing_since)
+			VALUES ('down', 'default', 'regressed', 'down', 'oncall@example.com', 'open', 'failed',
+				'E_INTERNAL_SERVER_ERROR', ?1, ?1)`
+		)
+			.bind(now - 60)
+			.run();
+	});
+
+	scan([
+		{ name: "alert list", open: at("/admin/alerts"), see: "Flarebell can't send email." },
+		{ name: "alert", open: at("/admin/alerts/open"), see: "Flarebell can't send email." },
+		{ name: "status", open: at("/admin/status"), see: "alerts are waiting to be sent" },
+	]);
+
+	test.describe("without JavaScript", () => {
+		test.use({ javaScriptEnabled: false });
+
+		test("the banner leads to the Status page by keyboard", async ({ page }) => {
+			await page.goto("/admin/alerts");
+			const banner = page.getByRole("region", { name: "Problem with Flarebell" });
+			await expect(banner).toBeVisible();
+			await banner.getByRole("link", { name: "See the status" }).focus();
+			await page.keyboard.press("Enter");
+			await expect(page.getByRole("heading", { level: 1, name: "Status" })).toBeVisible();
+			const menu = page.getByRole("navigation", { name: "Main" });
+			await expect(menu.getByRole("link", { name: "Status" })).toHaveAttribute(
+				"aria-current",
+				"page"
+			);
+		});
+	});
 });
 
 test.describe("the alert page's layout", () => {
