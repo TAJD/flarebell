@@ -38,6 +38,15 @@ export async function runDue(stub: DurableObjectStub<Incident>): Promise<void> {
 	if (at !== null && at <= Date.now()) await runDurableObjectAlarm(stub);
 }
 
+export const problems = env.TOKEN_REPLAY.getByName("flarebell:problems");
+
+/** Forgets Flarebell's own open problems, which outlast a test. */
+export const forgetProblems = () =>
+	runInDurableObject(problems, async (_, { storage }) => {
+		storage.sql.exec("DROP TABLE IF EXISTS problems");
+		await storage.deleteAlarm();
+	});
+
 export async function seedService(id = "svc", org = "default"): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare("INSERT INTO teams VALUES (?, ?, ?, 1, 1)").bind(

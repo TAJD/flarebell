@@ -67,4 +67,6 @@ the emails sent and who acknowledged or resolved it.
 | **N alerts are already open for \<team\>** | Sent once, when someone confirms their address while the team has open alerts. It links to each one and says how it stands. |
 | **Test alert for \<app\>** | Sent by **Send a test email** on the app's page. Nothing is wrong with the app. |
 | **Nobody was emailed about an alert in \<app\>** | No one on the app's team has confirmed their address, so the alert reached nobody. **See who gets alerts** opens the app's page. Only the `OPERATOR_EMAIL` address gets it. |
-| **Flarebell hit an error in \<place\>:** | Flarebell itself failed. Only the `OPERATOR_EMAIL` address gets it. |
+| **Flarebell hit an error in \<place\>:** | Flarebell itself failed. Sent once, when it starts. Only the `OPERATOR_EMAIL` address gets it. See [What the operator is emailed](/flarebell/alerts/#what-the-operator-is-emailed). |
+| **Flarebell's error in \<place\> is over:** | That error has stopped, and how long it lasted. Only the `OPERATOR_EMAIL` address gets it. |
+| **Flarebell can send email again** | Email didn't work for a while, and when. Only the `OPERATOR_EMAIL` address gets it. |

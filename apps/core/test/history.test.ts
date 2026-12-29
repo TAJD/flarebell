@@ -92,8 +92,9 @@ async function setup({ muted = false, service = "svc", autoResolve = true } = {}
 		muted,
 		events: [],
 	};
+	const recordOnly = () => stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] });
 	const record = async () => {
-		const result = await stub.record({ ...input, events: [{ count: 1, timestamp: seconds() }] });
+		const result = await recordOnly();
 		await runDue(stub);
 		return result;
 	};
@@ -102,7 +103,7 @@ async function setup({ muted = false, service = "svc", autoResolve = true } = {}
 		advance(HOUR);
 		await runDurableObjectAlarm(stub);
 	};
-	return { stub, record, goQuiet, fingerprint };
+	return { stub, record, recordOnly, goQuiet, fingerprint };
 }
 
 const history = async (fingerprint: string) =>
@@ -207,7 +208,7 @@ describe("what an alert does by itself", () => {
 	});
 
 	it("holds back an email queued during a write until its own moment is saved", async () => {
-		const { stub, record, fingerprint } = await setup();
+		const { stub, recordOnly, fingerprint } = await setup();
 		const { writing, release } = await runInDurableObject(stub, (object) => {
 			const db = (object as unknown as { env: Env }).env.DB;
 			const batch = db.batch.bind(db);
@@ -227,7 +228,8 @@ describe("what an alert does by itself", () => {
 			return { writing, release };
 		});
 		vi.spyOn(console, "error").mockImplementation(() => {});
-		const opening = record();
+		// Not `record`, which would also run the retry of the save that fails here.
+		const opening = recordOnly();
 		await writing;
 		advance(HOUR);
 		const quiet = runInDurableObject(stub, (object: Incident) => object.alarm());

@@ -3,6 +3,7 @@ import type { IncidentState } from "../db/schema";
 import type { NewInVersion, NotificationMessage } from "../incident-types";
 import { actorName } from "../services/context";
 import type { Email } from "./email";
+import type { Problem } from "./problems";
 
 const STACK_LINES = 5;
 const SUBJECT_MAX = 200;
@@ -459,6 +460,41 @@ export function renderSelfError(where: string, error: ErrorInfo, publicUrl: stri
 		[
 			{ text: `Flarebell itself failed in ${where}. Alerts may be late or missing.` },
 			{ pre: formatError(error) },
+			{ text: "You won't be emailed about this again until it's over." },
+		]
+	);
+}
+
+function problemSpan({ startedAt, failedAt }: Problem): string {
+	const minutes = Math.floor((failedAt - startedAt) / 60);
+	const lasted = minutes > 0 ? `, for ${formatGap(minutes)}` : "";
+	return `${formatSpan(startedAt, failedAt)}${lasted}`;
+}
+
+export function renderSelfOver(problem: Problem, publicUrl: string): Content {
+	const { error, places, quietSec } = problem;
+	return toContent(
+		publicUrl,
+		`Flarebell's error in ${problem.where} is over: ${error.name}`,
+		{ heading: "Flarebell's error is over", resolved: true },
+		[
+			{ text: `Flarebell itself failed ${problemSpan(problem)}.` },
+			{ text: `It hasn't happened for ${formatGap(quietSec / 60)}, so it counts as over.` },
+			...(places.length > 1 ? [{ text: `It happened in ${places.join(", ")}.` }] : []),
+			{ pre: formatError(error) },
+		]
+	);
+}
+
+export function renderEmailBack(problem: Problem, publicUrl: string): Content {
+	return toContent(
+		publicUrl,
+		"Flarebell can send email again",
+		{ heading: "Flarebell can send email again", resolved: true },
+		[
+			{ text: `Flarebell had trouble sending email ${problemSpan(problem)}.` },
+			{ text: "Alerts that couldn't be emailed go out in a catch-up email." },
+			{ pre: formatError(problem.error) },
 		]
 	);
 }

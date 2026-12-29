@@ -1,10 +1,9 @@
 import { fingerprint, routeTemplate } from "@flarebell/shared";
-import { LAST_ATTEMPT, retryDelaySec } from "./backoff";
+import { retryDelaySec } from "./backoff";
 import { DEFAULT_ORG_ID } from "./db/schema";
 import type { Env } from "./env";
 import { incidentName, type QueuedEvent, type VersionAge } from "./incident-types";
 import { newVersionMark } from "./lifecycle";
-import { describeError } from "./notifier/email";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
 import { markHeard, noteUnregistered } from "./services/activity";
@@ -27,16 +26,7 @@ export async function consumeErrorEvents(
 ): Promise<void> {
 	const recorded = await recordEvents(
 		env,
-		batch.messages.map((m) => m.body),
-		// A long fault means many attempts, so the operator hears of the first and the last.
-		async (err, indexes) => {
-			const tell = indexes.some((i) => {
-				const { attempts } = batch.messages[i];
-				return attempts === 1 || attempts >= LAST_ATTEMPT;
-			});
-			if (tell) await reportSelf(env, "consumer", err);
-			else console.error("recording errors failed", { err: describeError(err) });
-		}
+		batch.messages.map((m) => m.body)
 	);
 	batch.messages.forEach((message, i) => {
 		if (recorded[i]) message.ack();
@@ -44,12 +34,7 @@ export async function consumeErrorEvents(
 	});
 }
 
-export async function recordEvents(
-	env: Env,
-	events: QueuedEvent[],
-	failed: (err: unknown, indexes: number[]) => Promise<void> = (err) =>
-		reportSelf(env, "consumer", err)
-): Promise<boolean[]> {
+export async function recordEvents(env: Env, events: QueuedEvent[]): Promise<boolean[]> {
 	const recorded = events.map(() => false);
 	const groups = await groupEvents(events);
 	const heard = new Map<string, string>();
@@ -67,7 +52,7 @@ export async function recordEvents(
 					dropped.set(group.service, (dropped.get(group.service) ?? 0) + errors);
 				}
 			} catch (err) {
-				await failed(err, group.indexes);
+				await reportSelf(env, "consumer", err);
 			}
 		})
 	);

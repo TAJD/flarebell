@@ -26,6 +26,9 @@ namespace_id = "1002"
 
 - A banner says when [Flarebell itself has a problem](/flarebell/alerts/#when-email-or-the-database-fails),
   such as not being able to send email, and a new **Status** page shows how it is doing.
+- While Flarebell itself has a problem, the operator gets
+  [one email when it starts and one when it's over](/flarebell/alerts/#what-the-operator-is-emailed),
+  instead of the same email again and again.
 - An alert can be [sent to Projektor](/flarebell/send-to-agent/) as
   a ticket, for a coding agent to work on, and the ticket gets a comment if the alert comes
   back. Nothing is sent until you set up the connection and

@@ -1,8 +1,8 @@
-import { LAST_ATTEMPT, retryDelaySec } from "../backoff";
+import { retryDelaySec } from "../backoff";
 import type { Env } from "../env";
 import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
 import { failingNow } from "../services/incidents";
-import { createNotifier, describeError } from "./email";
+import { createNotifier, describeError, EmailFailure } from "./email";
 import { HELD, isWaiting, markMissed } from "./missed";
 import {
 	type CappedAlert,
@@ -45,10 +45,7 @@ export async function consumeNotifications(
 			} else await sendAlert(env, message.body, message.attempts);
 			message.ack();
 		} catch (err) {
-			// A long fault means many attempts, so the operator hears of the first and the last.
-			if (message.attempts === 1 || message.attempts >= LAST_ATTEMPT) {
-				await reportSelf(env, "notifier", err);
-			} else console.error("notification failed", { err: describeError(err) });
+			await reportSelf(env, "notifier", err);
 			message.retry({ delaySeconds: retryDelaySec(message.attempts) });
 		}
 	}
@@ -72,6 +69,7 @@ async function sendAlert(env: Env, message: NotificationMessage, attempts: numbe
 	const content = renderAlert(message, env.PUBLIC_URL);
 	const handled = await alreadyHandled(env.DB, orgId, message.id);
 	const failures: string[] = [];
+	let Failure: new (message: string) => Error = Error;
 	for (const to of recipients.filter((r) => !handled.has(r))) {
 		const entry = {
 			orgId,
@@ -96,6 +94,7 @@ async function sendAlert(env: Env, message: NotificationMessage, attempts: numbe
 		} catch (err) {
 			const error = describeError(err);
 			failures.push(error);
+			if (err instanceof EmailFailure) Failure = EmailFailure;
 			await log(env.DB, { ...entry, status: "failed", error }).run();
 			continue;
 		}
@@ -103,9 +102,9 @@ async function sendAlert(env: Env, message: NotificationMessage, attempts: numbe
 	}
 	if (failures.length === 0) return;
 	const failed = `${failures.length} of ${recipients.length} emails failed: ${failures[0]}`;
-	if (attempts < MISSED_ATTEMPT) throw new Error(failed);
+	if (attempts < MISSED_ATTEMPT) throw new Failure(failed);
 	await markMissed(env.DB, orgId, message.id, message.at).run();
-	await reportSelf(env, "notifier", new Error(`${failed}. They will go in a catch-up email.`));
+	await reportSelf(env, "notifier", new Failure(`${failed}. They will go in a catch-up email.`));
 }
 
 async function reportNobody(env: Env, message: NotificationMessage): Promise<void> {

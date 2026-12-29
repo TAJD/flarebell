@@ -12,6 +12,13 @@ export interface Notifier {
 	send(email: Email): Promise<void>;
 }
 
+/** Email isn't working, as opposed to one address that can't receive it. */
+export class EmailFailure extends Error {
+	name = "EmailFailure";
+}
+
+const isBadAddress = (error: string) => /^E_(RECIPIENT|DELIVERY_FAILED)/.test(error);
+
 export function createNotifier(env: Pick<Env, "EMAIL" | "EMAIL_FROM" | "PUBLIC_URL">): Notifier {
 	const from = {
 		name: "Flarebell",
@@ -22,7 +29,12 @@ export function createNotifier(env: Pick<Env, "EMAIL" | "EMAIL_FROM" | "PUBLIC_U
 			const linked = conversation
 				? { headers: await conversationHeaders(conversation, new URL(env.PUBLIC_URL).hostname) }
 				: {};
-			await env.EMAIL.send({ from, ...email, ...linked });
+			try {
+				await env.EMAIL.send({ from, ...email, ...linked });
+			} catch (err) {
+				const error = describeError(err);
+				throw isBadAddress(error) ? err : new EmailFailure(error);
+			}
 		},
 	};
 }
