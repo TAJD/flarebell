@@ -80,6 +80,7 @@ export default defineConfig({
 						{ slug: "webhooks" },
 						{ slug: "agents" },
 						{ slug: "send-to-agent" },
+						{ slug: "agent-safety" },
 					],
 				},
 				{
