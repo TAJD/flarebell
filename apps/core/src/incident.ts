@@ -386,9 +386,7 @@ export class Incident extends DurableObject<Env> {
 			});
 		} catch (err) {
 			sent = false;
-			const retries = this.load()?.retries ?? 0;
-			if (retries === 0 || retries >= MAX_RETRIES) await reportSelf(this.env, "incident", err);
-			else console.error("flushing an incident failed", { err: String(err) });
+			await reportSelf(this.env, "incident", err);
 			this.settle((latest) => {
 				latest.retries += 1;
 				if (latest.retries > MAX_RETRIES) {

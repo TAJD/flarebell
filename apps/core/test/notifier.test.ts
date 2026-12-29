@@ -864,27 +864,6 @@ describe("rendering", () => {
 });
 
 describe("Flarebell's own errors", () => {
-	it("emails the operator directly, once per error every 10 minutes", async () => {
-		await reportSelf(env, "consumer", new Error("D1 failed for row 17"));
-		await reportSelf(env, "consumer", new Error("D1 failed for row 18"));
-		const [email, ...more] = await sentTo(OPERATOR);
-		expect(email.subject).toBe("Flarebell hit an error in consumer: Error");
-		expect(email.text).toContain("D1 failed for row 17");
-		expect(more).toEqual([]);
-
-		vi.setSystemTime(Date.now() + 10 * 60_000);
-		await reportSelf(env, "consumer", new Error("D1 failed for row 19"));
-		expect(await sentTo(OPERATOR)).toHaveLength(2);
-	});
-
-	it("never throws, and tries again after a failed send", async () => {
-		await emails.fail(true);
-		await reportSelf(env, "incident", new Error("queue down"));
-		await emails.fail(false);
-		await reportSelf(env, "incident", new Error("queue down"));
-		expect(await sentTo(OPERATOR)).toHaveLength(1);
-	});
-
 	it("only logs when no operator is set", async () => {
 		await reportSelf({ ...env, OPERATOR_EMAIL: "" }, "notifier", "not even an Error");
 		expect(await emails.sent()).toEqual([]);

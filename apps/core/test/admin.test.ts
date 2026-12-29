@@ -821,17 +821,19 @@ describe("incidents", () => {
 
 describe("unexpected errors", () => {
 	it("answers a plain 500 and tells the operator, without the confirmation token", async () => {
-		const DB = {
-			prepare: () => {
-				throw new Error("D1 exploded");
-			},
-		} as unknown as D1Database;
-		const broken = { ...env, DB };
-		expect(await api("GET", "/teams", undefined, broken)).toEqual({
+		const broken = (message: string) => ({
+			...env,
+			DB: {
+				prepare: () => {
+					throw new Error(message);
+				},
+			} as unknown as D1Database,
+		});
+		expect(await api("GET", "/teams", undefined, broken("D1 exploded"))).toEqual({
 			status: 500,
 			body: { error: "Internal Server Error" },
 		});
-		expect((await request("/verify/s3cret-token", {}, broken)).status).toBe(500);
+		expect((await request("/verify/s3cret-token", {}, broken("D1 is gone"))).status).toBe(500);
 		const reports = (await emails.sent()).map((e) => e.text);
 		expect(reports).toHaveLength(2);
 		expect(reports[0]).toContain("GET /admin/teams");

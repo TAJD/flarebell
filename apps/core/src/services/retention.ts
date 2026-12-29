@@ -10,6 +10,8 @@ const CLEAN_UP_HOUR = 3;
 const ALERTS_PER_RUN = 25;
 const ROWS_PER_RUN = 1000;
 const DAY_SEC = 24 * 60 * 60;
+// Longer than from one night to the next, or a lasting problem would seem to stop each day.
+const QUIET_SEC = 26 * 60 * 60;
 const OVER = `state IN ('resolved', 'expired') AND last_seen_at < ?2
 	AND (resolved_at IS NULL OR resolved_at < ?2) AND muted_until IS NULL`;
 
@@ -44,14 +46,13 @@ export async function cleanUp(env: Env, scheduledTime: number): Promise<void> {
 		alertsBefore = at - days(env, "INCIDENT_RETENTION_DAYS") * DAY_SEC;
 		auditBefore = at - days(env, "AUDIT_RETENTION_DAYS") * DAY_SEC;
 	} catch (err) {
-		// Once a day, not on each of the hour's runs.
-		if (run.getUTCMinutes() < 5) await reportSelf(env, "clean-up", err);
+		await reportSelf(env, "clean-up", err, QUIET_SEC);
 		return;
 	}
 	try {
 		await deleteOld(env, DEFAULT_ORG_ID, alertsBefore, auditBefore);
 	} catch (err) {
-		await reportSelf(env, "clean-up", err);
+		await reportSelf(env, "clean-up", err, QUIET_SEC);
 	}
 }
 

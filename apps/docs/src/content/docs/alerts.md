@@ -215,8 +215,8 @@ Each night Flarebell permanently deletes its old records. Two settings in `[vars
 | `AUDIT_RETENTION_DAYS` | 365 | The audit log: who changed what, and who acknowledged, resolved, muted or added a note to an alert. |
 
 - Each is a whole number of days from 30 to 3653 (10 years). Left out or empty means the
-  default. If either is anything else, nothing is deleted and the operator is emailed once a
-  night.
+  default. If either is anything else, nothing is deleted and
+  [the operator is emailed](#what-the-operator-is-emailed).
 - An open, acknowledged or muted alert is never deleted, however old.
 - An alert resolved before you upgraded from v0.3.0 or earlier is counted only from when its
   error was last seen.
@@ -258,3 +258,25 @@ alerts shows the newest 50 and says how many more there are.
 - On Workers Free, Cloudflare deletes a queued message after 24 hours. Each message being
   retried uses about 30 queue operations over a day, so about 300 of them use most of the
   daily limit of 10,000.
+
+### What the operator is emailed
+
+When something in Flarebell itself fails, the address in
+[`OPERATOR_EMAIL`](/flarebell/deploy/#6-settings-migrations-and-deploy) gets two emails, however
+long it lasts:
+
+1. **Flarebell hit an error**, when it starts, with the error.
+2. **Flarebell's error is over**, once it has stopped, with when it started, how long it lasted
+   and where it happened.
+
+- An error counts as over after 90 minutes without it, because a retry can be up to an hour after
+  the last one. For the nightly clean-up it is 26 hours. An error that stops and starts within that
+  time is still the same one, so it sends no more emails.
+- Over means that it stopped happening. Flarebell can't tell whether the cause is fixed.
+- Two different errors are two problems, with their own emails. The same error in several places
+  is one.
+- If email is what failed, there is only one, **Flarebell can send email again**, with when it
+  didn't work. It comes once 30 minutes have passed since the last alert email that failed, and
+  an email to the operator gets through. Until then, only the dashboard's banner says so.
+- If the operator can't be emailed for a week after an error stops, Flarebell gives up on telling
+  them about it.

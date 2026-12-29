@@ -1,4 +1,10 @@
-import { createExecutionContext, createMessageBatch, env, getQueueResult } from "cloudflare:test";
+import {
+	createExecutionContext,
+	createMessageBatch,
+	env,
+	getQueueResult,
+	runDurableObjectAlarm,
+} from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import type {
@@ -10,9 +16,9 @@ import type {
 import worker from "../src/index";
 import { sendOpenAlerts } from "../src/notifier";
 import { sendCatchUps } from "../src/notifier/catch-up";
-import { emails, seedMember, seedService } from "./helpers";
+import { emails, forgetProblems, problems, seedMember, seedService, tomorrowAt } from "./helpers";
 
-const START = Date.UTC(2026, 11, 18, 14, 2) / 1000;
+const START = tomorrowAt(14) + 120;
 const OPERATOR = "operator@flarebell.test";
 const seconds = () => Math.floor(Date.now() / 1000);
 const advance = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
@@ -216,7 +222,7 @@ describe("after an email fault", () => {
 			const [email, ...more] = await to(person);
 			expect(more).toEqual([]);
 			expect(email.subject).toBe("2 alerts you missed while we couldn't email you");
-			expect(email.text).toContain("We couldn't email you between 14:02 UTC on 18 Dec 2026 and ");
+			expect(email.text).toMatch(/We couldn't email you between 14:02 UTC on .* and /);
 			expect(email.text).toContain("Ended meanwhile");
 			expect(email.text).toContain("Resolved");
 			expect(email.text).toContain("Still going");
@@ -374,6 +380,30 @@ describe("an address that keeps failing", () => {
 		await sendCatchUps(env);
 		expect(await emails.sent()).toEqual([]);
 		expect(await rows("a@x.test")).toMatchObject([{ missed_since: null }]);
+	});
+});
+
+describe("the operator", () => {
+	beforeEach(async () => {
+		await forgetProblems();
+		// Past what the tests above reported.
+		advance(24 * 60);
+	});
+
+	it("hears of an outage once email works again", async () => {
+		await miss(message(await alert(await team("a@x.test"))));
+		expect(await to(OPERATOR)).toEqual([]);
+		advance(30);
+		await runDurableObjectAlarm(problems);
+		expect((await to(OPERATOR)).map((e) => e.subject)).toEqual(["Flarebell can send email again"]);
+	});
+
+	it("hears at once of an address that can't receive email", async () => {
+		const bad = failing(() => true, "E_RECIPIENT_NOT_ALLOWED");
+		await miss(message(await alert(await team("a@x.test"))), bad);
+		const [email] = await to(OPERATOR);
+		expect(email.subject).toBe("Flarebell hit an error in notifier: Error");
+		expect(email.text).toContain("1 of 1 emails failed: E_RECIPIENT_NOT_ALLOWED");
 	});
 });
 

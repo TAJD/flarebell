@@ -6,7 +6,14 @@ import type { Env } from "../src/env";
 import { incidentName } from "../src/incident-types";
 import worker from "../src/index";
 import { cleanUp } from "../src/services/retention";
-import { emails, notifications, seedMember, seedService, tomorrowAt } from "./helpers";
+import {
+	emails,
+	forgetProblems,
+	notifications,
+	seedMember,
+	seedService,
+	tomorrowAt,
+} from "./helpers";
 
 const DAY = 24 * 60 * 60;
 /** 03:00 UTC, when the clean-up runs. A day further on, as some tests act the day before it. */
@@ -381,13 +388,12 @@ describe("the settings", () => {
 		["-30", "365"],
 	])("delete nothing with %j and %j, and tell the operator once", async (incidents, audits) => {
 		vi.useFakeTimers({ toFake: ["Date"] });
-		// The operator isn't told the same thing twice in 10 minutes, so each case gets its own hour.
+		await forgetProblems();
+		// The same thing is reported once a minute, so each case gets its own hour.
 		vi.setSystemTime(Date.now() + ++hour * 60 * 60 * 1000);
 		await alert("old", { lastSeenAt: 1 });
 		await audit("old", 1);
-		for (const minute of [5, 55]) await run(settings(incidents, audits), NIGHT + minute * 60);
-		expect(await emails.sent()).toEqual([]);
-		await run(settings(incidents, audits));
+		for (const minute of [0, 5, 55]) await run(settings(incidents, audits), NIGHT + minute * 60);
 		expect(await ids("incidents")).toEqual(["old"]);
 		expect(await ids("audit_log")).toEqual(["old"]);
 		const sent = await emails.sent();
