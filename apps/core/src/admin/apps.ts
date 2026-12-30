@@ -634,7 +634,7 @@ appPages.on(["GET", "POST"], "/:serviceId/settings", async (c) => {
 	if (!app) return c.html(renderMissingApp(), 404);
 	const show = async (values: Values, problems?: Problems) =>
 		renderChange(app, await listTeamOptions(ctx), !!c.env.TOKEN_SIGNING_KEY, values, problems);
-	if (c.req.method === "GET") {
+	if (c.req.method !== "POST") {
 		return c.html(
 			await show({
 				...DEFAULTS,
@@ -663,7 +663,7 @@ appPages.on(["GET", "POST"], "/:serviceId/remove", async (c) => {
 	const ctx = ctxOf(c);
 	const app = await getApp(ctx, c.req.param("serviceId"));
 	if (!app) return c.html(renderMissingApp(), 404);
-	if (c.req.method === "GET") return c.html(renderRemove(app));
+	if (c.req.method !== "POST") return c.html(renderRemove(app));
 	try {
 		await deleteService(ctx, { serviceId: app.id });
 	} catch (err) {

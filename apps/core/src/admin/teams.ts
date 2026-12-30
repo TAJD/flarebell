@@ -319,7 +319,7 @@ teamPages.on(["GET", "POST"], "/:teamId/members/:memberId/remove", async (c) => 
 	const { teamId, memberId } = c.req.param();
 	const person = team.people.find(({ id }) => id === memberId);
 	if (!person) return back(c, { notice: "gone" });
-	if (c.req.method === "GET") return c.html(renderRemove(team, person));
+	if (c.req.method !== "POST") return c.html(renderRemove(team, person));
 	try {
 		await runOperation(memberOperations.remove, ctxOf(c), { teamId, memberId });
 		return back(c, { notice: "removed" });
@@ -332,7 +332,7 @@ teamPages.on(["GET", "POST"], "/:teamId/members/:memberId/remove", async (c) => 
 teamPages.on(["GET", "POST"], "/:teamId/delete", async (c) => {
 	const team = await teamOf(c);
 	if (team.apps.length) return back(c, { notice: "apps" });
-	if (c.req.method === "GET") return c.html(renderDelete(team));
+	if (c.req.method !== "POST") return c.html(renderDelete(team));
 	try {
 		await runOperation(teamOperations.delete, ctxOf(c), { teamId: team.id });
 	} catch (err) {
