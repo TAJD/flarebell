@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import type { Status } from "../services/status";
 import type { AdminEnv } from "./access";
+import { isDemo } from "./demo";
 import { ctxOf } from "./forms";
 import { type Content, pageHeaders, shell, time } from "./layout";
 import { runOperation, statusOperations } from "./operations";
@@ -65,6 +66,7 @@ const renderNoDatabase = () =>
 
 export const statusBanner: MiddlewareHandler<AdminEnv> = async (c, next) => {
 	await next();
+	if (isDemo(c.env)) return;
 	const failed = c.res.status === 500 && c.req.header("Accept")?.includes("text/html");
 	if (!failed && !c.res.headers.get("Content-Type")?.startsWith("text/html")) return;
 	const status = c.get("status") ?? (await readFor(c));

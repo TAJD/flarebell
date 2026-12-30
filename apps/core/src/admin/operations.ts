@@ -85,6 +85,7 @@ import {
 	testWebhook,
 	WebhookId,
 } from "../services/webhooks";
+import { DEMO_OPERATIONS, isDemo } from "./demo";
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
@@ -124,8 +125,9 @@ function operation<S extends z.ZodObject, R>(
 	return declared;
 }
 
-export const mayRun = ({ access }: ServiceCtx, { name, forKeys }: Operation) =>
-	access === "full" || (!!forKeys && access.actions.includes(name));
+export const mayRun = ({ env, access }: ServiceCtx, { name, forKeys }: Operation) =>
+	(!isDemo(env) || DEMO_OPERATIONS.includes(name)) &&
+	(access === "full" || (!!forKeys && access.actions.includes(name)));
 
 export async function runOperation<S extends z.ZodObject, R>(
 	operation: Operation<S, R>,

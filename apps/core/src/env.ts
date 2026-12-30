@@ -16,6 +16,8 @@ export interface Env {
 	API_LIMIT?: RateLimit;
 	CF_VERSION_METADATA?: WorkerVersionMetadata;
 	ENVIRONMENT: string;
+	/** "true" opens the alert pages to everyone, read-only. For a demo with made-up alerts. */
+	PUBLIC_READ_ONLY?: string;
 	PUBLIC_URL: string;
 	EMAIL_FROM?: string;
 	OPERATOR_EMAIL?: string;

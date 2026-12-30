@@ -58,6 +58,8 @@ namespace_id = "1002"
   takes to send one.
 - You can [change or remove an app](/flarebell/connect/#change-or-remove-an-app) from its page. This
   needed the admin API before.
+- The download can also deploy [a public demo](/flarebell/deploy/#run-a-public-demo) with made-up
+  alerts. Nothing changes for an ordinary Flarebell.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See
