@@ -44,10 +44,12 @@ export const ago = (sec: number, now: number) =>
 
 export const FONT = "/fonts/gabarito-latin-wght-normal.woff2";
 
-export const pageHeaders: MiddlewareHandler[] = [
+/** Pages run no script but the ones named here, by hash. */
+export const pageHeadersWith = (...scripts: string[]): MiddlewareHandler[] => [
 	secureHeaders({
 		contentSecurityPolicy: {
 			defaultSrc: ["'none'"],
+			...(scripts.length ? { scriptSrc: scripts } : {}),
 			styleSrc: ["'unsafe-inline'"],
 			fontSrc: ["'self'"],
 			imgSrc: ["'self'"],
@@ -62,6 +64,8 @@ export const pageHeaders: MiddlewareHandler[] = [
 		c.header("Cache-Control", "no-store");
 	},
 ];
+
+export const pageHeaders = pageHeadersWith();
 
 const sameOrigin = csrf({ secFetchSite: () => false });
 

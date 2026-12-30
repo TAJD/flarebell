@@ -34,7 +34,8 @@ function scan(cases: Case[]) {
 			await expect(page.getByText(see).filter({ visible: true }).first()).toBeVisible();
 
 			const html = (await response?.text()) ?? "";
-			expect(html).not.toContain("<script");
+			// An alert has the one script that copies its text.
+			expect(html.split("<script").length - 1).toBe(html.includes('id="copied"') ? 1 : 0);
 			// axe is only put in the page itself, so a frame would go unscanned.
 			expect(html).not.toContain("<iframe");
 			expect(Buffer.byteLength(html)).toBeLessThan(MAX_BYTES);
@@ -426,6 +427,19 @@ test.describe("sending an alert to an agent", () => {
 			await enter(page, "Send to agent");
 			await expect(page.getByRole("link", { name: "FB-1" })).toBeVisible();
 
+			await page.getByText("Prompt for Claude", { exact: true }).focus();
+			await page.keyboard.press("Enter");
+			const prompt = page.getByLabel("Prompt to copy");
+			await expect(prompt).toBeVisible();
+			await page.keyboard.press("Tab");
+			await expect(prompt).toBeFocused();
+			await page.keyboard.press("ControlOrMeta+A");
+			const selected = await prompt.evaluate(
+				(box: { value: string; selectionStart: number; selectionEnd: number }) =>
+					box.value.slice(box.selectionStart, box.selectionEnd)
+			);
+			expect(selected).toMatch(/^Investigate this error[\s\S]*once the fix is live\.\n$/);
+
 			await page.goto("/admin/projektor");
 			await enter(page, "Stop sending");
 			await expect(page.getByText("Sending is stopped.")).toBeVisible();
@@ -437,6 +451,15 @@ test.describe("sending an alert to an agent", () => {
 	scan([
 		{ name: "app with a project", open: at("/admin/apps/my-api"), see: "Save project" },
 		{ name: "alert to send", open: at("/admin/alerts/resolved"), see: "Files a ticket in FB." },
+		{
+			name: "prompt for Claude",
+			open: async (page) => {
+				const response = await page.goto("/admin/alerts/resolved");
+				await page.getByText("Prompt for Claude", { exact: true }).click();
+				return response;
+			},
+			see: "Paste it into Claude Code",
+		},
 		{ name: "alert sent", open: at("/admin/alerts/open"), see: "Sent to an agent:" },
 		{ name: "switch", open: at("/admin/projektor"), see: "Sending is running." },
 		{
@@ -552,8 +575,40 @@ test.describe("the alert page's layout", () => {
 		expect(Math.abs((await height("many-emails")) - few)).toBeLessThanOrEqual(48);
 	});
 
+	test("copies the error and the prompt", async ({ page, context }) => {
+		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+		await page.goto("/admin/alerts/two-lines");
+		// Windows gives lines back with its own endings.
+		const copied = async () =>
+			(await page.evaluate<string>("navigator.clipboard.readText()")).replaceAll("\r\n", "\n");
+		await page.getByRole("button", { name: "Copy error" }).click();
+		await expect(page.getByText("Error copied.")).toBeVisible();
+		const error = await copied();
+		expect(error).toMatch(/^TypeError: Cannot read properties of undefined \([\s\S]*\n +at /);
+		expect(error.match(/Cannot read/g)).toHaveLength(1);
+		await page.getByRole("button", { name: "Copy prompt for Claude" }).focus();
+		await page.keyboard.press("Enter");
+		await expect(page.getByText("Prompt copied.")).toBeVisible();
+		expect(await copied()).toMatch(/^Investigate this error[\s\S]*once the fix is live\.\n$/);
+	});
+
+	test("says so when the browser won't copy", async ({ page }) => {
+		await page.addInitScript(
+			"navigator.clipboard.writeText = () => Promise.reject(new Error('refused'))"
+		);
+		await page.goto("/admin/alerts/two-lines");
+		await page.getByRole("button", { name: "Copy error" }).click();
+		await expect(page.getByText("Select the text and copy it.")).toBeVisible();
+	});
+
 	test.describe("without JavaScript", () => {
 		test.use({ javaScriptEnabled: false });
+
+		test("shows no copy buttons, which would do nothing", async ({ page }) => {
+			await page.goto("/admin/alerts/two-lines");
+			await expect(page.getByRole("heading", { name: "Error", exact: true })).toBeVisible();
+			await expect(page.getByRole("button", { name: /^Copy/ })).toHaveCount(0);
+		});
 
 		test("adds a note by keyboard", async ({ page }) => {
 			await page.goto("/admin/alerts/two-lines");

@@ -8,6 +8,21 @@ that others leave it alone, and add notes about what it found. It does this thro
 `/api/v1`, with a key that works only for the apps and the actions you choose. It can never change
 rules, teams, members, webhooks or keys.
 
+## Copy a prompt into Claude
+
+This needs no key. On an alert's page, press **Copy prompt for Claude** and paste it into Claude
+Code in your app's repository. Other coding agents can use it too. To read it first, open
+**Prompt for Claude**. **Copy error** copies only the error and its stack trace.
+
+The prompt holds what Flarebell knows about the error and how to investigate it: find the cause,
+reproduce it with a failing test, and put a fix on a branch for you to review. It also tells the
+agent not to merge, deploy, or resolve or mute the alert. That is a request, not a barrier, so
+[limit what the agent can do](/flarebell/agent-safety/) too.
+
+The error's message is left out, and the prompt says so, unless you turn on **Include error
+messages in webhooks, tickets and the API** under **Privacy** on the app's page. With it, the
+cause is usually easier to find.
+
 ## Make a key
 
 On the **Apps** page, open **Keys for tools and agents** and press **Make a key**. Give it a name,

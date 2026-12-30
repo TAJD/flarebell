@@ -334,7 +334,8 @@ export async function seed(server: TestHarness): Promise<void> {
 			error: {
 				name: "TypeError",
 				message: "Cannot read properties of undefined (reading 'total')",
-				stack: "TypeError: Cannot read properties of undefined\n    at total (src/orders.ts:42:18)",
+				stack:
+					"TypeError: Cannot read properties of undefined (reading 'total')\n    at total (src/orders.ts:42:18)",
 			},
 		})
 	);

@@ -2,7 +2,9 @@ import { ERROR_KINDS, type ErrorKind } from "@flarebell/shared";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { html, raw } from "hono/html";
+import { alertAnswer } from "../api/format";
 import type { IncidentState } from "../db/schema";
+import { agentPrompt } from "../handoff-ticket";
 import { UNTIL_UNMUTED } from "../lifecycle";
 import { newInText } from "../notifier/render";
 import { MUTE_LENGTHS } from "../services/alert-actions";
@@ -27,13 +29,14 @@ import {
 	tabOf,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
+import { COPY_SCRIPT_HASH, copyButton, copyScript } from "./copy";
 import { ctxOf, describedBy, errorSummary, fieldError, formText, type Problem } from "./forms";
 import {
 	ago,
 	type Content,
 	duration,
 	formGuardsUpTo,
-	pageHeaders,
+	pageHeadersWith,
 	shell,
 	time,
 	timeSpan,
@@ -87,6 +90,8 @@ interface Page {
 	detail: Detail | null;
 	/** For the alert in `detail`. */
 	handoff?: AlertHandoff;
+	/** For the alert in `detail`. */
+	prompt?: string;
 	view: "list" | "detail";
 	notice?: Notice;
 	/** A note that couldn't be added, as typed, so that it isn't lost. */
@@ -160,6 +165,11 @@ const css = raw(`
 .acts select.ctl { max-width: 12rem; color: #43271c; }
 .acts + p { margin: 8px 0 0; }
 .acts.agent { margin-top: 16px; }
+.acts.copy { align-items: center; }
+.acts [hidden] { display: none; }
+.error p { margin: 8px 0 0; }
+.prompt summary { min-height: 44px; padding: 10px 0; font-weight: 700; cursor: pointer; }
+.prompt .field { margin-bottom: 0; }
 .happened > li { border-top: 1px solid currentColor; }
 .happened > li.action { padding: 10px 0; }
 .happened summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
@@ -378,7 +388,12 @@ function sampleBlock(sample: Detail["sample"]): Content {
 		return html`<p>No error was captured. The request was <strong>${sample.method}${where ? ` ${where}` : ""}</strong> and it returned status ${sample.status}.</p>`;
 	}
 	const { name, message, stack } = sample.error;
-	return html`<p><strong>${message ? `${name}: ${message}` : name}</strong></p>${stack ? html`<pre>${stack}</pre>` : ""}`;
+	const title = message ? `${name}: ${message}` : name;
+	// A stack usually starts with the title, which is then copied once.
+	const [block, pre] = stack?.startsWith(title)
+		? ["", raw(' id="error"')]
+		: [raw(' id="error"'), ""];
+	return html`<div class="error"${block}><p><strong>${title}</strong></p>${stack ? html`<pre${pre}>${stack}</pre>` : ""}</div>`;
 }
 
 type Told = Pick<
@@ -773,6 +788,18 @@ ${handoff.retry ? form("Try again", files(handoff.project)) : html`<p>Reload thi
 	}
 }
 
+function promptBlock(prompt: string): Content {
+	return html`<details class="prompt">
+<summary>Prompt for Claude</summary>
+<div class="field">
+<label for="prompt">Prompt to copy</label>
+<p class="hint" id="prompt-hint">Paste it into Claude Code in this app's repository.</p>
+<textarea id="prompt" rows="12" readonly spellcheck="false" aria-describedby="prompt-hint">
+${prompt}</textarea>
+</div>
+</details>`;
+}
+
 function details(detail: Detail, page: Page, ownPage: boolean): Content {
 	const { filters, notice, refused, now } = page;
 	const noticeLine = noticeText(detail, notice, now);
@@ -797,10 +824,17 @@ ${reach(detail)}
 ${actions(detail, filters, now)}
 ${page.handoff ? handoffBlock(detail, filters, page.handoff) : ""}
 <h3>Error</h3>
+<div class="acts copy">
+${detail.sample?.error ? copyButton("error", "Copy error", "Error copied.") : ""}
+${page.prompt ? copyButton("prompt", "Copy prompt for Claude", "Prompt copied.") : ""}
+<span id="copied" aria-live="polite"></span>
+</div>
 ${sampleBlock(detail.sample)}
+${page.prompt ? promptBlock(page.prompt) : ""}
 ${facts(detail)}
 ${whatHappened(detail, page)}
 ${ownPage ? html`<p>All times are in UTC.</p>` : ""}
+${copyScript}
 </section>`;
 }
 
@@ -852,7 +886,7 @@ export function renderNotFound(filters: Filters): Content {
 
 export const alertPages = new Hono<AdminEnv>();
 
-alertPages.use(...pageHeaders);
+alertPages.use(...pageHeadersWith(COPY_SCRIPT_HASH));
 
 function readFilters(c: Context<AdminEnv>, services: Service[]): Filters {
 	const { state, service, kind } = c.req.query();
@@ -909,6 +943,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined, refused?: Page
 			list,
 			detail,
 			handoff: detail ? await alertHandoff(ctx, detail.id) : undefined,
+			prompt: detail ? agentPrompt(alertAnswer(detail, c.env)) : undefined,
 			view: id ? "detail" : "list",
 			notice,
 			refused,
