@@ -187,7 +187,7 @@ describe("connecting a Worker to an existing team", () => {
 		expect(path).toMatch(/\?email=already$/);
 		const { text } = await get(path);
 		expect(text).toContain("Their alerts start now, because they&#39;ve already confirmed");
-		expect(text).toContain("known@example.test: Confirmed");
+		expect(text).toContain("known@example.test gets the alerts.");
 		const sent = await emails.sent();
 		expect(sent).toHaveLength(1);
 		expect(sent[0].text).toContain("Its apps: second-app.");
@@ -698,7 +698,8 @@ describe("the setup page", () => {
 		expect(text).toContain("<dt>Alerts</dt><dd>Alerts on the first error.");
 		expect(text).toContain("oncall@example.test: Waiting for them to confirm");
 		expect(text).toContain("check Junk and, on Microsoft 365, quarantine");
-		expect(text).toContain("Connect your Worker");
+		expect(text).toContain("done@example.test gets the alerts.");
+		expect(text).toContain("<dt>Kind</dt><dd>A Cloudflare Worker that uses Hono</dd>");
 		expect(text).toContain("Hono apps running in the same Cloudflare account");
 		expect(text).toContain("https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts");
 		expect(text).toContain("binding = &quot;CF_VERSION_METADATA&quot;");
@@ -712,14 +713,14 @@ describe("the setup page", () => {
 		await env.DB.prepare("UPDATE team_members SET verified_at = 5").run();
 		const { text } = await get(`/admin/apps/${id}`);
 		expect(text).toContain("<dt>Alerts</dt><dd>Alerts after 5 of the same error in 5 minutes.");
-		expect(text).toContain("oncall@example.test: Confirmed");
+		expect(text).toContain("oncall@example.test gets the alerts.");
 		expect(text).not.toContain("quarantine");
 	});
 
 	it("shows an existing team's members, or says there are none", async () => {
 		await seedService("existing");
 		const { id } = await connect({ team: "team-existing" });
-		expect((await get(`/admin/apps/${id}`)).text).toContain("No one is on this team yet.");
+		expect((await get(`/admin/apps/${id}`)).text).toContain("No one is on its team.");
 	});
 
 	it("adds the environment option when it isn't production", async () => {
@@ -758,7 +759,7 @@ describe("setup for an app outside Cloudflare", () => {
 	it("walks through the key pair, the key box and the settings", async () => {
 		const { id, integration } = await outside({ name: "billing", environment: "production" });
 		const { text } = await get(`/admin/apps/${id}`, { env: withKey });
-		expect(text).toContain("Connect your app");
+		expect(text).toContain("<dt>Kind</dt><dd>Any other JavaScript or TypeScript server</dd>");
 		expect(text).toContain("openssl genpkey -algorithm ed25519 -out client-private.pem");
 		expect(text).toContain("openssl pkey -in client-private.pem -pubout -out client-public.pem");
 		expect(text).toContain("outside any repository");

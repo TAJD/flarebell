@@ -52,6 +52,8 @@ namespace_id = "1002"
   the reason.
 - A new app's [first error](/flarebell/alert-settings/#a-new-apps-first-error) sends an alert at once,
   whatever the app's rule. Apps that have reported before don't get this extra alert.
+- An app's page is now a [checklist](/flarebell/connect/#check-that-it-works): it says which steps are done,
+  what to do next, and whether an error has got through. Apps that already work show as connected.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See

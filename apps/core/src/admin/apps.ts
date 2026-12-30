@@ -1,10 +1,20 @@
 import { PRIVACY_LEVELS, type PrivacyLevel } from "@flarebell/shared";
 import { type Context, Hono } from "hono";
 import { html, raw } from "hono/html";
+import { NAMES_SHOWN, nameList } from "../name-list";
 import { projektorConfig } from "../notifier/projektor";
 import { listUnregistered, type UnregisteredRow } from "../services/activity";
-import { type App, type AppRow, getApp, listApps, listTeamOptions } from "../services/apps";
+import {
+	type App,
+	type AppRow,
+	getApp,
+	type LastError,
+	lastError,
+	listApps,
+	listTeamOptions,
+} from "../services/apps";
 import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
+import { now } from "../services/context";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
 import { AddKey, addKey, MAX_KEYS } from "../services/integrations";
 import { UpdateService, updateService } from "../services/services";
@@ -22,7 +32,7 @@ import {
 	renderMissingApp,
 	teamHref,
 } from "./forms";
-import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
+import { ago, type Content, formGuards, pageHeaders, shell, time } from "./layout";
 import { handoffOperations, runOperation } from "./operations";
 import {
 	ALREADY_CONFIRMED,
@@ -60,6 +70,16 @@ const DEFAULTS: Values = {
 };
 
 const css = raw(`
+.check > li { padding: 16px 0; border-top: 2px solid currentColor; }
+.check h2 { margin: 0; }
+.mark { margin: 4px 0 12px; }
+.mark .now { padding: 0 8px; background: #c4122f; color: #fff; }
+.settings { margin: 0 0 24px; padding: 16px 0; border-top: 2px solid currentColor; border-bottom: 2px solid currentColor; }
+.settings dl { margin-top: 12px; }
+summary { min-height: 44px; padding: 8px 0; font-weight: 700; cursor: pointer; }
+.settings h2 { display: inline; }
+:target { scroll-margin-top: 16px; }
+pre { -webkit-user-select: all; user-select: all; }
 ol.steps { list-style: decimal; padding-left: 1.5rem; }
 ol.steps > li { padding-left: 4px; }
 .members li { padding: 4px 0; }
@@ -284,24 +304,20 @@ interface Notes {
 
 function emailNotice(code: EmailCode | undefined): Content | "" {
 	if (!code) return "";
+	const notice = (title: string, text: string) =>
+		html`<div class="notice" id="emailed" tabindex="-1"><h3>${title}</h3><p>${text}</p></div>`;
 	if (code === "already" || code === "untold") {
-		return html`<div class="notice" role="status"><h2>Already confirmed</h2><p>${ALREADY_CONFIRMED[code]}</p></div>`;
+		return notice("Already confirmed", ALREADY_CONFIRMED[code]);
 	}
 	return code === "sent"
-		? html`<div class="notice" role="status"><h2>Confirmation email sent</h2><p>If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.</p></div>`
-		: html`<div class="notice"><h2>Confirmation email not sent</h2><p>${code === "soon" ? "" : "The confirmation email could not be sent. "}${NOT_SENT[code]}</p></div>`;
-}
-
-function status(app: App): Content {
-	return html`<h2>Status</h2>
-<dl>
-<dt>Last heard from</dt><dd>${app.lastHeardAt ? time(app.lastHeardAt) : "Waiting to hear from it"}</dd>
-</dl>
-${
-	app.lastHeardAt
-		? ""
-		: html`<p>${app.integration ? "It shows up here once it asks for a token." : "A Worker only shows up here once it reports an error."}</p>`
-}`;
+		? notice(
+				"Confirmation email sent",
+				"If it doesn't arrive, check Junk and, on Microsoft 365, quarantine."
+			)
+		: notice(
+				"Confirmation email not sent",
+				`${code === "soon" ? "" : "The confirmation email could not be sent. "}${NOT_SENT[code]}`
+			);
 }
 
 function resendForm(app: App, { id, email }: App["members"][number]): Content {
@@ -310,18 +326,13 @@ function resendForm(app: App, { id, email }: App["members"][number]): Content {
 </form>`;
 }
 
-function testAlert(app: App, problem: string | undefined): Content {
-	const { lastTest } = app;
-	return html`<h2>Send a test alert</h2>
-${problem ? html`<div class="notice" role="alert"><p>${problem}</p></div>` : ""}
-${
-	app.members.some((m) => m.confirmed)
-		? html`<form class="act" method="post" action="${appHref(app.id)}/test">
+function testAlert({ id, lastTest }: App, problem: string | undefined): Content {
+	return html`<div id="test">
+${problem ? html`<p class="err">${problem}</p>` : ""}
+<form class="act" method="post" action="${appHref(id)}/test">
 <button class="ctl" type="submit" aria-describedby="test-hint">Send a test email</button>
 <p id="test-hint">Sends a test email to everyone confirmed on the team. It doesn't check that the app can report errors.</p>
-</form>`
-		: html`<p>No one on the team has confirmed yet, so there is no one to send a test to.</p>`
-}
+</form>
 ${
 	lastTest
 		? html`<h3>Latest test</h3>
@@ -332,41 +343,160 @@ ${
 			)}</ul>
 <p>Sent means the mail server accepted the email. If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.</p>`
 		: ""
-}`;
+}
+</div>`;
 }
 
-function nobody(app: App): Content | "" {
-	if (app.members.some((m) => m.confirmed)) return "";
-	// A team with a webhook has someone to tell, unless it is failing.
-	if (app.webhooks.some((hook) => hook.lastError)) {
-		return html`<div class="notice"><p><strong>A webhook is failing</strong>, and no one on this app's team gets email. See Webhooks below.</p></div>`;
+const confirmedOf = (app: App) => app.members.filter((m) => m.confirmed);
+
+/** A team with a webhook has someone to tell, unless it is failing. */
+const tellsSomeone = (app: App) =>
+	confirmedOf(app).length > 0 ||
+	(app.webhooks.length > 0 && !app.webhooks.some((hook) => hook.lastError));
+
+function peopleStep(app: App, notes: Notes): Content {
+	const confirmed = confirmedOf(app).map((m) => m.email);
+	const waiting = app.members.filter((m) => !m.confirmed);
+	const failing = app.webhooks.find((hook) => hook.lastError);
+	const team = (text: string) => html`<a href="${teamHref(app.teamId)}">${text}</a>`;
+	const who = confirmed.length
+		? html`<p>${nameList(confirmed)} ${confirmed.length === 1 ? "gets" : "get"} the alerts.</p>`
+		: failing
+			? html`<p><strong>A webhook is failing</strong>, and no one on this app's team gets email. See Webhooks below.</p>`
+			: app.webhooks.length
+				? html`<p>Alerts go to ${nameList(app.webhooks.map((hook) => hook.name))}. No one on this app's team gets email.</p>`
+				: html`<p><strong>Nobody gets alerts</strong> for this app yet. ${
+						waiting.length
+							? "Someone has to open the link in their confirmation email."
+							: html`No one is on its team. ${team(`Add someone to ${app.team}`)}`
+					}</p>`;
+	return html`${emailNotice(notes.email)}
+${who}
+${
+	waiting.length
+		? html`<ul class="members">${waiting
+				.slice(0, NAMES_SHOWN)
+				.map((m) => html`<li>${m.email}: ${personStatus(m)}${resendForm(app, m)}</li>`)}</ul>
+${waiting.length > NAMES_SHOWN ? html`<p>And ${waiting.length - NAMES_SHOWN} more who haven't confirmed.</p>` : ""}
+<p>If a confirmation email hasn't arrived, check Junk and, on Microsoft 365, quarantine.</p>`
+		: ""
+}
+${app.members.length ? html`<p>${team(`Change who is on ${app.team}`)}</p>` : ""}
+${confirmed.length ? testAlert(app, notes.testProblem) : ""}`;
+}
+
+const HONO_TEST = `app.get("/flarebell-test", () => {
+	throw new Error("Flarebell test");
+});`;
+const JS_TEST = `flarebell.report(new Error("Flarebell test"), { errorKind: "job", route: "test" });`;
+
+function tryAnError(app: App): Content {
+	const check = "then check here.";
+	const how = !app.integration
+		? html`<p>Deploy a route that fails, open it once, ${check}</p>${code(HONO_TEST)}`
+		: app.integration.client === "js"
+			? html`<p>Report one error on purpose, ${check}</p>${code(JS_TEST)}`
+			: html`<p>Send one event, ${check} <a href="${SEND_URL}">From another language</a> has one to copy.</p>`;
+	return html`${how}
+${app.mainRule.enabled ? html`<p>A new app's first error always sends an alert.</p>` : ""}`;
+}
+
+function errorNews(app: App, last: LastError | null): Content | "" {
+	const settings = html`<a href="${appHref(app.id)}/alerts">Change alert settings</a>`;
+	if (!last) {
+		if (app.firstAlert === null) return "";
+		return html`<p>${
+			app.firstAlert === "before"
+				? "This app was connected before Flarebell had this checklist."
+				: "An error has already sent an alert, which has since been deleted."
+		}</p>`;
 	}
-	if (app.webhooks.length) return "";
-	return html`<div class="notice"><p><strong>Nobody gets alerts</strong> for this app.</p>
-<p>${
-		app.members.length
-			? "No one on the team has confirmed their address yet. Ask them to open the link in their confirmation email. If it has expired or never arrived, press Send a new link under Members below. The old link then stops working."
-			: html`No one is on this app's team. <a href="${teamHref(app.teamId)}">Add someone to ${app.team}</a>`
-	}</p></div>`;
+	const arrived = html`An error arrived ${ago(last.at, now())}`;
+	if (!last.alerted) {
+		if (!app.environments.includes(last.environment)) {
+			return html`<p>${arrived} from ${last.environment}, which doesn't send alerts. ${nameList(app.environments)} ${app.environments.length === 1 ? "does" : "do"}.</p>`;
+		}
+		return app.firstAlert === null
+			? html`<p>${arrived}, but its alert settings didn't send an alert. ${settings}</p>`
+			: html`<p>${arrived}. It hasn't sent an alert. ${ruleSentence(app.mainRule)} ${settings}</p>`;
+	}
+	const { emailed } = last;
+	const outcome = emailed.length
+		? `, and ${nameList(emailed)} ${emailed.length === 1 ? "was" : "were"} emailed.`
+		: last.failed
+			? ", but the email couldn't be sent. Check your email settings, then send a test email."
+			: tellsSomeone(app)
+				? "."
+				: app.members.length
+					? ". Nobody was emailed, because nobody has confirmed yet. They'll get it when they do, if the alert is still open."
+					: ". Nobody was emailed, because no one is on the team.";
+	return html`<p>${arrived}${outcome} <a href="/admin/alerts/${encodeURIComponent(last.id)}">See the alert</a></p>`;
 }
 
-function people(app: App): Content {
-	return html`<h2>Who gets alerts</h2>
+function errorStep(app: App, last: LastError | null, done: boolean): Content {
+	const arrived = app.firstAlert !== null || last?.alerted;
+	// The time makes each address new, or the browser would only scroll.
+	return html`${errorNews(app, last)}
+${arrived ? "" : tryAnError(app)}
+${done ? html`<a class="link" href="/admin/alerts?service=${encodeURIComponent(app.id)}">See this app's alerts</a>` : html`<div class="act"><a class="ctl" href="${appHref(app.id)}?at=${now()}#check">Check again</a></div>`}`;
+}
+
+function connectStep(app: App, env: AdminEnv["Bindings"], notes: Notes, done: boolean): Content {
+	const steps = app.integration ? outsideSteps(app, env, notes) : workerSteps(app);
+	if (!done) {
+		return html`${steps}
+<p>${app.integration ? "This step is done once the app asks Flarebell for a token." : "A Worker only shows up here once it reports an error, so this step and step 3 are done together."}</p>`;
+	}
+	return html`${app.lastHeardAt ? html`<p>Last heard from ${ago(app.lastHeardAt, now())}.</p>` : ""}
+<details${notes.keyProblem || notes.keyAdded ? raw(" open") : ""}><summary>See the steps again</summary>
+${steps}
+</details>`;
+}
+
+function checklist(
+	app: App,
+	env: AdminEnv["Bindings"],
+	last: LastError | null,
+	notes: Notes
+): { left: number; content: Content } {
+	const heard = app.lastHeardAt !== null || app.firstAlert !== null || last !== null;
+	const told = tellsSomeone(app);
+	const alerted = app.firstAlert !== null || !!last?.alerted;
+	const unsent = !!last?.alerted && last.failed && last.emailed.length === 0;
+	const checked = alerted && told && !unsent;
+	const steps: [title: string, done: boolean, body: Content][] = [
+		["Add Flarebell to your app", heard, connectStep(app, env, notes, heard)],
+		["Get someone to confirm their address", told, peopleStep(app, notes)],
+		["Check that an error gets through", checked, errorStep(app, last, checked)],
+	];
+	const next = steps.findIndex(([, done]) => !done);
+	return {
+		left: steps.filter(([, done]) => !done).length,
+		content: html`<ol class="check">${steps.map(
+			([title, done, body], i) => html`<li id="${["connect", "people", "check"][i]}">
+<h2>${i + 1}. ${title}</h2>
+<p class="mark">${done ? html`<strong>Done</strong>` : i === next ? html`<strong class="now">Do this now</strong>` : "Not done yet"}</p>
+${body}
+</li>`
+		)}</ol>`,
+	};
+}
+
+function kindOf({ integration }: App): string {
+	const kind = integration ? integration.client : "hono";
+	return KINDS.find(([value]) => value === kind)?.[1] ?? "An app that signs in with a key";
+}
+
+function settings(app: App, open: boolean): Content {
+	return html`<details class="settings"${open ? raw(" open") : ""}><summary><h2>Settings for this app</h2></summary>
 <dl>
 <dt>Team</dt><dd><a href="${teamHref(app.teamId)}">${app.team}</a></dd>
+<dt>Kind</dt><dd>${kindOf(app)}</dd>
 <dt>Environments</dt><dd>${app.environments.join(", ")}</dd>
 <dt>Alerts</dt><dd>${ruleSentence(app.mainRule)}${app.groups ? html`<br>And ${plural(app.groups, "group")} for some errors.` : ""}</dd>
 </dl>
 <a class="link" href="${appHref(app.id)}/alerts">Change alert settings</a>
-<h3>Members</h3>
-${
-	app.members.length
-		? html`<ul class="members">${app.members.map(
-				(m) => html`<li>${m.email}: ${personStatus(m)}${m.confirmed ? "" : resendForm(app, m)}</li>`
-			)}</ul>`
-		: html`<p>No one is on this team yet.</p>`
-}
-${app.members.some((m) => !m.confirmed) ? html`<p>If a confirmation email hasn't arrived, check Junk and, on Microsoft 365, quarantine.</p>` : ""}
+</details>
 ${webhookSection(app)}`;
 }
 
@@ -430,8 +560,7 @@ function workerSteps(app: App): Content {
 		environment === "production"
 			? `{ service: ${JSON.stringify(app.name)} }`
 			: `{ service: ${JSON.stringify(app.name)}, environment: () => ${JSON.stringify(environment)} }`;
-	return html`<h2>Connect your Worker</h2>
-<p>This is for Hono apps running in the same Cloudflare account as Flarebell. For any other app, see <a href="${DOCS_URL}/connect/#send-errors-over-the-http-api">Send errors over the HTTP API</a>.</p>
+	return html`<p>This is for Hono apps running in the same Cloudflare account as Flarebell. For any other app, see <a href="${DOCS_URL}/connect/#send-errors-over-the-http-api">Send errors over the HTTP API</a>.</p>
 <ol class="steps">
 <li><p>Copy <a href="${MIDDLEWARE_URL}">${MIDDLEWARE_URL}</a> into your app, for example to <code>src/middleware/flarebell.ts</code>.</p></li>
 <li><p>Add this to your app's <code>wrangler.toml</code>. Your app needs a compatibility date of 2024-04-03 or later.</p>
@@ -478,12 +607,11 @@ function outsideSteps(
 				(key) => html`<li>Key ID ${key.id}, added ${time(key.created_at)}</li>`
 			)}</ul>`
 		: "";
-	return html`<h2>Connect your app</h2>
-${
-	env.TOKEN_SIGNING_KEY
-		? ""
-		: html`<div class="notice"><p>This app can't report yet, because Flarebell has no signing key. Do step 8 of the Deploy guide, <a href="${SIGNING_URL}">Optional: let apps outside Cloudflare send errors</a>.</p></div>`
-}
+	return html`${
+		env.TOKEN_SIGNING_KEY
+			? ""
+			: html`<div class="notice"><p>This app can't report yet, because Flarebell has no signing key. Do step 8 of the Deploy guide, <a href="${SIGNING_URL}">Optional: let apps outside Cloudflare send errors</a>.</p></div>`
+	}
 <ol class="steps">
 <li><p>Make a key pair. Run these outside any repository. Git for Windows includes openssl.</p>
 ${code(`openssl genpkey -algorithm ed25519 -out client-private.pem
@@ -506,22 +634,37 @@ ${integration.client === "js" ? "" : html`<li><p>${integration.client ? "Sign in
 </ol>`;
 }
 
-function renderSetup(app: App, env: AdminEnv["Bindings"], notes: Notes): Content {
+function renderSetup(
+	app: App,
+	env: AdminEnv["Bindings"],
+	last: LastError | null,
+	notes: Notes
+): Content {
+	const { left, content } = checklist(app, env, last, notes);
+	const problems: [string, Problem][] = [];
+	if (notes.keyProblem) {
+		const boxed = (app.integration?.keys.length ?? 0) < MAX_KEYS;
+		problems.push([boxed ? "publicKey" : "publicKey-error", { message: notes.keyProblem }]);
+	}
+	if (notes.testProblem) {
+		problems.push([confirmedOf(app).length ? "test" : "people", { message: notes.testProblem }]);
+	}
+	if (notes.project) problems.push(["project", { message: notes.project.problem }]);
 	return page(
 		app.name,
-		html`${notes.keyProblem ? errorSummary([[(app.integration?.keys.length ?? 0) < MAX_KEYS ? "publicKey" : "publicKey-error", { message: notes.keyProblem }]]) : ""}
-${emailNotice(notes.email)}
+		html`${errorSummary(problems)}
 ${notes.privacySaved ? html`<div class="notice" role="status"><p>Privacy level saved.</p></div>` : ""}
 ${notes.projectSaved ? html`<div class="notice" role="status"><p>Project saved.</p></div>` : ""}
 ${webhookNotice(app, notes.query ?? {})}
-<p class="note">All times are in UTC.</p>
-${nobody(app)}
-${status(app)}
-${people(app)}
-${testAlert(app, notes.testProblem)}
+<p class="note">${
+			left
+				? `${app.name} is added. ${plural(left, "step")} left before it can alert anyone.`
+				: html`${app.name} is connected.${app.lastHeardAt ? html` Last heard from ${ago(app.lastHeardAt, now())}.` : ""}`
+		} All times are in UTC.</p>
+${content}
+${settings(app, left === 0)}
 ${privacyForm(app)}
-${agentForm(app, env, notes.project)}
-${app.integration ? outsideSteps(app, env, notes) : workerSteps(app)}`
+${agentForm(app, env, notes.project)}`
 	);
 }
 
@@ -582,7 +725,8 @@ async function showSetup(
 	notes: Pick<Notes, "keyProblem" | "testProblem" | "project"> = {},
 	status: 200 | 409 | 422 | 429 = 200
 ) {
-	const app = await getApp(ctxOf(c), serviceId);
+	const ctx = ctxOf(c);
+	const app = await getApp(ctx, serviceId);
 	if (!app) return c.html(renderMissingApp(), 404);
 	const email = readEmailCode(c.req.query("email"));
 	const privacySaved = c.req.query("saved") === "privacy";
@@ -590,7 +734,14 @@ async function showSetup(
 	const keyAdded = c.req.query("saved") === "key";
 	const query = c.req.query();
 	return c.html(
-		renderSetup(app, c.env, { ...notes, email, privacySaved, projectSaved, keyAdded, query }),
+		renderSetup(app, c.env, await lastError(ctx, serviceId), {
+			...notes,
+			email,
+			privacySaved,
+			projectSaved,
+			keyAdded,
+			query,
+		}),
 		status
 	);
 }
@@ -648,7 +799,7 @@ appPages.post("/:serviceId/test", async (c) => {
 	const serviceId = c.req.param("serviceId");
 	try {
 		await sendTestAlert(ctxOf(c), serviceId);
-		return c.redirect(appHref(serviceId), 303);
+		return c.redirect(`${appHref(serviceId)}#test`, 303);
 	} catch (err) {
 		if (err instanceof NotFoundError) return c.html(renderMissingApp(), 404);
 		if (err instanceof TestTooSoon) {
@@ -671,7 +822,7 @@ appPages.post("/:serviceId/members/:memberId/resend", async (c) => {
 	const app = await getApp(ctx, serviceId);
 	if (!app?.members.some((m) => m.id === memberId)) return c.html(renderMissingApp(), 404);
 	const code = await sendNewLink(ctx, { teamId: app.teamId, memberId });
-	return c.redirect(`${appHref(serviceId)}${code ? `?email=${code}` : ""}`, 303);
+	return c.redirect(`${appHref(serviceId)}${code ? `?email=${code}#emailed` : ""}`, 303);
 });
 
 appPages.post("/:serviceId/integrations/:integrationId/keys", async (c) => {

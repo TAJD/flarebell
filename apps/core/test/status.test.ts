@@ -170,15 +170,14 @@ describe("last heard from", () => {
 	it("tells a Worker that it appears once it reports an error", async () => {
 		const { path } = await seedApp();
 		const { text } = await get(path);
-		expect(text).toContain("<dt>Last heard from</dt><dd>Waiting to hear from it</dd>");
-		expect(text).toContain("A Worker only shows up here once it reports an error.");
+		expect(text).toContain("A Worker only shows up here once it reports an error");
 		expect(text).not.toContain("once it asks for a token");
 	});
 
 	it("tells an app outside Cloudflare that it appears once it asks for a token", async () => {
 		const { path } = await seedApp({ outside: true });
 		const { text } = await get(path);
-		expect(text).toContain("It shows up here once it asks for a token.");
+		expect(text).toContain("done once the app asks Flarebell for a token.");
 		expect(text).not.toContain("only shows up here");
 	});
 
@@ -187,11 +186,181 @@ describe("last heard from", () => {
 		const { path } = await seedApp({ heard });
 		const { text } = await get(path);
 		expect(text).toContain(
-			`<dt>Last heard from</dt><dd><time datetime="${new Date(heard * 1000).toISOString()}">`
+			`Last heard from <time datetime="${new Date(heard * 1000).toISOString()}"`
 		);
-		expect(text).not.toContain("Waiting to hear from it");
 		expect(text).not.toContain("shows up here");
 		expect(text.match(/All times are in UTC\./g)).toHaveLength(1);
+	});
+});
+
+describe("the checklist on an app's page", () => {
+	const words = (text: string) => {
+		const steps = text.split('<ol class="check">')[1].split(/<li id="(?:connect|people|check)">/);
+		return steps.slice(1).map((step) => /Do this now|Not done yet|<strong>Done/.exec(step)?.[0]);
+	};
+	const [NOW, LATER, DONE] = ["Do this now", "Not done yet", "<strong>Done"];
+	const plain = (text: string) => text.replace(/<[^>]+>/g, "").replaceAll("&#39;", "'");
+
+	const addError = (
+		serviceId: string,
+		state: string,
+		{ environment = "production", org = "default", at = seconds() } = {}
+	) => {
+		const id = crypto.randomUUID();
+		return env.DB.prepare(
+			`INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state,
+				first_seen_at, last_seen_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?1, 'E', ?5, ?6, ?6, ?6)`
+		)
+			.bind(id, org, serviceId, environment, state, at)
+			.run()
+			.then(() => id);
+	};
+	const addEmail = (incidentId: string, recipient: string, status: "sent" | "failed") =>
+		env.DB.prepare(
+			`INSERT INTO notifications (id, org_id, incident_id, message_id, recipient, transition, status, sent_at)
+			VALUES (?1, 'default', ?2, ?1, ?3, 'open', ?4, 1)`
+		)
+			.bind(crypto.randomUUID(), incidentId, recipient, status)
+			.run();
+	const setFirst = (serviceId: string, first: string) =>
+		env.DB.prepare("UPDATE services SET first_alert = ? WHERE id = ?").bind(first, serviceId).run();
+
+	it("starts with the first step, and counts what is left", async () => {
+		const { path, name } = await seedApp({ members: [["w@x.test", false]] });
+		const { text } = await get(path);
+		expect(words(text)).toEqual([NOW, LATER, LATER]);
+		expect(text).toContain(`${name} is added. 3 steps left before it can alert anyone.`);
+		expect(text).toContain("/flarebell-test");
+		expect(text).toContain("A new app's first error always sends an alert.");
+		expect(text).toContain('<details class="settings"><summary>');
+		expect(text).not.toContain("See the steps again");
+	});
+
+	it("is right when someone confirms before the app is set up", async () => {
+		const { path } = await seedApp();
+		const { text } = await get(path);
+		expect(words(text)).toEqual([NOW, DONE, LATER]);
+		expect(text).toContain("2 steps left");
+	});
+
+	it("doesn't take signing in for an error", async () => {
+		const { path } = await seedApp({ outside: true, heard: seconds() });
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, DONE, NOW]);
+		expect(text).toContain("1 step left");
+		expect(text).toContain("See the steps again");
+		expect(text).toContain("Send one event, then check here.");
+	});
+
+	it("gives a JavaScript server its own test", async () => {
+		const { path } = await seedApp({ outside: true });
+		await env.DB.prepare("UPDATE integrations SET client = 'js'").run();
+		expect((await get(path)).text).toContain("flarebell.report(new Error(&quot;Flarebell test");
+	});
+
+	it("says that nobody was emailed about an error that came before anyone confirmed", async () => {
+		const { serviceId, path } = await seedApp({ members: [["w@x.test", false]] });
+		const alert = await addError(serviceId, "open");
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, NOW, LATER]);
+		expect(text).toContain("Nobody was emailed, because nobody has confirmed yet.");
+		expect(text).toContain(`href="/admin/alerts/${alert}"`);
+		expect(text).not.toContain("/flarebell-test");
+
+		await env.DB.prepare("UPDATE team_members SET verified_at = 1").run();
+		const after = (await get(path)).text;
+		expect(words(after)).toEqual([DONE, DONE, DONE]);
+		expect(after).not.toContain("Nobody was emailed");
+	});
+
+	it("is connected once an error was emailed, and says to whom", async () => {
+		const heard = seconds() - 120;
+		const { serviceId, path, name } = await seedApp({ heard });
+		const alert = await addError(serviceId, "open");
+		await addEmail(alert, "a@x.test", "sent");
+		await addEmail(alert, "a@x.test", "sent");
+		await addEmail(alert, "b@x.test", "sent");
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, DONE, DONE]);
+		expect(plain(text)).toContain(`${name} is connected. Last heard from 2 minutes ago.`);
+		expect(plain(text)).toContain(
+			"An error arrived just now, and a@x.test and b@x.test were emailed. See the alert"
+		);
+		expect(text).toContain(`href="/admin/alerts?service=${serviceId}"`);
+		expect(text).toContain('<details class="settings" open>');
+	});
+
+	it("isn't done while the only email failed, but one failure doesn't undo what worked", async () => {
+		const { serviceId, path } = await seedApp();
+		const worked = await addError(serviceId, "resolved", { at: seconds() - 900 });
+		await addEmail(await addError(serviceId, "open"), "a@x.test", "failed");
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, DONE, NOW]);
+		expect(text).toContain("but the email couldn&#39;t be sent. Check your email settings");
+		await addEmail(worked, "a@x.test", "sent");
+		expect(words((await get(path)).text)).toEqual([DONE, DONE, DONE]);
+	});
+
+	it.each([
+		[
+			"from an environment that doesn't alert",
+			"staging",
+			"from staging, which doesn't send alerts. production does.",
+		],
+		["that is set never to alert", "production", "but its alert settings didn't send an alert."],
+	])("says why there was no alert for an error %s", async (_, environment, reason) => {
+		const { serviceId, path } = await seedApp();
+		await addError(serviceId, "observing", { environment });
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, DONE, NOW]);
+		expect(plain(text)).toContain(reason);
+		expect(text).toContain("/flarebell-test");
+	});
+
+	it("shows an app from before the checklist as connected, even with no alerts left", async () => {
+		const { serviceId, path } = await seedApp({ heard: seconds() });
+		await setFirst(serviceId, "before");
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, DONE, DONE]);
+		expect(text).toContain("connected before Flarebell had this checklist");
+		await addError(serviceId, "observing");
+		expect(plain((await get(path)).text)).toContain(
+			"It hasn't sent an alert. Alerts after 5 of the same error in 5 minutes."
+		);
+	});
+
+	it("stays connected after its alerts are deleted", async () => {
+		const { serviceId, path } = await seedApp();
+		await setFirst(serviceId, "production:f:1");
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, DONE, DONE]);
+		expect(text).toContain("which has since been deleted");
+	});
+
+	it("leaves out another org's and another app's errors", async () => {
+		const mine = await seedApp();
+		const other = await seedApp({ org: "other" });
+		await addError(other.serviceId, "open", { org: "other" });
+		await addError((await seedApp({ members: [["z@x.test", true]] })).serviceId, "open");
+		expect(words((await get(mine.path)).text)).toEqual([NOW, DONE, LATER]);
+	});
+
+	it("names five people of a large team, and links to the rest", async () => {
+		const members = [true, false].flatMap((confirmed) =>
+			Array.from({ length: 8 }, (_, i): [string, boolean] => [`${confirmed}${i}@x.test`, confirmed])
+		);
+		const { path, teamId } = await seedApp({ members });
+		const { text } = await get(path);
+		expect(text).toContain("true4@x.test and 3 more get the alerts.");
+		expect(text.match(/\/resend"/g)).toHaveLength(5);
+		expect(text).toContain("And 3 more who haven't confirmed.");
+		expect(text).toContain(`<a href="/admin/team/${teamId}">Change who is on `);
+	});
+
+	it("opens the steps again after a key is added", async () => {
+		const { path } = await seedApp({ outside: true, heard: seconds() });
+		expect((await get(path)).text).toContain("<details><summary>See the steps");
+		expect((await get(`${path}?saved=key`)).text).toContain("<details open><summary>See the steps");
 	});
 });
 
@@ -387,7 +556,7 @@ describe("sending a test alert", () => {
 		});
 		const { res } = await post(`${path}/test`);
 		expect(res.status).toBe(303);
-		expect(res.headers.get("Location")).toBe(path);
+		expect(res.headers.get("Location")).toBe(`${path}#test`);
 
 		const sent = await emails.sent();
 		expect(sent.map((e) => e.to)).toEqual(["a@x.test", "b@x.test"]);
@@ -489,7 +658,7 @@ describe("sending a test alert", () => {
 		advance(59);
 		const { res, text } = await post(`${path}/test`);
 		expect(res.status).toBe(429);
-		expect(text).toContain("A test was sent less than a minute ago.");
+		expect(text).toContain('<a href="#test">A test was sent less than a minute ago.');
 		expect(await emails.sent()).toHaveLength(1);
 		expect(await rows("SELECT * FROM notifications")).toHaveLength(1);
 
@@ -509,13 +678,12 @@ describe("sending a test alert", () => {
 		const { path } = await seedApp({ members: [["waiting@x.test", false]] });
 		const page = (await get(path)).text;
 		expect(page).not.toContain(`action="${path}/test"`);
-		expect(page).toContain(
-			"No one on the team has confirmed yet, so there is no one to send a test to."
-		);
 
 		const { res, text } = await post(`${path}/test`);
 		expect(res.status).toBe(409);
-		expect(text).toContain("No one on the team has confirmed yet");
+		expect(text).toContain(
+			'<a href="#people">No one on the team has confirmed yet, so there is no one to send a test to.</a>'
+		);
 		expect(await emails.sent()).toEqual([]);
 		expect(await rows("SELECT * FROM notifications")).toEqual([]);
 	});
@@ -567,7 +735,7 @@ describe("sending a new confirmation link", () => {
 			.run();
 		const { res } = await post(`${path}/members/${memberIds[0]}/resend`);
 		expect(res.status).toBe(303);
-		expect(res.headers.get("Location")).toBe(`${path}?email=sent`);
+		expect(res.headers.get("Location")).toBe(`${path}?email=sent#emailed`);
 		const [sent] = await emails.sent();
 		expect(sent.to).toBe("b@x.test");
 		expect(sent.text).toMatch(/Confirm my address: https:\/\/flarebell\.test\/verify\//);
@@ -592,7 +760,7 @@ describe("sending a new confirmation link", () => {
 			EMAIL: { send: () => Promise.reject(Object.assign(new Error("secret"), { code })) },
 		} as unknown as Env;
 		const { res } = await post(`${path}/members/${memberIds[0]}/resend`, { env: failing });
-		expect(res.headers.get("Location")).toBe(`${path}?email=${query}`);
+		expect(res.headers.get("Location")).toBe(`${path}?email=${query}#emailed`);
 		const { text } = await get(`${path}?email=${query}`);
 		expect(text).toContain("Confirmation email not sent");
 		expect(text).toContain(reason);
@@ -605,9 +773,9 @@ describe("sending a new confirmation link", () => {
 		const { path, memberIds } = await seedApp({ members: [["b@x.test", false]] });
 		const press = async () =>
 			(await post(`${path}/members/${memberIds[0]}/resend`)).res.headers.get("Location");
-		expect(await press()).toBe(`${path}?email=sent`);
+		expect(await press()).toBe(`${path}?email=sent#emailed`);
 		const hash = await hashOf(memberIds[0]);
-		expect(await press()).toBe(`${path}?email=soon`);
+		expect(await press()).toBe(`${path}?email=soon#emailed`);
 		expect(await hashOf(memberIds[0])).toBe(hash);
 		expect(await emails.sent()).toHaveLength(1);
 		const { text } = await get(`${path}?email=soon`);

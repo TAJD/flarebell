@@ -54,7 +54,7 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 		await press(page, "Confirm my address");
 		await expect(page.getByText("You're confirmed")).toBeVisible();
 		await page.goto(setup);
-		await expect(page.getByText("second@example.com: Confirmed")).toBeVisible();
+		await expect(page.getByText("second@example.com gets the alerts.")).toBeVisible();
 	});
 
 	await test.step("remove someone by keyboard, after being asked", async () => {

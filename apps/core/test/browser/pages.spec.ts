@@ -322,7 +322,15 @@ test.describe("with apps and alerts", () => {
 		},
 		{ name: "app nobody hears from", open: at("/admin/apps/my-shop"), see: "Nobody gets alerts" },
 		{ name: "outside app without a key", open: at("/admin/apps/outside-new"), see: "Public key" },
-		{ name: "outside app with two keys", open: at("/admin/apps/outside-full"), see: "two keys" },
+		{
+			name: "outside app with two keys",
+			open: async (page) => {
+				const response = await page.goto("/admin/apps/outside-full");
+				await page.getByText("See the steps again").click();
+				return response;
+			},
+			see: "two keys",
+		},
 		{
 			name: "public key with an error",
 			open: submit("/admin/apps/outside-new", "Add public key"),

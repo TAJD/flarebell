@@ -120,20 +120,21 @@ Register teams and apps with scripts: [Admin API](/flarebell/admin-api/).
 
 ## Check that it works
 
-1. On the app's setup page, press **Send a test email**. Everyone confirmed on the team
-   gets one from `alerts@flarebell.example.com`, and the page lists each address as Sent or
-   Failed. This checks the email, not the app. You can send one test a minute. No email?
-   See [Troubleshooting](/flarebell/troubleshooting/).
-2. Make an app route return a 500 and deploy the app with the middleware or the client. Its environment
-   must be `production` (the default) or one listed in the service's `alertEnvironments`.
-3. Within a minute or two the app's **Last heard from** time appears on the setup page and
-   the Apps list. A Hono Worker shows it once it reports an error. An app with a
-   key shows it once it asks for a token.
-4. The app's [first error](/flarebell/alert-settings/#a-new-apps-first-error) sends an alert
-   email at once, whatever the rule. After that, the default rule needs the same error 5 times in
-   5 minutes. Services and rules are cached, so changes take a minute or two.
-5. After 30 minutes without that error, a "resolved" email follows.
+The app's page in Flarebell has a checklist of three steps. It says which are done, what to do next and
+how many are left:
+
+1. **Add Flarebell to your app.** Done once Flarebell has heard from the app: when a Hono Worker
+   reports an error, or when an app with a key asks for a token.
+2. **Get someone to confirm their address.** After that, **Send a test email** there checks that
+   emails arrive. It doesn't check the app.
+3. **Check that an error gets through.** The page has a line of code that fails on purpose. Run it,
+   then press **Check again**. A new app's
+   [first error](/flarebell/alert-settings/#a-new-apps-first-error) sends an alert at once,
+   whatever the rule. If an error arrived but sent no alert, the page says why.
+
+When all three are done, the page says the app is connected. Take the failing code out again. The alert
+resolves itself after 30 minutes without that error, and a "resolved" email follows.
 
 An app that reports under a name nobody registered shows under **Not connected yet** on the
-Apps list, with **Add this app**. If **Last heard from** never appears, check that name
+Apps list, with **Add this app**. If the first step never becomes done, check that name
 first, then run `pnpm exec wrangler tail --config wrangler.production.toml`.
