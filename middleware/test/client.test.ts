@@ -10,6 +10,7 @@ interface Call {
 	path: string;
 	headers: Record<string, string>;
 	raw: string;
+	redirect: RequestInit["redirect"];
 	body: { events: SentEvent[] };
 }
 
@@ -134,6 +135,7 @@ beforeEach(() => {
 			path: url.pathname,
 			headers: parseHeaders(init),
 			raw,
+			redirect: init.redirect,
 			body: raw ? JSON.parse(raw) : { events: [] },
 		};
 		calls.push(call);
@@ -1212,6 +1214,55 @@ describe("when the runtime stops a request halfway", () => {
 		expect(tokenCalls()).toHaveLength(2);
 		expect(sent().map((event) => event.fingerprint)).toEqual(["a", "b"]);
 	});
+});
+
+describe("behind Cloudflare Access", () => {
+	const token = { accessClientId: "id-1.access", accessClientSecret: "secret-1" };
+	const report = async (extra: FlarebellSettings) => {
+		const client = make(extra);
+		client.report(fail(1), context());
+		await settle();
+		return client;
+	};
+
+	it("sends the service token with every request, and follows no redirect with it", async () => {
+		await report(token);
+		expect(calls.map((call) => call.path)).toEqual(["/v1/auth/token", "/v1/events"]);
+		for (const call of calls) {
+			expect(call.headers).toMatchObject({
+				"CF-Access-Client-Id": "id-1.access",
+				"CF-Access-Client-Secret": "secret-1",
+				Authorization: expect.stringMatching(/^Bearer ./),
+			});
+			expect(call.redirect).toBe("manual");
+		}
+	});
+
+	it.each([
+		["ID", { accessClientSecret: "secret-1" }],
+		["SECRET", { accessClientId: "id-1.access" }],
+	])("reports without the token, and says so, when its %s is missing", async (name, half) => {
+		await report(half);
+		expect(sent()).toHaveLength(1);
+		for (const call of calls) expect(Object.keys(call.headers).join()).not.toContain("CF-Access");
+		const message = consoleText(vi.mocked(console.warn));
+		expect(message).toContain(`FLAREBELL_ACCESS_CLIENT_${name}`);
+		expect(message.match(/FLAREBELL_/g)).toHaveLength(1);
+		expect(message).not.toMatch(/secret-1|id-1/);
+	});
+
+	it.each([302, 403])(
+		"keeps an error that Access refuses with a %i, and sends it later",
+		async (status) => {
+			script = () => status;
+			await report(token);
+			expect(eventCalls()).toEqual([]);
+			script = healthy;
+			await pause(MINUTE);
+			expect(sent()).toHaveLength(1);
+			expect(consoleText(vi.mocked(console.warn))).not.toMatch(/secret-1|id-1/);
+		}
+	);
 });
 
 describe("what reaches the console", () => {

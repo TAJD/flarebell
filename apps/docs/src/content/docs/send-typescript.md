@@ -77,6 +77,19 @@ standard APIs, but it hasn't been tried there yet.
    and it waits at most 15 seconds. If Flarebell is busy or down, what is left stays queued
    and goes out later.
 
+## Behind Cloudflare Access
+
+If Flarebell's `/v1` is [behind Access](/flarebell/deploy/#10-put-the-rest-behind-access), store the
+service token's Client ID and Client Secret with the other settings, and pass both:
+
+```ts
+accessClientId: process.env.FLAREBELL_ACCESS_CLIENT_ID,
+accessClientSecret: process.env.FLAREBELL_ACCESS_CLIENT_SECRET,
+```
+
+If you copied `client.ts` before it had these, copy it again. You can send them before `/v1` is
+closed. With only one of the two, the client logs a warning and sends neither.
+
 ## A Node or Express-style server
 
 Report in the error handler, and flush when the server shuts down:
@@ -183,7 +196,8 @@ export default {
   and shares one sign-in between sends that happen at the same time.
 - **Follows the answers** in [Limits and answers](/flarebell/send-other/#limits-and-answers). It waits for
   `Retry-After` on a 429 (at most 5 minutes). After a 503, a network failure or a timeout,
-  it waits 2 seconds, then twice as long each time, up to 5 minutes. It drops a batch that
+  it waits 2 seconds, then twice as long each time, up to 5 minutes. It does the same when
+  Access refuses it with a 403. It drops a batch that
   Flarebell refuses with a 400, 413 or 415. After a 401 it signs in once more and resends.
   If that fails too, it drops what it holds and stops for 5 minutes, then tries again with
   the next error.

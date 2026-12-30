@@ -60,6 +60,10 @@ Flarebell URL, the integration ID, the key ID (`kid`) and the private key. The p
 never goes to Flarebell, a repository, a ticket or a chat. A service has one integration
 per environment.
 
+If `/v1` is [behind Access](/flarebell/deploy/#10-put-the-rest-behind-access), also give the app the
+Client ID and Client Secret of your service token for reporting errors. The setup page doesn't list
+these.
+
 ### Use the TypeScript client
 
 Copy one file into your app: [From a TypeScript or JavaScript server](/flarebell/send-typescript/).

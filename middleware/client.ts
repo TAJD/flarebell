@@ -13,6 +13,9 @@ export interface FlarebellSettings {
 	integrationId?: string | undefined;
 	keyId?: string | undefined;
 	privateKey?: string | undefined;
+	/** An Access service token, if Flarebell's `/v1` is behind Cloudflare Access. */
+	accessClientId?: string | undefined;
+	accessClientSecret?: string | undefined;
 	version?: { id: string; tag?: string | undefined; timestamp?: string | undefined } | undefined;
 }
 
@@ -321,6 +324,12 @@ export function createFlarebell(settings: FlarebellSettings): Flarebell {
 	const integrationId = str(read("integrationId"));
 	const keyId = str(read("keyId"));
 	const pem = str(read("privateKey"));
+	const accessId = str(read("accessClientId"));
+	const accessSecret = str(read("accessClientSecret"));
+	const access =
+		accessId && accessSecret
+			? { "CF-Access-Client-Id": accessId, "CF-Access-Client-Secret": accessSecret }
+			: undefined;
 	const versionInput = attempt(() => settings.version);
 	const versionId = str(attempt(() => versionInput?.id));
 	const tag = str(attempt(() => versionInput?.tag));
@@ -371,6 +380,11 @@ export function createFlarebell(settings: FlarebellSettings): Flarebell {
 				`[flarebell] Not reporting errors. Missing or unusable settings: ${missing.join(", ")}.`
 			);
 		} catch {}
+	} else if (!access && (accessId || accessSecret)) {
+		warn(
+			"access",
+			`Not sending the Access service token. Missing setting: ${accessId ? "FLAREBELL_ACCESS_CLIENT_SECRET" : "FLAREBELL_ACCESS_CLIENT_ID"}.`
+		);
 	}
 
 	const paused = () => Date.now() < pausedUntil;
@@ -434,7 +448,9 @@ export function createFlarebell(settings: FlarebellSettings): Flarebell {
 		try {
 			const res = await fetch(base + path, {
 				method: "POST",
-				headers,
+				headers: { ...headers, ...access },
+				// A redirect would carry the service token to wherever it points.
+				...(access && { redirect: "manual" as const }),
 				...(body !== undefined && { body }),
 				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
 			});
