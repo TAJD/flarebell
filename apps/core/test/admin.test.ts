@@ -317,6 +317,7 @@ describe("members", () => {
 		const first = await confirmationPath("slow@x.test");
 		expect((await request("/verify/unknown")).status).toBe(404);
 
+		vi.setSystemTime(Date.now() + 61_000);
 		expect((await api("PATCH", member, {})).body.confirmation).toEqual({ sent: true });
 		const second = await confirmationPath("slow@x.test");
 		expect((await request(first, { method: "POST" })).status).toBe(404);
@@ -327,20 +328,47 @@ describe("members", () => {
 		expect(await expired.text()).toContain("This link no longer works");
 	});
 
-	it("asks for confirmation again when the address changes, but not otherwise", async () => {
+	it("refuses to change an address, so that nobody's alerts stop", async () => {
 		const team = await createTeam();
 		const { body } = await api("POST", `/teams/${team.id}/members`, { email: "old@x.test" });
 		const member = `/teams/${team.id}/members/${body.id}`;
 		await request(await confirmationPath("old@x.test"), { method: "POST" });
+		await emails.reset();
 
-		expect((await api("PATCH", member, { email: "old@x.test" })).body).not.toHaveProperty(
-			"confirmation"
+		const refused = await api("PATCH", member, { email: "changed@x.test" });
+		expect(refused.status).toBe(400);
+		expect(JSON.stringify(refused.body)).toContain(
+			"Add the new address, wait for it to be confirmed"
 		);
-		expect((await api("PATCH", member, { email: "changed@x.test" })).body).toMatchObject({
-			email: "changed@x.test",
-			verifiedAt: null,
-			confirmation: { sent: true },
+		expect((await api("GET", member)).body).toMatchObject({
+			email: "old@x.test",
+			verifiedAt: expect.any(Number),
 		});
+		expect((await api("PATCH", member, {})).body).not.toHaveProperty("confirmation");
+		expect(await emails.sent()).toEqual([]);
+	});
+
+	it("sends someone at most one link a minute, however many requests arrive", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const start = Date.now();
+		const team = await createTeam();
+		const { body } = await api("POST", `/teams/${team.id}/members`, { email: "often@x.test" });
+		const member = `/teams/${team.id}/members/${body.id}`;
+		const first = await confirmationPath("often@x.test");
+
+		vi.setSystemTime(start + 20_000);
+		const soon = await api("PATCH", member, {});
+		expect(soon.status).toBe(409);
+		expect(soon.body.error).toContain("it still works. Send a new one a minute after it.");
+		expect((await request(first)).status).toBe(200);
+
+		vi.setSystemTime(start + 61_000);
+		await emails.reset();
+		const answers = await Promise.all([1, 2, 3, 4].map(() => api("PATCH", member, {})));
+		expect(answers.map(({ status }) => status).sort()).toEqual([200, 409, 409, 409]);
+		expect(await emails.sent()).toHaveLength(1);
+		expect((await request(await confirmationPath("often@x.test"))).status).toBe(200);
+		expect(await auditFor(body.id)).toHaveLength(2);
 	});
 
 	it("lists and removes members, and refuses duplicates", async () => {

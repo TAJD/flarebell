@@ -96,6 +96,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
@@ -275,6 +276,8 @@ describe("adding someone", () => {
 		expect(added).toContain("a@x.test was added, but the confirmation email could not be sent.");
 		expect(added).toContain(advice);
 		const path = `${TEAM}/members/${await memberId("a@x.test")}/resend`;
+		expect(await follow(path, {}, failing)).toContain("A link was sent less than a minute ago");
+		vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 });
 		const resent = await follow(path, {}, failing);
 		expect(resent).toContain("The new link for a@x.test could not be sent.");
 		expect(resent).toContain(advice);

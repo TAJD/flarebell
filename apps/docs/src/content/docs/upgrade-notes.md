@@ -37,6 +37,10 @@ namespace_id = "1002"
   `client.ts` again to get it.
 - A new **Teams** page shows [who gets alerts](/flarebell/connect/#change-who-gets-alerts), and is where
   you add and remove people. It says when a confirmation link has expired.
+- Someone can be sent a new confirmation link once a minute, not again and again.
+- The admin API no longer changes a member's address, because that stopped their alerts until they
+  confirmed the new one. A `PATCH` with an `email` now answers `400`. See
+  [how to change an address](/flarebell/connect/#change-who-gets-alerts).
 - A new guide shows how to [give your team access](/flarebell/team-access/) with one group.
 - An alert can be [sent to Projektor](/flarebell/send-to-agent/) as
   a ticket, for a coding agent to work on, and the ticket gets a comment if the alert comes

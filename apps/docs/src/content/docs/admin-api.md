@@ -26,7 +26,9 @@ curl -X POST "$FB/teams" \
 
 Add a member, which you can also do [in the dashboard](/flarebell/connect/#change-who-gets-alerts).
 The response has a `confirmation` field: if it says `"sent": false`, read its
-`error`. To send a new link, `PATCH` the member with an empty body `{}`.
+`error`. To send a new link, `PATCH` the member with an empty body `{}`, at most once a minute.
+A member's address can't be changed: see
+[how to change it safely](/flarebell/connect/#change-who-gets-alerts).
 
 ```bash
 curl -X POST "$FB/teams/$TEAM_ID/members" \

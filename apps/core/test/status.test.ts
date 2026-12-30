@@ -589,6 +589,20 @@ describe("sending a new confirmation link", () => {
 		expect(text).not.toContain("secret");
 	});
 
+	it("sends one link a minute, and says when to try again", async () => {
+		const { path, memberIds } = await seedApp({ members: [["b@x.test", false]] });
+		const press = async () =>
+			(await post(`${path}/members/${memberIds[0]}/resend`)).res.headers.get("Location");
+		expect(await press()).toBe(`${path}?email=sent`);
+		const hash = await hashOf(memberIds[0]);
+		expect(await press()).toBe(`${path}?email=soon`);
+		expect(await hashOf(memberIds[0])).toBe(hash);
+		expect(await emails.sent()).toHaveLength(1);
+		const { text } = await get(`${path}?email=soon`);
+		expect(text).toContain("and it still works");
+		expect(text).toContain("wait a minute, then press Send a new link");
+	});
+
 	it("sends nothing for a member who has already confirmed", async () => {
 		const { path, memberIds } = await seedApp({ members: [["a@x.test", true]] });
 		const before = await hashOf(memberIds[0]);

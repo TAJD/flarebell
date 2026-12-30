@@ -33,6 +33,9 @@ address you haven't verified fails with `E_RECIPIENT_PLAN_RESTRICTED`. Add the a
 The link works for 7 days. After that, the app's page and the team's page say **Their link has
 expired**, and the person sees "This link no longer works". Press **Send a new link**.
 
+You can send someone a new link once a minute. Each new link stops the one before it working, so
+ask them to open the latest email.
+
 ## The test email never arrives
 
 Check Junk and quarantine. On the setup page, the latest test lists each address as Sent or
