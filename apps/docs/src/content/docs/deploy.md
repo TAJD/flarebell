@@ -48,6 +48,8 @@ What you'll do:
 4. Run the script.
 5. Its last section checks the email setup and your Access settings, and says what is
    missing. Fix it and run the script again.
+6. [Put the rest behind Access](#10-put-the-rest-behind-access), so that nothing is open to the
+   internet.
 
 ```bash
 git clone https://github.com/TAJD/flarebell-deploy-example
@@ -188,8 +190,8 @@ set.
    Client ID and Client Secret now; the secret is shown once.
 3. Go to **Access controls** > **Applications** > **Create new application** >
    **Self-hosted and private** > **Add public hostname**. Enter `flarebell.example.com`
-   with the path `admin`, which also covers everything under it. Do not protect the whole
-   host: `/verify/*`, the page where team members confirm their address, must stay public.
+   with the path `admin`, which also covers everything under it. The other addresses
+   come later, in [step 10](#10-put-the-rest-behind-access).
 4. Add two policies to the application:
    - Action **Allow**, Include the rule group `flarebell-admins`.
    - Action **Service Auth**, Include the service token (only if you made one).
@@ -197,6 +199,9 @@ set.
    Tag** from **Additional settings**. That is `ACCESS_AUD`.
 6. Your team domain is `<team-name>.cloudflareaccess.com`; the team name is under
    **Zero Trust** > **Settings**. That is `ACCESS_TEAM_DOMAIN`, without `https://`.
+
+To let in a group from Microsoft Entra ID instead of listing addresses, see
+[Give your team access](/flarebell/team-access/).
 
 To let a tool or a coding agent use the API under `/api` through Access too, give it an
 application and a service token of its own:
@@ -275,6 +280,63 @@ If an app's reports get `403`, Cloudflare's bot protection is probably challengi
 An alert can be filed as a ticket in Projektor, with a button on the alert's page, for a
 coding agent to pick up. It needs `PROJEKTOR_MCP_URL` and the secret `PROJEKTOR_TOKEN`. See
 [Send alerts to an agent](/flarebell/send-to-agent/) to set it up.
+
+## 10. Put the rest behind Access
+
+So far Access guards only `/admin`. Anyone can still reach `/health`, the page that confirms an
+address (`/verify`), and `/v1` and `/api`, although those need a valid link or key. This step puts
+the whole Worker behind Access, so that a request without a sign-in or a service token never
+reaches Flarebell. Do it on a Flarebell you already run, too. It needs no deploy.
+
+Keep the `/admin` application from [step 5](#5-protect-the-admin-api-with-access) as it is. Access
+uses the most specific rule for each address, so that application still decides who gets into
+`/admin`, and `ACCESS_AUD` stays the same.
+
+**Do these in order, or errors stop arriving:**
+
+1. **Apps outside Cloudflare send a service token.** Skip this if you have none. Apps that use the
+   `FLAREBELL` service binding aren't affected by Access.
+   1. In **Zero Trust** > **Access controls** > **Service credentials** > **Service Tokens**,
+      create a token for reporting errors. Don't reuse the one that opens `/admin`.
+   2. Give it to each app, as described for [TypeScript](/flarebell/send-typescript/#behind-cloudflare-access)
+      or [another language](/flarebell/send-other/#behind-cloudflare-access), and deploy the app.
+      Until `/v1` is closed, the token changes nothing.
+2. **Give `/v1` its own rule.** In **Access controls** > **Applications**, create a self-hosted
+   application for `flarebell.example.com` with the path `v1`. Add one policy: action **Service
+   Auth**, Include **Service Token**, and name the token. Leave **401 Response for Service Auth
+   policies** off: the TypeScript client keeps its errors after Access's usual `403`, but
+   drops them after a `401`.
+3. **Check that errors still arrive.** Make each app report one, and look for it on the alerts
+   page.
+4. **Give `/api` its own rule**, if a tool or an agent uses it:
+   [Put the API behind Access](/flarebell/agents/#put-the-api-behind-access).
+5. **Protect the Worker.** In **Workers & Pages**, open the `flarebell` Worker and its **Access**
+   tab, and select **Protect this Worker behind Access** and **All traffic**
+   ([Cloudflare's guide](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)).
+   Allow your admins **and everyone who gets alerts**: the page that confirms an address now needs
+   a sign-in, so someone who can't sign in can't confirm. They don't need to be let into `/admin`
+   for that.
+
+Then check it from a terminal:
+
+```bash
+curl -sI https://flarebell.example.com/health
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://flarebell.example.com/v1/events
+```
+
+The first answers `302`, with a `location` on your `cloudflareaccess.com` team domain. The second
+answers `403`. If you skipped the `/v1` rule, it answers `302` too.
+
+An uptime check on `/health` needs a service token as well, let in by a **Service Auth** policy on
+the Worker's application.
+
+**The service token expires**, after a year unless you choose otherwise. From then on, Access
+refuses every error the app sends, and Flarebell can't warn you, because nothing reaches it. Put the
+date in a calendar and [renew the token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/#renew-service-tokens)
+before then, which changes neither its ID nor its secret. Or choose a duration that doesn't expire.
+
+**Check your other Access applications.** A policy that includes **Any Access Service Token** lets
+this token in too, whatever the application. Name the tokens in each policy instead.
 
 ## Deploy from the download
 

@@ -32,6 +32,10 @@ namespace_id = "1002"
 - An alert's page has buttons to copy the error, and to copy a
   [prompt for Claude](/flarebell/agents/#copy-a-prompt-into-claude) that says what happened and
   how to investigate it.
+- The Deploy guide now shows how to [put all of Flarebell behind Access](/flarebell/deploy/#10-put-the-rest-behind-access),
+  not only `/admin`. The TypeScript client can send the service token this needs: copy
+  `client.ts` again to get it.
+- A new guide shows how to [give your team access](/flarebell/team-access/) with one group.
 - An alert can be [sent to Projektor](/flarebell/send-to-agent/) as
   a ticket, for a coding agent to work on, and the ticket gets a comment if the alert comes
   back. Nothing is sent until you set up the connection and

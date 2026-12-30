@@ -33,6 +33,9 @@ Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in:
 When you press **Connect app**, you get a setup page with the steps for your app, filled in.
 Those steps are the same as the ones in these docs.
 
+To email a whole group, or link to Flarebell from your app, see
+[Give your team access](/flarebell/team-access/).
+
 If the confirmation email doesn't arrive, see
 [Troubleshooting](/flarebell/troubleshooting/#the-confirmation-email-never-arrives).
 
@@ -59,6 +62,10 @@ make the app's key pair, adds the public key, and lists the settings to give the
 Flarebell URL, the integration ID, the key ID (`kid`) and the private key. The private key
 never goes to Flarebell, a repository, a ticket or a chat. A service has one integration
 per environment.
+
+If `/v1` is [behind Access](/flarebell/deploy/#10-put-the-rest-behind-access), also give the app the
+Client ID and Client Secret of your service token for reporting errors. The setup page doesn't list
+these.
 
 ### Use the TypeScript client
 

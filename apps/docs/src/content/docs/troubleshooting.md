@@ -76,6 +76,16 @@ team has confirmed their address, or if emails aren't sent for that environment.
   link from the app's page.
 - Rule changes take a minute or two to apply.
 
+## The admin pages answer 401 after signing in
+
+`ACCESS_AUD` must be the AUD tag of the application that covers `/admin`. If you have one for
+`/admin` and one for the whole Worker, use the `/admin` one's.
+
+## Someone can't open their confirmation link
+
+If Flarebell is [behind Access](/flarebell/deploy/#10-put-the-rest-behind-access), they have to sign
+in first. Add them to the policy of the application that protects the Worker.
+
 ## The admin pages answer 503
 
 The Worker answers `503` on `/admin` until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set. See
@@ -93,7 +103,15 @@ Cloudflare's bot protection on your domain can stop an app's server before its r
 reaches Flarebell. The errors are then lost, and nothing appears on the dashboard. Apps that
 report through a service binding aren't affected.
 
-Look at the response. Flarebell never answers `/v1/` with `403`. A `403` with the header
+Look at the response. Flarebell never answers `/v1/` with `403`.
+
+If `/v1` is [behind Access](/flarebell/deploy/#10-put-the-rest-behind-access), first check the
+service token: the app must send both headers, the token must not have expired, and the policy on
+the `/v1` application must name it. A `302` to `cloudflareaccess.com` means that `/v1` has no
+application of its own. [Renewing a token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/#renew-service-tokens)
+keeps its ID and secret, so the app needs no change.
+
+Otherwise it is bot protection. A `403` with the header
 `cf-mitigated: challenge` and an HTML body is a
 [Cloudflare challenge](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/),
 which a server can't solve. To test, run this **on the app's server**:

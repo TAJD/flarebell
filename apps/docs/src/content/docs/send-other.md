@@ -77,6 +77,21 @@ Do these steps in your own code.
    time it arrived. Errors dated before an alert was resolved don't reopen it, so an app with a
    slow clock can miss a "back again" email until its clock passes that time.
 
+## Behind Cloudflare Access
+
+If Flarebell's `/v1` is [behind Access](/flarebell/deploy/#10-put-the-rest-behind-access), send the
+service token's two headers with **both** requests, as well as `Authorization`:
+
+```bash
+curl -X POST https://flarebell.example.com/v1/auth/token \
+  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+  -H "Authorization: Bearer $ASSERTION"
+```
+
+Access answers a missing, wrong or expired token with `403` and an HTML page. Keep the events and
+try again later. Don't follow redirects, which would carry the token with them.
+
 ## Send a version
 
 Add `version` to each event, so that an alert can show it and say when an error is

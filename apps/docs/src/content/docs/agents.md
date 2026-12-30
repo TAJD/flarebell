@@ -141,9 +141,10 @@ curl https://flarebell.example.com/api/v1/alerts \
   -H "Authorization: Bearer $FLAREBELL_API_KEY"
 ```
 
-Access's `401` is an HTML page, so don't expect JSON from it. One Access application can cover
-several paths, so `api` and `v1` (where errors arrive) can share one or have one each. If an
-application already protects your whole Worker by name, we haven't tested adding this one.
+Access's `401` is an HTML page, so don't expect JSON from it. Give `api` and `v1` (where errors
+arrive) an application each, because the 401 setting makes the TypeScript client drop errors. This
+application also works beside one that [protects your whole Worker](/flarebell/deploy/#10-put-the-rest-behind-access),
+and is needed there, or tools are sent to the sign-in page.
 
 **Never give an agent a token that opens `/admin`.** A service token that Access lets into `/admin`
 can do everything there, including changing who is emailed and making keys.
