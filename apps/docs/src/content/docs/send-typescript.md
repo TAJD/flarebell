@@ -3,7 +3,8 @@ title: From a TypeScript or JavaScript server
 description: Report errors from any TypeScript or JavaScript server with the client file.
 ---
 
-[Connect the app](/flarebell/connect/#send-errors-over-the-http-api) first, and choose **Anywhere else**.
+[Connect the app](/flarebell/connect/#send-errors-over-the-http-api) first, and choose
+**Any other JavaScript or TypeScript server**.
 
 `middleware/client.ts` reports errors from any TypeScript or JavaScript server: Node, Bun,
 Deno, serverless functions, and Workers that don't use Hono. It is one file with no

@@ -257,8 +257,8 @@ sample again every 7 days, which starts the 30 days again. See
 
 ## 8. Optional: let apps outside Cloudflare send errors
 
-Skip this if all your apps run on Cloudflare Workers; they use the middleware and need
-none of it. Apps elsewhere send errors over HTTPS with short-lived tokens, and Flarebell
+Skip this if all your apps are Cloudflare Workers that use Hono; they use the middleware and
+need none of it. Any other app sends errors over HTTPS with short-lived tokens, and Flarebell
 signs those tokens with a key only it holds. Make the key and store it as a secret in one
 step, so it is never written to disk or printed:
 

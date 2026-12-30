@@ -51,7 +51,7 @@ const post = (path: string, form: Form, options: Options = {}) =>
 
 const validForm = (extra: Form = {}): Form => ({
 	name: unique("app"),
-	runsOn: "worker",
+	kind: "hono",
 	team: "new",
 	teamName: unique("Team"),
 	email: "oncall@example.test",
@@ -118,7 +118,7 @@ async function connect(extra: Form = {}) {
 }
 
 async function outside(extra: Form = {}) {
-	const app = await connect({ runsOn: "elsewhere", ...extra });
+	const app = await connect({ kind: "js", ...extra });
 	const [integration] = await rows<{ id: string }>("SELECT id FROM integrations");
 	return {
 		...app,
@@ -228,7 +228,7 @@ describe("connecting an app outside Cloudflare with a new team", () => {
 	it("creates the team, member, service, rule and integration with their audit entries", async () => {
 		const form = validForm({
 			name: "billing",
-			runsOn: "elsewhere",
+			kind: "js",
 			teamName: "Platform",
 			email: "Oncall@Example.test",
 			alertOn: "first",
@@ -321,7 +321,7 @@ describe("all or nothing", () => {
 		const before = await snapshot();
 		const { res, text } = await post(
 			"/admin/apps",
-			validForm({ name: "taken", runsOn: "elsewhere", alertOn: "first" })
+			validForm({ name: "taken", kind: "js", alertOn: "first" })
 		);
 		expect(res.status).toBe(409);
 		expect(text).toContain("An app with this name is already connected.");
@@ -335,7 +335,7 @@ describe("all or nothing", () => {
 		const before = await snapshot();
 		const { res, text } = await post(
 			"/admin/apps",
-			validForm({ teamName: "team-existing", runsOn: "elsewhere", alertOn: "first" })
+			validForm({ teamName: "team-existing", kind: "js", alertOn: "first" })
 		);
 		expect(res.status).toBe(409);
 		expect(text).toContain("A team with this name already exists. Choose it from the list.");
@@ -344,7 +344,7 @@ describe("all or nothing", () => {
 	});
 
 	it("creates one app when the same form is sent twice at once", async () => {
-		const form = validForm({ name: "double", runsOn: "elsewhere", alertOn: "first" });
+		const form = validForm({ name: "double", kind: "js", alertOn: "first" });
 		const results = await Promise.all([post("/admin/apps", form), post("/admin/apps", form)]);
 		expect(results.map(({ res }) => res.status).sort()).toEqual([303, 409]);
 		expect(await count("services")).toBe(1);
@@ -373,14 +373,28 @@ describe("the form", () => {
 		expect(text).toContain('<option value="team-b">team-b</option>');
 		expect(text).toContain('<option value="new">A new team</option>');
 		expect(text).toContain("@supports selector(:has(*))");
-		expect(text).toMatch(/id="runsOn-worker" name="runsOn" value="worker" checked/);
+		expect(text).toMatch(/id="kind-hono" name="kind" value="hono" checked/);
 		expect(text).toMatch(/id="alertOn-default" name="alertOn" value="default" checked/);
 		expect(text).toContain('value="production"');
 		expect(text).toContain('spellcheck="false"');
-		expect(text).toContain("A Cloudflare Worker in this account");
+		expect(text).toContain("A Cloudflare Worker that uses Hono.");
 		expect(text).toContain("After 5 of the same error in 5 minutes");
 		expect(text).toContain('<button class="btn" type="submit">Connect app</button>');
 		expect(text).toContain('<a href="/admin/apps">Cancel</a>');
+	});
+
+	it("says beside the choices that need a signing key if there is none", async () => {
+		const note = (kind: string) => `id="kind-${kind}-note">It can't report until Flarebell has`;
+		const without = (await get("/admin/apps/new")).text;
+		expect(without).not.toContain(note("hono"));
+		for (const kind of ["js", "other"]) {
+			expect(without).toContain(note(kind));
+			expect(without).toContain(`aria-describedby="kind-${kind}-note"`);
+		}
+		const signing = { ...env, TOKEN_SIGNING_KEY: "a-key" } as Env;
+		expect((await get("/admin/apps/new", { env: signing })).text).not.toContain("signing key");
+		const refused = await post("/admin/apps", validForm({ name: "" }), { env: signing });
+		expect(refused.text).not.toContain("signing key");
 	});
 
 	it("has one h1, unique ids, labelled inputs and no header button", async () => {
@@ -408,8 +422,8 @@ describe("validation", () => {
 			"name",
 			"Use 100 characters or fewer for the app name",
 		],
-		["no place chosen", { runsOn: "" }, "runsOn", "Choose where the app runs"],
-		["an unknown place", { runsOn: "moon" }, "runsOn", "Choose where the app runs"],
+		["no kind chosen", { kind: "" }, "kind", "Choose what kind of app it is"],
+		["an unknown kind", { kind: "moon" }, "kind", "Choose what kind of app it is"],
 		["no team chosen", { team: "" }, "team", "Choose a team, or choose A new team"],
 		["a missing new team name", { teamName: " " }, "teamName", "Enter a name for the new team"],
 		[
@@ -455,7 +469,7 @@ describe("validation", () => {
 	it("shows every problem at once with a summary at the top", async () => {
 		const { text } = await post("/admin/apps", {
 			name: "",
-			runsOn: "",
+			kind: "",
 			team: "new",
 			teamName: "",
 			email: "",
@@ -464,7 +478,7 @@ describe("validation", () => {
 		});
 		expect(text.indexOf("There is a problem")).toBeLessThan(text.indexOf("<form"));
 		expect(text.match(/<li><a href="#/g)).toHaveLength(6);
-		expect(text).toContain('<a href="#runsOn-worker">Choose where the app runs</a>');
+		expect(text).toContain('<a href="#kind-hono">Choose what kind of app it is</a>');
 		expect(text).toContain('class="summary"');
 		expect(text).toContain("autofocus");
 	});
@@ -482,7 +496,7 @@ describe("validation", () => {
 		await seedService("existing");
 		const { res, text } = await post("/admin/apps", {
 			name: 'my "app"',
-			runsOn: "elsewhere",
+			kind: "js",
 			team: "new",
 			teamName: "Pay & <Ops>",
 			email: "x@example.test",
@@ -493,7 +507,7 @@ describe("validation", () => {
 		expect(text).toContain('value="my &quot;app&quot;"');
 		expect(text).toContain('value="Pay &amp; &lt;Ops&gt;"');
 		expect(text).toContain('value="x@example.test"');
-		expect(text).toMatch(/id="runsOn-elsewhere" name="runsOn" value="elsewhere" checked/);
+		expect(text).toMatch(/id="kind-js" name="kind" value="js" checked/);
 		expect(text).toMatch(/id="alertOn-first" name="alertOn" value="first" checked/);
 		expect(text).toContain('<option value="new" selected>A new team</option>');
 		expect(text).toMatch(/id="environment-error"/);
@@ -614,7 +628,7 @@ describe("the apps list", () => {
 		await connect({ name: "zeta", teamName: "Shop", environment: "staging" });
 		await connect({
 			name: "alpha",
-			runsOn: "elsewhere",
+			kind: "js",
 			teamName: "Core",
 			environment: "production",
 		});
@@ -625,7 +639,7 @@ describe("the apps list", () => {
 		expect(names).toEqual(["alpha", "zeta"]);
 		expect(text).toContain("<span>Team: Core</span>");
 		expect(text).toContain("<span>Alerts from: staging</span>");
-		expect(text).toContain("<span>Outside Cloudflare</span>");
+		expect(text).toContain("<span>Signs in with a key</span>");
 		expect(text).toContain("<span>Cloudflare Worker</span>");
 		expect(text).toMatch(/<a class="app" href="\/admin\/apps\/[^"]+">/);
 		expect(text).not.toContain("theirs");
@@ -745,17 +759,32 @@ describe("setup for an app outside Cloudflare", () => {
 			'<a href="https://github.com/TAJD/flarebell/blob/main/middleware/client.ts">https://github.com/TAJD/flarebell/blob/main/middleware/client.ts</a>'
 		);
 		expect(text).toContain('<a href="https://tajd.github.io/flarebell/send-typescript/">');
-		expect(text).toContain('<a href="https://tajd.github.io/flarebell/send-other/">');
+		expect(text).not.toContain("send-other");
 		expect(text).not.toContain("middleware/hono.ts");
-		expect(text).not.toContain("Apps outside Cloudflare can't report yet");
+		expect(text).not.toContain("This app can't report yet");
 		expect(text).not.toContain("super-secret-signing-key");
 		expect(text).not.toContain("wrangler.toml");
+	});
+
+	it("points another language to its own guide, not to the client", async () => {
+		const { id } = await outside({ kind: "other" });
+		const { text } = await get(`/admin/apps/${id}`);
+		expect(text).toContain('<a href="https://tajd.github.io/flarebell/send-other/">');
+		expect(text).not.toContain("middleware/client.ts");
+	});
+
+	it("shows both ways for an app from before the form asked, or from the admin API", async () => {
+		const { id } = await outside();
+		await env.DB.prepare("UPDATE integrations SET client = NULL").run();
+		const { text } = await get(`/admin/apps/${id}`);
+		expect(text).toContain("For a JavaScript or TypeScript server, copy");
+		expect(text).toContain("For any other language,");
 	});
 
 	it("says apps can't report yet when there is no signing key, and never prints one", async () => {
 		const { id } = await outside();
 		const { text } = await get(`/admin/apps/${id}`);
-		expect(text).toContain("Apps outside Cloudflare can't report yet");
+		expect(text).toContain("This app can't report yet");
 		expect(text).toContain(
 			"https://tajd.github.io/flarebell/deploy/#8-optional-let-apps-outside-cloudflare-send-errors"
 		);

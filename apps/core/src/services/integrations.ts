@@ -112,13 +112,14 @@ export const integrationStatements = (
 	ctx: ServiceCtx,
 	integrationId: string,
 	{ serviceId, environment }: z.output<typeof CreateIntegration>,
-	at: number
+	at: number,
+	client: IntegrationRow["client"] = null
 ) => [
 	ctx.env.DB.prepare(
 		`INSERT INTO integrations (id, org_id, service_id, environment, enabled, created_at,
-			updated_at)
-		VALUES (?, ?, ?, ?, 1, ?, ?)`
-	).bind(integrationId, ctx.orgId, serviceId, environment, at, at),
+			updated_at, client)
+		VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
+	).bind(integrationId, ctx.orgId, serviceId, environment, at, at, client),
 	audit(ctx, "integration.create", integrationId, { serviceId, environment }),
 ];
 

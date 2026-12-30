@@ -63,6 +63,7 @@ export interface IntegrationRow {
 	enabled: 0 | 1;
 	created_at: number;
 	updated_at: number;
+	client: "js" | "other" | null;
 }
 
 export interface IntegrationKeyRow {

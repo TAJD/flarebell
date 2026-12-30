@@ -23,7 +23,7 @@ async function connectApp(page: Page) {
 	await page.goto("/admin/apps");
 	await page.getByRole("link", { name: "Connect your first app" }).click();
 	await page.getByLabel("App name").fill("checkout");
-	await page.getByLabel("A Cloudflare Worker in this account").check();
+	await page.getByLabel("A Cloudflare Worker that uses Hono").check();
 	await page.getByLabel("New team name").fill("Payments");
 	await page.getByLabel("First email address").fill("first@example.com");
 	await page.getByLabel("On the first error").check();

@@ -42,7 +42,7 @@ const DOCS_URL = "https://tajd.github.io/flarebell";
 const CLIENT_DOCS_URL = `${DOCS_URL}/send-typescript/`;
 const SEND_URL = `${DOCS_URL}/send-other/`;
 const SIGNING_URL = `${DOCS_URL}/deploy/#8-optional-let-apps-outside-cloudflare-send-errors`;
-const FIELDS = ["name", "runsOn", "team", "teamName", "email", "environment", "alertOn"] as const;
+const FIELDS = ["name", "kind", "team", "teamName", "email", "environment", "alertOn"] as const;
 
 type Field = (typeof FIELDS)[number];
 type Values = Record<Field, string>;
@@ -51,7 +51,7 @@ type Teams = Awaited<ReturnType<typeof listTeamOptions>>;
 
 const DEFAULTS: Values = {
 	name: "",
-	runsOn: "worker",
+	kind: "hono",
 	team: "",
 	teamName: "",
 	email: "",
@@ -70,7 +70,8 @@ ol.steps > li { padding-left: 4px; }
 .hook-acts .ctl { border-color: var(--ink); color: var(--ink); }
 main > h2 { margin-top: 32px; }
 .unregistered { margin-top: 32px; }
-.privacy .choice { margin-bottom: 12px; }
+.privacy .choice, .kind .choice { margin-bottom: 12px; }
+.kind .note { margin: -8px 0 12px 36px; }
 .unreg li { padding: 8px 0; border-top: 1px solid currentColor; }
 .unreg .t { display: block; font-weight: 800; }
 .unreg .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
@@ -103,25 +104,27 @@ ${fieldError(id, problems[id])}
 function choices(
 	id: Field,
 	legend: string,
-	options: [string, string][],
+	options: [value: string, label: string | Content, note?: Content][],
 	values: Values,
 	problems: Problems
 ): Content {
-	return html`<fieldset role="radiogroup" ${describedBy(id, problems[id], false)}>
+	return html`<fieldset class="${id}" role="radiogroup" ${describedBy(id, problems[id], false)}>
 <legend>${legend}</legend>
 ${fieldError(id, problems[id])}
 ${options.map(
-	([value, label]) =>
+	([value, label, note]) =>
 		html`<label class="choice"><input type="radio" id="${id}-${value}" name="${id}" value="${value}"${
 			values[id] === value ? raw(" checked") : ""
-		}>${label}</label>`
+		}${note ? html` aria-describedby="${id}-${value}-note"` : ""}><span>${label}</span></label>${
+			note ? html`<p class="note" id="${id}-${value}-note">${note}</p>` : ""
+		}`
 )}
 </fieldset>`;
 }
 
 const FIELD_TARGET: Record<Field, (teams: Teams) => string> = {
 	name: () => "name",
-	runsOn: () => "runsOn-worker",
+	kind: () => "kind-hono",
 	team: (teams) => (teams.length > 0 ? "team" : "teamName"),
 	teamName: () => "teamName",
 	email: () => "email",
@@ -162,8 +165,23 @@ ${textField("email", "First email address", "They must confirm by email before t
 </div>`;
 }
 
+const KINDS: [value: string, name: string, about: string][] = [
+	[
+		"hono",
+		"A Cloudflare Worker that uses Hono",
+		"In the same Cloudflare account as Flarebell. No keys needed.",
+	],
+	[
+		"js",
+		"Any other JavaScript or TypeScript server",
+		"Node, Bun, Deno, serverless functions, or a Worker without Hono.",
+	],
+	["other", "Another language", "Your app signs in and sends errors over HTTP."],
+];
+
 export function renderForm(
 	teams: Teams,
+	canSign: boolean,
 	values: Values = DEFAULTS,
 	problems: Problems = {}
 ): Content {
@@ -171,14 +189,17 @@ export function renderForm(
 		"Connect an app",
 		html`${summary(problems, teams)}
 <form class="stack" method="post" action="/admin/apps" novalidate>
-${textField("name", "App name", "The name the app will report under, for example my-api.", values, problems, ' spellcheck="false" autocomplete="off"')}
+${textField("name", "App name", "The app must report under this same name, for example my-api.", values, problems, ' spellcheck="false" autocomplete="off"')}
 ${choices(
-	"runsOn",
-	"Where it runs",
-	[
-		["worker", "A Cloudflare Worker in this account"],
-		["elsewhere", "Anywhere else"],
-	],
+	"kind",
+	"What kind of app is it?",
+	KINDS.map(([value, name, about]) => [
+		value,
+		html`<strong>${name}.</strong> ${about}`,
+		value === "hono" || canSign
+			? undefined
+			: html`It can't report until Flarebell has a signing key. <a href="${SIGNING_URL}">How to add one</a>`,
+	]),
 	values,
 	problems
 )}
@@ -210,7 +231,7 @@ ${app.alertsSomeone ? "" : html`<span><strong>Nobody gets alerts</strong></span>
 ${app.switchedOff ? html`<span><strong>Alerts are switched off</strong></span>` : ""}
 <span>Team: ${app.team}</span>
 <span>Alerts from: ${app.environments.join(", ")}</span>
-<span>${app.outside ? "Outside Cloudflare" : "Cloudflare Worker"}</span>
+<span>${app.outside ? "Signs in with a key" : "Cloudflare Worker"}</span>
 <span>${app.lastHeardAt ? html`Last heard from ${time(app.lastHeardAt)}` : "Waiting to hear from it"}</span>
 </span>
 </a></li>`;
@@ -409,7 +430,7 @@ function workerSteps(app: App): Content {
 			? `{ service: ${JSON.stringify(app.name)} }`
 			: `{ service: ${JSON.stringify(app.name)}, environment: () => ${JSON.stringify(environment)} }`;
 	return html`<h2>Connect your Worker</h2>
-<p>This is for Hono apps running in the same Cloudflare account as Flarebell. A Worker that doesn't use Hono needs its own code to report errors.</p>
+<p>This is for Hono apps running in the same Cloudflare account as Flarebell. For any other app, see <a href="${DOCS_URL}/connect/#send-errors-over-the-http-api">Send errors over the HTTP API</a>.</p>
 <ol class="steps">
 <li><p>Copy <a href="${MIDDLEWARE_URL}">${MIDDLEWARE_URL}</a> into your app, for example to <code>src/middleware/flarebell.ts</code>.</p></li>
 <li><p>Add this to your app's <code>wrangler.toml</code>. Your app needs a compatibility date of 2024-04-03 or later.</p>
@@ -460,7 +481,7 @@ function outsideSteps(
 ${
 	env.TOKEN_SIGNING_KEY
 		? ""
-		: html`<div class="notice"><p>Apps outside Cloudflare can't report yet, because Flarebell has no signing key. Do the last step of the Deploy guide, <a href="${SIGNING_URL}">Optional: let apps outside Cloudflare send errors</a>.</p></div>`
+		: html`<div class="notice"><p>This app can't report yet, because Flarebell has no signing key. Do step 8 of the Deploy guide, <a href="${SIGNING_URL}">Optional: let apps outside Cloudflare send errors</a>.</p></div>`
 }
 <ol class="steps">
 <li><p>Make a key pair. Run these outside any repository. Git for Windows includes openssl.</p>
@@ -478,7 +499,8 @@ ${code(`FLAREBELL_URL=${base}
 FLAREBELL_INTEGRATION_ID=${integration.id}
 FLAREBELL_KEY_ID=${newest ? newest.id : "(appears once you add the public key)"}
 FLAREBELL_PRIVATE_KEY=(the contents of client-private.pem)`)}</li>
-<li><p>Report errors from a TypeScript or JavaScript server by copying <a href="${CLIENT_URL}">${CLIENT_URL}</a> into your app and following <a href="${CLIENT_DOCS_URL}">Use the TypeScript client</a>. For any other language, follow <a href="${SEND_URL}">Use another language</a>.</p></li>
+${integration.client === "other" ? "" : html`<li><p>${integration.client ? "Copy" : "For a JavaScript or TypeScript server, copy"} <a href="${CLIENT_URL}">${CLIENT_URL}</a> into your app, then follow <a href="${CLIENT_DOCS_URL}">From a TypeScript or JavaScript server</a>.</p></li>`}
+${integration.client === "js" ? "" : html`<li><p>${integration.client ? "Sign in and send errors from your app's own code." : "For any other language, sign in and send errors from your own code."} Follow <a href="${SEND_URL}">From another language</a>.</p></li>`}
 </ol>`;
 }
 
@@ -513,7 +535,9 @@ appPages.get("/", async (c) => {
 
 appPages.get("/new", async (c) => {
 	const name = (c.req.query("name") ?? "").trim().slice(0, 100);
-	return c.html(renderForm(await listTeamOptions(ctxOf(c)), { ...DEFAULTS, name }));
+	return c.html(
+		renderForm(await listTeamOptions(ctxOf(c)), !!c.env.TOKEN_SIGNING_KEY, { ...DEFAULTS, name })
+	);
 });
 
 appPages.post("/", async (c) => {
@@ -542,7 +566,10 @@ appPages.post("/", async (c) => {
 					}
 				: { message: "A team with this name already exists. Choose it from the list." };
 		} else throw err;
-		return c.html(renderForm(await listTeamOptions(ctx), values, problems), status);
+		return c.html(
+			renderForm(await listTeamOptions(ctx), !!c.env.TOKEN_SIGNING_KEY, values, problems),
+			status
+		);
 	}
 });
 

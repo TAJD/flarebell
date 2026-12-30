@@ -16,7 +16,7 @@ const Form = z.strictObject({
 		.trim()
 		.min(1, "Enter a name for the app")
 		.max(100, "Use 100 characters or fewer for the app name"),
-	runsOn: z.enum(["worker", "elsewhere"], "Choose where the app runs"),
+	kind: z.enum(["hono", "js", "other"], "Choose what kind of app it is"),
 	team: z.string().trim().min(1, "Choose a team, or choose A new team"),
 	teamName: z.string().trim(),
 	email: z.string(),
@@ -96,9 +96,11 @@ export async function connectApp(ctx: ServiceCtx, form: ConnectForm) {
 		const rule = CreateRule.parse({ serviceId, count: 1 });
 		statements.push(...ruleStatements(ctx, crypto.randomUUID(), rule, at));
 	}
-	if (input.runsOn === "elsewhere") {
+	if (input.kind !== "hono") {
 		const integration = { serviceId, environment: input.environment };
-		statements.push(...integrationStatements(ctx, crypto.randomUUID(), integration, at));
+		statements.push(
+			...integrationStatements(ctx, crypto.randomUUID(), integration, at, input.kind)
+		);
 	}
 
 	try {

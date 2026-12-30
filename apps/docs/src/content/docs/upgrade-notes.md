@@ -42,6 +42,8 @@ namespace_id = "1002"
   when you upgrade still has to press the button in their email.
 - The last line of every alert email says [why you got it](/flarebell/alerts/#why-you-got-an-email),
   and links to where you change who gets these alerts.
+- The connect form asks [what kind of app it is](/flarebell/connect/#use-the-dashboard-form), so a
+  Worker that doesn't use Hono now gets steps that work for it.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See
