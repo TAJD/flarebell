@@ -395,6 +395,28 @@ describe("list", () => {
 		}
 	});
 
+	it("says that an error arrived without sending an alert, and where to see what it takes", async () => {
+		const said = 'It hasn\'t sent an alert. <a href="/admin/apps/svc#check">See what it takes</a>';
+		await incident({ state: "observing" });
+		const { text } = await get("/admin/alerts");
+		expect(text).toContain("<p>There are no alerts yet.</p>");
+		expect(text).toContain("An error from svc arrived");
+		expect(text).toContain(said);
+		await incident({ state: "resolved" });
+		const later = (await get("/admin/alerts?service=svc")).text;
+		expect(later).toContain("Nothing to review for svc.");
+		expect(later).toContain(said);
+		expect((await get("/admin/alerts?kind=job")).text).not.toContain(said);
+		await incident({ state: "open" });
+		expect((await get("/admin/alerts")).text).not.toContain(said);
+	});
+
+	it("leaves out another org's errors that sent no alert", async () => {
+		await seedService("theirs", "other");
+		await incident({ state: "observing", org: "other", service: "theirs" });
+		expect((await get("/admin/alerts")).text).toContain("Alerts appear here once");
+	});
+
 	it.each([
 		["", "Nothing to review.", "Nothing to review for svc."],
 		["?state=acked", "No alerts are acknowledged.", "No alerts for svc are acknowledged."],

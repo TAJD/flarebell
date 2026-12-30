@@ -54,6 +54,8 @@ namespace_id = "1002"
   whatever the app's rule. Apps that have reported before don't get this extra alert.
 - An app's page is now a [checklist](/flarebell/connect/#check-that-it-works): it says which steps are done,
   what to do next, and whether an error has got through. Apps that already work show as connected.
+- When an error arrives but doesn't send an alert, the Alerts page and the app's page say so, and what it
+  takes to send one.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See

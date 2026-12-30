@@ -168,6 +168,17 @@ export function failingNow(
 	return alert.state !== "resolved" && now - alert.last_seen_at < within * 60;
 }
 
+/** The latest error that hasn't sent an alert, for one app or all of them. */
+export const latestQuiet = ({ env, orgId }: ServiceCtx, serviceId: string | null) =>
+	env.DB.prepare(
+		`SELECT i.last_seen_at AS at, i.environment, s.id AS serviceId, s.name AS service
+		FROM incidents i JOIN services s ON s.org_id = i.org_id AND s.id = i.service_id
+		WHERE i.org_id = ?1 AND i.state = 'observing' AND (?2 IS NULL OR i.service_id = ?2)
+		ORDER BY i.last_seen_at DESC LIMIT 1`
+	)
+		.bind(orgId, serviceId)
+		.first<{ at: number; environment: string; serviceId: string; service: string }>();
+
 // What the API gives of an alert beside what the pages show.
 const SHARED = `i.service_id, i.fingerprint, i.app_fingerprint, i.error_kind, i.opened_at, i.error_name,
 	i.error_message, i.first_seen_version, s.share_messages,

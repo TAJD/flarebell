@@ -329,6 +329,20 @@ describe("the checklist on an app's page", () => {
 		);
 	});
 
+	it("says so when a later error hasn't sent an alert", async () => {
+		const { serviceId, path } = await seedApp();
+		await setFirst(serviceId, "production:f:1");
+		await addError(serviceId, "resolved", { at: seconds() - 3600 });
+		await addError(serviceId, "observing", { at: seconds() - 7200 });
+		expect((await get(path)).text).not.toContain("Another error");
+		await addError(serviceId, "observing", { at: seconds() - 120 });
+		const { text } = await get(path);
+		expect(words(text)).toEqual([DONE, DONE, DONE]);
+		expect(plain(text)).toContain(
+			"Another error arrived 2 minutes ago. It hasn't sent an alert. Alerts after 5 of the same error in 5 minutes."
+		);
+	});
+
 	it("stays connected after its alerts are deleted", async () => {
 		const { serviceId, path } = await seedApp();
 		await setFirst(serviceId, "production:f:1");

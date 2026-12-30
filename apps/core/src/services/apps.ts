@@ -1,6 +1,7 @@
 import type { IntegrationKeyRow, IntegrationRow, ServiceRow } from "../db/schema";
 import { DEFAULT_RULE } from "../rules-cache";
 import type { ServiceCtx } from "./context";
+import { latestQuiet } from "./incidents";
 import { teamPeople } from "./members";
 import { isMainRule, listRules } from "./rules";
 import { PAGE_LIMIT } from "./team-pages";
@@ -140,7 +141,8 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 export type App = NonNullable<Awaited<ReturnType<typeof getApp>>>;
 
 /** The app's latest error, but one that sent an alert before one that didn't, and one that was emailed before both. */
-export async function lastError({ env, orgId }: ServiceCtx, serviceId: string) {
+export async function lastError(ctx: ServiceCtx, serviceId: string) {
+	const { env, orgId } = ctx;
 	const row = await env.DB.prepare(
 		`SELECT id, environment, last_seen_at AS at, state NOT IN ('observing', 'expired') AS alerted
 		FROM incidents i WHERE org_id = ? AND service_id = ?
@@ -158,9 +160,12 @@ export async function lastError({ env, orgId }: ServiceCtx, serviceId: string) {
 	)
 		.bind(orgId, row.id, PAGE_LIMIT)
 		.all<{ recipient: string; sent: number; failed: number }>();
+	const quiet = row.alerted ? await latestQuiet(ctx, serviceId) : null;
 	return {
 		...row,
 		alerted: row.alerted === 1,
+		/** A later error that hasn't sent an alert. */
+		quiet: quiet && quiet.at > row.at ? quiet : null,
 		emailed: results.filter((r) => r.sent).map((r) => r.recipient),
 		failed: results.some((r) => r.failed),
 	};

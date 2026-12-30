@@ -24,13 +24,22 @@ import {
 	failingNow,
 	type getAlert,
 	isMuted,
+	latestQuiet,
 	type listAlerts,
 	listServiceOptions,
 	tabOf,
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
 import { COPY_SCRIPT_HASH, copyButton, copyScript } from "./copy";
-import { ctxOf, describedBy, errorSummary, fieldError, formText, type Problem } from "./forms";
+import {
+	appHref,
+	ctxOf,
+	describedBy,
+	errorSummary,
+	fieldError,
+	formText,
+	type Problem,
+} from "./forms";
 import {
 	ago,
 	type Content,
@@ -93,6 +102,8 @@ interface Page {
 	/** For the alert in `detail`. */
 	prompt?: string;
 	view: "list" | "detail";
+	/** The latest error that hasn't sent an alert, when the list is empty. */
+	quiet?: Awaited<ReturnType<typeof latestQuiet>>;
 	notice?: Notice;
 	/** A note that couldn't be added, as typed, so that it isn't lost. */
 	refused?: { text: string; problem: Problem };
@@ -342,8 +353,11 @@ const EMPTY_TAB: Record<AlertTab, (forApp: string) => string> = {
 	muted: (forApp) => `No alerts${forApp} are muted.`,
 };
 
-function emptyList({ filters, services, list }: Page): Content {
+function emptyList({ filters, services, list, quiet, now }: Page): Content {
 	const app = services.find((s) => s.id === filters.service);
+	const arrived = quiet
+		? html`<p>An error from ${quiet.service} arrived ${ago(quiet.at, now)}. It hasn't sent an alert. <a href="${appHref(quiet.serviceId)}#check">See what it takes</a></p>`
+		: "";
 	if (app || filters.kind) {
 		const what = filters.kind
 			? `${KIND_WORDS[filters.kind].many}${app ? ` in ${app.name}` : ""}`
@@ -352,16 +366,18 @@ function emptyList({ filters, services, list }: Page): Content {
 			filters.kind
 				? html` <a href="${listHref({ ...filters, kind: null })}">Show all kinds</a>`
 				: ""
-		}${app ? html` <a href="${listHref({ ...filters, service: null })}">Show all apps</a>` : ""}</p>`;
+		}${app ? html` <a href="${listHref({ ...filters, service: null })}">Show all apps</a>` : ""}</p>${arrived}`;
 	}
 	if (Object.values(list.counts).every((count) => count === 0)) {
-		return html`<p>There are no alerts yet. Alerts appear here once a connected app starts failing.${
+		return html`<p>There are no alerts yet.${
+			quiet ? "" : " Alerts appear here once a connected app starts failing."
+		}${
 			services.length === 0
 				? html` <a href="/admin/apps/new">Connect an app</a> to get started.`
 				: ""
-		}</p>`;
+		}</p>${arrived}`;
 	}
-	return html`<p>${EMPTY_TAB[filters.tab]("")}</p>`;
+	return html`<p>${EMPTY_TAB[filters.tab]("")}</p>${arrived}`;
 }
 
 const delivery = (email: AlertEmail) => {
@@ -945,6 +961,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined, refused?: Page
 			handoff: detail ? await alertHandoff(ctx, detail.id) : undefined,
 			prompt: detail ? agentPrompt(alertAnswer(detail, c.env)) : undefined,
 			view: id ? "detail" : "list",
+			quiet: list.rows.length || filters.kind ? null : await latestQuiet(ctx, filters.service),
 			notice,
 			refused,
 			now: at,
