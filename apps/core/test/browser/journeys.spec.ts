@@ -191,6 +191,33 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 	});
 });
 
+test("changes an app and removes it, by keyboard", async ({ page, server }) => {
+	await freshData(server);
+	await connectApp(page);
+	const setup = page.url().split("?")[0];
+	const follow = async (name: string) => {
+		await page.getByRole("link", { name, exact: true }).focus();
+		await page.keyboard.press("Enter");
+	};
+	await page.locator("summary", { hasText: "Settings for this app" }).press("Enter");
+	await follow("Change settings");
+	await page.getByLabel("App name").fill("till");
+	await page.getByLabel("Environments").fill("production, staging");
+	await page.keyboard.press("Enter");
+	await expect(page.getByRole("status")).toHaveText("Settings saved.");
+	await expect(page.getByRole("heading", { level: 1 })).toHaveText("till");
+
+	await page.goto(setup);
+	await page.locator("summary", { hasText: "Settings for this app" }).press("Enter");
+	await expect(page.getByText("production, staging")).toBeVisible();
+	await follow("Remove this app");
+	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Remove till?");
+	await page.getByRole("button", { name: "Remove till" }).focus();
+	await page.keyboard.press("Enter");
+	await expect(page.getByRole("status")).toHaveText("App removed.");
+	await expect(page.getByText("No apps are connected yet.")).toBeVisible();
+});
+
 test.describe("without JavaScript", () => {
 	test.use({ javaScriptEnabled: false });
 	test.beforeAll(({ server }) => freshData(server));

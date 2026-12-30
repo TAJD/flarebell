@@ -1034,3 +1034,217 @@ describe("a form's address opened with GET, as after signing in again", () => {
 		expect((await get(res.headers.get("Location") as string)).res.status).toBe(404);
 	});
 });
+
+describe("changing an app", () => {
+	const settingsOf = (app: { id: string }) => `/admin/apps/${app.id}/settings`;
+	const audits = async (action: string) =>
+		(await rows<AuditLogRow>("SELECT * FROM audit_log WHERE action = ?", action)).map((row) => ({
+			actor: row.actor,
+			detail: JSON.parse(row.detail_json ?? "{}"),
+		}));
+	const change = async (app: { id: string }, extra: Form = {}) => {
+		const [service] = await rows<ServiceRow>("SELECT * FROM services WHERE id = ?", app.id);
+		const [sender] = await rows<{ client: string | null }>(
+			"SELECT client FROM integrations WHERE service_id = ?",
+			app.id
+		);
+		return post(settingsOf(app), {
+			name: service.name,
+			kind: sender ? (sender.client ?? "") : "hono",
+			team: service.team_id,
+			teamName: "",
+			email: "",
+			environments: JSON.parse(service.alert_environments_json).join(", "),
+			...extra,
+		});
+	};
+	const senders = () =>
+		rows<{ client: string | null; environment: string }>(
+			"SELECT client, environment FROM integrations ORDER BY environment"
+		);
+
+	it("shows what the app has now, and what a new name does", async () => {
+		const app = await connect({ environment: "staging" });
+		const { text } = await get(settingsOf(app));
+		expect(text).toContain(`value="${app.form.name}"`);
+		expect(text).toMatch(/id="kind-hono"[^>]* checked/);
+		expect(text).toMatch(/<option value="[^"]+" selected>Team-/);
+		expect(text).toMatch(/id="environments"[^>]*value="staging"/);
+		expect(text).toContain(escapeHtml("change it in the app's code too and deploy"));
+		expect(text).toContain(`href="/admin/apps/${app.id}/alerts"`);
+	});
+
+	it("changes the name, team and environments, and records who did it", async () => {
+		const app = await connect();
+		await seedService("other");
+		const { res } = await change(app, {
+			name: "renamed",
+			team: "team-other",
+			environments: "production, staging,, production",
+		});
+		expect(res.headers.get("Location")).toBe(`/admin/apps/${app.id}?saved=settings`);
+		const [row] = await rows<ServiceRow>("SELECT * FROM services WHERE id = ?", app.id);
+		expect(row).toMatchObject({
+			name: "renamed",
+			team_id: "team-other",
+			alert_environments_json: '["production","staging"]',
+		});
+		expect(await audits("service.update")).toEqual([
+			{
+				actor: "admin@x.test",
+				detail: {
+					name: "renamed",
+					teamId: "team-other",
+					alertEnvironments: ["production", "staging"],
+				},
+			},
+		]);
+	});
+
+	it("records nothing when nothing changed", async () => {
+		const app = await outside();
+		const before = await count("audit_log");
+		expect((await change(app)).res.status).toBe(303);
+		expect(await count("audit_log")).toBe(before);
+	});
+
+	it("makes a new team and emails its first person", async () => {
+		const app = await connect();
+		const { res } = await change(app, {
+			team: "new",
+			teamName: "Fresh",
+			email: "fresh@example.test",
+		});
+		expect(res.headers.get("Location")).toBe(
+			`/admin/apps/${app.id}?saved=settings&email=sent#emailed`
+		);
+		expect(await rows("SELECT t.name FROM services s JOIN teams t ON t.id = s.team_id")).toEqual([
+			{ name: "Fresh" },
+		]);
+		expect((await emails.sent()).map(({ to }) => to)).toContain("fresh@example.test");
+	});
+
+	it("gives a Hono app what a key needs, and shows the first step as not done", async () => {
+		const app = await connect();
+		await env.DB.prepare("UPDATE services SET last_heard_at = 1").run();
+		const { res } = await change(app, { kind: "js" });
+		expect(res.headers.get("Location")).toBe(`/admin/apps/${app.id}?saved=kind#kind-changed`);
+		expect(await senders()).toEqual([{ client: "js", environment: "production" }]);
+		expect(await audits("integration.create")).toHaveLength(1);
+		const { text } = await get(`/admin/apps/${app.id}?saved=kind`);
+		expect(text).toContain("The app now has different steps to follow.");
+		expect(text).toMatch(
+			/1\. Add Flarebell to your app<\/h2>\s*<p class="mark"><strong class="now">/
+		);
+	});
+
+	it("deletes the keys of an app that becomes a Hono Worker", async () => {
+		const app = await outside();
+		expect((await post(app.keys, { publicKey: (await keyPair()).publicKey })).res.status).toBe(303);
+		expect(await count("integration_keys")).toBe(1);
+		await change(app, { kind: "hono" });
+		expect(await count("integrations")).toBe(0);
+		expect(await count("integration_keys")).toBe(0);
+		expect(await audits("integration.delete")).toMatchObject([{ actor: "admin@x.test" }]);
+	});
+
+	it("keeps the keys when only the language changes", async () => {
+		const app = await outside();
+		await post(app.keys, { publicKey: (await keyPair()).publicKey });
+		await change(app, { kind: "other" });
+		expect(await senders()).toEqual([{ client: "other", environment: "production" }]);
+		expect(await count("integration_keys")).toBe(1);
+		expect(await audits("integration.update")).toEqual([
+			{ actor: "admin@x.test", detail: { client: "other", environment: "production" } },
+		]);
+	});
+
+	it("moves the only key with its environment, but not one that never sent alerts", async () => {
+		const app = await outside();
+		await change(app, { environments: "live" });
+		expect(await senders()).toEqual([{ client: "js", environment: "live" }]);
+		await env.DB.prepare("UPDATE integrations SET environment = 'preview'").run();
+		await change(app, { name: "another-name" });
+		expect(await senders()).toEqual([{ client: "js", environment: "preview" }]);
+	});
+
+	it("lets an app whose language was never asked be saved without choosing one", async () => {
+		const app = await outside();
+		await env.DB.prepare("UPDATE integrations SET client = NULL").run();
+		expect((await get(settingsOf(app))).text).not.toMatch(/name="kind"[^>]* checked/);
+		expect((await change(app, { name: "unasked" })).res.status).toBe(303);
+		expect(await senders()).toEqual([{ client: null, environment: "production" }]);
+	});
+
+	it("says what is wrong, keeps what was typed and changes nothing", async () => {
+		const app = await connect();
+		const taken = await connect();
+		const [before] = await rows("SELECT * FROM services WHERE id = ?", app.id);
+		const cases: [Form, number, string][] = [
+			[{ name: "" }, 422, 'href="#name"'],
+			[{ kind: "" }, 422, "Choose what kind of app it is"],
+			[{ team: "gone" }, 422, "Choose a team from the list"],
+			[{ environments: " , " }, 422, "Enter an environment, such as production"],
+			[{ environments: "e".repeat(51) }, 422, "Use 50 characters or fewer"],
+			[{ name: taken.form.name.toUpperCase() }, 409, `<a href="/admin/apps/${taken.id}">`],
+			[{ team: "new", teamName: taken.form.teamName, email: "a@b.test" }, 409, "already exists"],
+		];
+		for (const [extra, status, message] of cases) {
+			const { res, text } = await change(app, { environments: "kept", ...extra });
+			expect([extra, res.status]).toEqual([extra, status]);
+			expect(text).toContain(message);
+			if (!extra.environments) expect(text).toContain('value="kept"');
+		}
+		expect((await rows("SELECT * FROM services WHERE id = ?", app.id))[0]).toEqual(before);
+		expect(await count("teams")).toBe(2);
+	});
+
+	it("sets up one key when two people change the kind at once", async () => {
+		const app = await connect();
+		const results = await Promise.all([change(app, { kind: "js" }), change(app, { kind: "js" })]);
+		for (const { res } of results) expect([303, 409]).toContain(res.status);
+		expect(await count("integrations")).toBe(1);
+	});
+
+	it("finds no app of another organisation", async () => {
+		await seedService("theirs", "elsewhere");
+		for (const page of ["settings", "remove"]) {
+			expect((await get(`/admin/apps/theirs/${page}`)).res.status).toBe(404);
+			expect((await post(`/admin/apps/theirs/${page}`, validForm())).res.status).toBe(404);
+		}
+		expect(await rows("SELECT name FROM services")).toEqual([{ name: "theirs" }]);
+	});
+});
+
+describe("removing an app", () => {
+	it("asks first, naming the app and what goes with it", async () => {
+		const app = await connect({ name: "goner" });
+		const { text } = await get(`/admin/apps/${app.id}/remove`);
+		expect(text).toContain("Remove goner?");
+		expect(text).toContain("This deletes its alerts");
+		expect(text).toContain("It can't be undone.");
+		expect(await count("services")).toBe(1);
+	});
+
+	it("deletes it, records who did it and keeps the team", async () => {
+		const app = await outside();
+		const { res } = await post(`/admin/apps/${app.id}/remove`, {});
+		expect(res.headers.get("Location")).toBe("/admin/apps?notice=removed");
+		expect((await get("/admin/apps?notice=removed")).text).toContain("App removed.");
+		expect(await count("services")).toBe(0);
+		expect(await count("integrations")).toBe(0);
+		expect(await count("teams")).toBe(1);
+		expect(
+			await rows("SELECT actor, target FROM audit_log WHERE action = 'service.delete'")
+		).toEqual([{ actor: "admin@x.test", target: app.id }]);
+		expect((await post(`/admin/apps/${app.id}/remove`, {})).res.status).toBe(404);
+	});
+
+	it("shows it as removed to both of two people who remove it at once", async () => {
+		const app = await connect();
+		const path = `/admin/apps/${app.id}/remove`;
+		const results = await Promise.all([post(path, {}), post(path, {})]);
+		for (const { res } of results) expect([303, 404]).toContain(res.status);
+		expect(await count("services")).toBe(0);
+	});
+});
