@@ -6,10 +6,11 @@ import { sendOpenAlerts } from "../notifier/index";
 import { renderConfirmation } from "../notifier/render";
 import { reportSelf } from "../notifier/self";
 import { audit, now, type ServiceCtx } from "./context";
-import { NotFoundError, orConflict } from "./errors";
+import { ConflictError, NotFoundError, orConflict } from "./errors";
 import { getTeam, TeamId } from "./teams";
 
 const CONFIRM_WITHIN_SEC = 7 * 24 * 3600;
+const LINK_GAP_SEC = 60;
 const ALREADY_MEMBER = "This address is already on the team";
 export const PLAN_RESTRICTED =
 	"On the Workers Free plan, Cloudflare only delivers to addresses verified in your account. " +
@@ -19,7 +20,16 @@ export const EmailAddress = z.string().trim().toLowerCase().pipe(z.email().max(2
 
 export const MemberId = TeamId.extend({ memberId: z.string() });
 export const AddMember = TeamId.extend({ email: EmailAddress });
-export const UpdateMember = MemberId.extend({ email: EmailAddress.optional() });
+export const UpdateMember = MemberId.extend({
+	email: z
+		.never({
+			error:
+				"An address can't be changed. Add the new address, wait for it to be confirmed, then remove the old one.",
+		})
+		.optional(),
+});
+
+export class LinkTooSoon extends ConflictError {}
 
 const toMember = (row: TeamMemberRow) => ({
 	id: row.id,
@@ -136,26 +146,43 @@ export async function addMember(ctx: ServiceCtx, { teamId, email }: z.output<typ
 	return { ...(await getMember(ctx, { teamId, memberId })), confirmation };
 }
 
-export async function updateMember(ctx: ServiceCtx, input: z.output<typeof UpdateMember>) {
-	const { teamId, memberId } = input;
+/** Sends a new link, unless the person has confirmed already. */
+export async function updateMember(
+	ctx: ServiceCtx,
+	{ teamId, memberId }: z.output<typeof UpdateMember>
+) {
+	const { env, orgId, actor } = ctx;
 	const team = await getTeam(ctx, { teamId });
-	const member = await getMember(ctx, { teamId, memberId });
-	const email = input.email ?? member.email;
-	if (email === member.email && member.verifiedAt !== null) return member;
-
+	const { email } = await getMember(ctx, { teamId, memberId });
 	const { token, hash, expiresAt } = await newToken();
-	await orConflict(
-		ctx.env.DB.batch([
-			ctx.env.DB.prepare(
-				`UPDATE team_members
-				SET email = ?, verified_at = NULL, verify_token_hash = ?, verify_expires_at = ?
-				WHERE org_id = ? AND id = ?`
-			).bind(email, hash, expiresAt, ctx.orgId, memberId),
-			audit(ctx, "member.update", memberId, { teamId, email, previousEmail: member.email }),
-		]),
-		ALREADY_MEMBER
-	);
-	const confirmation = await sendConfirmation(ctx.env, email, team.name, token);
+	const [updated] = await env.DB.batch([
+		env.DB.prepare(
+			`UPDATE team_members SET verify_token_hash = ?, verify_expires_at = ?
+			WHERE org_id = ? AND id = ? AND verified_at IS NULL
+				AND (verify_expires_at IS NULL OR verify_expires_at <= ?)`
+		).bind(hash, expiresAt, orgId, memberId, expiresAt - LINK_GAP_SEC),
+		env.DB.prepare(
+			`INSERT INTO audit_log (id, org_id, actor, action, target, detail_json, at)
+			SELECT ?, org_id, ?, 'member.update', id, ?, ? FROM team_members
+			WHERE org_id = ? AND id = ? AND verify_token_hash = ?`
+		).bind(
+			crypto.randomUUID(),
+			actor,
+			JSON.stringify({ teamId, email }),
+			now(),
+			orgId,
+			memberId,
+			hash
+		),
+	]);
+	if (!updated.meta.changes) {
+		const member = await getMember(ctx, { teamId, memberId });
+		if (member.verifiedAt !== null) return member;
+		throw new LinkTooSoon(
+			"A link was sent to this person less than a minute ago, and it still works. Send a new one a minute after it."
+		);
+	}
+	const confirmation = await sendConfirmation(env, email, team.name, token);
 	return { ...(await getMember(ctx, { teamId, memberId })), confirmation };
 }
 

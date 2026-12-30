@@ -24,7 +24,7 @@ import {
 } from "./forms";
 import { type Content, formGuards, pageHeaders, shell } from "./layout";
 import { memberOperations, runOperation, teamOperations } from "./operations";
-import { emailCode, NOT_SENT, personStatus, readEmailCode } from "./people";
+import { emailCode, NOT_SENT, personStatus, readEmailCode, sendNewLink } from "./people";
 
 const NAME_MAX = 100;
 
@@ -99,6 +99,7 @@ function notice({ people }: TeamDetails, query: Record<string, string>): Content
 				html`${sent} If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.`
 			);
 		}
+		if (code === "soon") return said(html`${NOT_SENT.soon}`);
 		if (code) {
 			const failed = query.added
 				? html`${done}, but the confirmation email could not be sent.`
@@ -249,13 +250,6 @@ const teamOf = (c: Context<AdminEnv>) =>
 const back = (c: Context<AdminEnv>, query: Record<string, string>) =>
 	c.redirect(`${teamHref(c.req.param("teamId") as string)}?${new URLSearchParams(query)}`, 303);
 
-/** Undefined when the person was removed while the request was on its way. */
-const unlessGone = <T>(change: Promise<T>) =>
-	change.catch((err) => {
-		if (err instanceof NotFoundError) return undefined;
-		throw err;
-	});
-
 async function refuse(
 	c: Context<AdminEnv>,
 	err: unknown,
@@ -308,11 +302,13 @@ teamPages.post("/:teamId/rename", async (c) => {
 teamPages.post("/:teamId/members/:memberId/resend", async (c) => {
 	await teamOf(c);
 	const { teamId, memberId } = c.req.param();
-	const member = await unlessGone(
-		runOperation(memberOperations.update, ctxOf(c), { teamId, memberId })
-	);
-	if (!member) return back(c, { notice: "gone" });
-	return back(c, { resent: memberId, email: emailCode(member) ?? "" });
+	try {
+		const code = await sendNewLink(ctxOf(c), { teamId, memberId });
+		return back(c, { resent: memberId, email: code ?? "" });
+	} catch (err) {
+		if (err instanceof NotFoundError) return back(c, { notice: "gone" });
+		throw err;
+	}
 });
 
 teamPages.on(["GET", "POST"], "/:teamId/members/:memberId/remove", async (c) => {
@@ -321,10 +317,13 @@ teamPages.on(["GET", "POST"], "/:teamId/members/:memberId/remove", async (c) => 
 	const person = team.people.find(({ id }) => id === memberId);
 	if (!person) return back(c, { notice: "gone" });
 	if (c.req.method === "GET") return c.html(renderRemove(team, person));
-	const removed = await unlessGone(
-		runOperation(memberOperations.remove, ctxOf(c), { teamId, memberId }).then(() => true)
-	);
-	return back(c, { notice: removed ? "removed" : "gone" });
+	try {
+		await runOperation(memberOperations.remove, ctxOf(c), { teamId, memberId });
+		return back(c, { notice: "removed" });
+	} catch (err) {
+		if (err instanceof NotFoundError) return back(c, { notice: "gone" });
+		throw err;
+	}
 });
 
 teamPages.on(["GET", "POST"], "/:teamId/delete", async (c) => {

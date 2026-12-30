@@ -23,8 +23,8 @@ import {
 	teamHref,
 } from "./forms";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
-import { handoffOperations, memberOperations, runOperation } from "./operations";
-import { type EmailCode, emailCode, NOT_SENT, personStatus, readEmailCode } from "./people";
+import { handoffOperations, runOperation } from "./operations";
+import { type EmailCode, NOT_SENT, personStatus, readEmailCode, sendNewLink } from "./people";
 import { connectHint } from "./projektor";
 import { ruleSentence } from "./rule-words";
 import { webhookNotice, webhookPages, webhookSection } from "./webhooks";
@@ -257,7 +257,7 @@ function emailNotice(code: EmailCode | undefined): Content | "" {
 	if (!code) return "";
 	return code === "sent"
 		? html`<div class="notice" role="status"><h2>Confirmation email sent</h2><p>If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.</p></div>`
-		: html`<div class="notice"><h2>Confirmation email not sent</h2><p>The confirmation email could not be sent. ${NOT_SENT[code]}</p></div>`;
+		: html`<div class="notice"><h2>Confirmation email not sent</h2><p>${code === "soon" ? "" : "The confirmation email could not be sent. "}${NOT_SENT[code]}</p></div>`;
 }
 
 function status(app: App): Content {
@@ -626,8 +626,7 @@ appPages.post("/:serviceId/members/:memberId/resend", async (c) => {
 	const ctx = ctxOf(c);
 	const app = await getApp(ctx, serviceId);
 	if (!app?.members.some((m) => m.id === memberId)) return c.html(renderMissingApp(), 404);
-	const ids = { teamId: app.teamId, memberId };
-	const code = emailCode(await runOperation(memberOperations.update, ctx, ids));
+	const code = await sendNewLink(ctx, { teamId: app.teamId, memberId });
 	return c.redirect(`${appHref(serviceId)}${code ? `?email=${code}` : ""}`, 303);
 });
 
