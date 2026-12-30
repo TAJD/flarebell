@@ -200,6 +200,9 @@ export async function seed(server: TestHarness): Promise<void> {
 		history("h4", "note", 1000, `Rolled back to v1.2.2\n${"deploy".repeat(40)}`),
 		team("platform", "Platform"),
 		team("shop", "Shop"),
+		// Long and unbroken, so that the page scan proves it wraps.
+		team("long", "Team".repeat(25)),
+		await member("m4", "long", `${"a".repeat(60)}@${"b".repeat(60)}.example.com`, false),
 		await member("m1", "platform", "oncall@example.com", true, VERIFY.confirmed),
 		await member("m2", "platform", "new-starter@example.com", false, VERIFY.pending),
 		await member("m3", "shop", "shop-owner@example.com", false),

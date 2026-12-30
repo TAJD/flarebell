@@ -7,7 +7,6 @@ import { type App, type AppRow, getApp, listApps, listTeamOptions } from "../ser
 import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
 import { AddKey, addKey } from "../services/integrations";
-import { PLAN_RESTRICTED, updateMember } from "../services/members";
 import { UpdateService, updateService } from "../services/services";
 import { NoConfirmedMembers, sendTestAlert, TestTooSoon } from "../services/test-alert";
 import type { AdminEnv } from "./access";
@@ -21,9 +20,11 @@ import {
 	formText,
 	type Problem,
 	renderMissingApp,
+	teamHref,
 } from "./forms";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
-import { handoffOperations, runOperation } from "./operations";
+import { handoffOperations, memberOperations, runOperation } from "./operations";
+import { type EmailCode, emailCode, NOT_SENT, personStatus, readEmailCode } from "./people";
 import { connectHint } from "./projektor";
 import { ruleSentence } from "./rule-words";
 import { webhookNotice, webhookPages, webhookSection } from "./webhooks";
@@ -52,9 +53,6 @@ const DEFAULTS: Values = {
 };
 
 const css = raw(`
-.app { display: block; min-height: 44px; padding: 16px; background: #f4d320; color: #43271c; text-decoration: none; }
-.app .t { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; }
-.app .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
 ol.steps { list-style: decimal; padding-left: 1.5rem; }
 ol.steps > li { padding-left: 4px; }
 .members li { padding: 4px 0; }
@@ -63,7 +61,6 @@ ol.steps > li { padding-left: 4px; }
 .hooks span { display: block; }
 .hook-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .hook-acts .ctl { border-color: var(--ink); color: var(--ink); }
-.problem { padding: 0 8px; background: #c4122f; color: #fff; }
 main > h2 { margin-top: 32px; }
 .unregistered { margin-top: 32px; }
 .privacy .choice { margin-bottom: 12px; }
@@ -246,14 +243,6 @@ ${
 	);
 }
 
-const NOT_SENT = {
-	restricted:
-		"On the Workers Free plan, Cloudflare only delivers to addresses verified in your account. Add the address as a destination in Email Routing, then press Send a new link.",
-	failed: "Check your email settings, then press Send a new link.",
-};
-
-type EmailCode = "sent" | keyof typeof NOT_SENT;
-
 interface Notes {
 	email?: EmailCode;
 	keyProblem?: string;
@@ -325,14 +314,14 @@ function nobody(app: App): Content | "" {
 <p>${
 		app.members.length
 			? "No one on the team has confirmed their address yet. Ask them to open the link in their confirmation email. If it has expired or never arrived, press Send a new link under Members below. The old link then stops working."
-			: "No one is on this app's team. Add someone with the admin API."
+			: html`No one is on this app's team. <a href="${teamHref(app.teamId)}">Add someone to ${app.team}</a>`
 	}</p></div>`;
 }
 
 function people(app: App): Content {
 	return html`<h2>Who gets alerts</h2>
 <dl>
-<dt>Team</dt><dd>${app.team}</dd>
+<dt>Team</dt><dd><a href="${teamHref(app.teamId)}">${app.team}</a></dd>
 <dt>Environments</dt><dd>${app.environments.join(", ")}</dd>
 <dt>Alerts</dt><dd>${ruleSentence(app.mainRule)}${app.groups ? html`<br>And ${plural(app.groups, "group")} for some errors.` : ""}</dd>
 </dl>
@@ -341,8 +330,7 @@ function people(app: App): Content {
 ${
 	app.members.length
 		? html`<ul class="members">${app.members.map(
-				(m) =>
-					html`<li>${m.email}: ${m.confirmed ? "Confirmed" : "Waiting for them to confirm"}${m.confirmed ? "" : resendForm(app, m)}</li>`
+				(m) => html`<li>${m.email}: ${personStatus(m)}${m.confirmed ? "" : resendForm(app, m)}</li>`
 			)}</ul>`
 		: html`<p>No one is on this team yet.</p>`
 }
@@ -553,8 +541,7 @@ async function showSetup(
 ) {
 	const app = await getApp(ctxOf(c), serviceId);
 	if (!app) return c.html(renderMissingApp(), 404);
-	const code = c.req.query("email");
-	const email = code === "sent" || code === "restricted" || code === "failed" ? code : undefined;
+	const email = readEmailCode(c.req.query("email"));
 	const privacySaved = c.req.query("saved") === "privacy";
 	const projectSaved = c.req.query("saved") === "project";
 	const query = c.req.query();
@@ -639,14 +626,9 @@ appPages.post("/:serviceId/members/:memberId/resend", async (c) => {
 	const ctx = ctxOf(c);
 	const app = await getApp(ctx, serviceId);
 	if (!app?.members.some((m) => m.id === memberId)) return c.html(renderMissingApp(), 404);
-	const member = await updateMember(ctx, { teamId: app.teamId, memberId });
-	const confirmation = "confirmation" in member ? member.confirmation : undefined;
-	let code = "";
-	if (confirmation?.sent) code = "?email=sent";
-	else if (confirmation) {
-		code = confirmation.error === PLAN_RESTRICTED ? "?email=restricted" : "?email=failed";
-	}
-	return c.redirect(`${appHref(serviceId)}${code}`, 303);
+	const ids = { teamId: app.teamId, memberId };
+	const code = emailCode(await runOperation(memberOperations.update, ctx, ids));
+	return c.redirect(`${appHref(serviceId)}${code ? `?email=${code}` : ""}`, 303);
 });
 
 appPages.post("/:serviceId/integrations/:integrationId/keys", async (c) => {

@@ -62,6 +62,7 @@ test.describe("with nothing set up", () => {
 		{ name: "alert list", open: at("/admin/alerts"), see: "There are no alerts yet" },
 		{ name: "app list", open: at("/admin/apps"), see: "No apps are connected yet" },
 		{ name: "connect form", open: at("/admin/apps/new"), see: "First email address" },
+		{ name: "no teams", open: at("/admin/team"), see: "There are no teams yet." },
 		{ name: "no keys", open: at("/admin/keys"), see: "There are no keys." },
 		{ name: "status", open: at("/admin/status"), see: "No email has been sent yet." },
 		{ name: "key with no app", open: at("/admin/keys/new"), see: "none is connected yet" },
@@ -92,6 +93,14 @@ test.describe("with apps and alerts", () => {
 		await page.goto("/admin/alerts");
 		const first = await page.locator(".row").first().boundingBox();
 		expect(first?.y).toBeLessThan(367);
+	});
+
+	test("the menu fits on one line", async ({ page }) => {
+		await page.goto("/admin/team");
+		const links = await page.getByRole("navigation").getByRole("link").all();
+		const tops = await Promise.all(links.map(async (link) => (await link.boundingBox())?.y));
+		expect(tops).toHaveLength(4);
+		expect(new Set(tops).size).toBe(1);
 	});
 
 	scan([
@@ -390,6 +399,36 @@ test.describe("with apps and alerts", () => {
 			see: "This group doesn't exist",
 			status: 404,
 		},
+		{ name: "teams", open: at("/admin/team"), see: "Nobody gets alerts" },
+		{ name: "team", open: at("/admin/team/platform"), see: "oncall@example.com gets alerts" },
+		{ name: "team nobody confirmed on", open: at("/admin/team/shop"), see: "link has expired" },
+		{ name: "team with long names", open: at("/admin/team/long"), see: "Delete this team" },
+		{
+			name: "added to a team",
+			open: at("/admin/team/platform?added=m2&email=sent"),
+			see: "new-starter@example.com was added.",
+		},
+		{
+			name: "team member with an error",
+			open: submit("/admin/team/platform", "Add to team"),
+			see: "There is a problem",
+			status: 422,
+		},
+		{
+			name: "team name with an error",
+			open: submit("/admin/team/platform", "Rename", (page) =>
+				page.getByLabel("Team name").fill("Shop")
+			),
+			see: "already exists",
+			status: 409,
+		},
+		{
+			name: "remove the last person",
+			open: at("/admin/team/platform/members/m1/remove"),
+			see: "They are the last person",
+		},
+		{ name: "delete a team", open: at("/admin/team/long/delete"), see: "can't be undone" },
+		{ name: "team not found", open: at("/admin/team/gone"), see: "doesn't exist", status: 404 },
 		{ name: "app not found", open: at("/admin/apps/gone"), see: "doesn't exist", status: 404 },
 		{
 			name: "confirm an address",

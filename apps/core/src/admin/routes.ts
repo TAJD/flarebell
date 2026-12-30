@@ -8,6 +8,7 @@ import { keyPages } from "./keys";
 import { operations, runOperation } from "./operations";
 import { projektorPages } from "./projektor";
 import { statusBanner, statusPages } from "./status";
+import { teamPages } from "./teams";
 
 const STATUS = { GET: 200, POST: 201, PATCH: 200 } as const;
 
@@ -18,6 +19,7 @@ admin.use(requireAccess, statusBanner);
 admin.get("/", (c) => c.redirect("/admin/alerts"));
 admin.route("/alerts", alertPages);
 admin.route("/apps", appPages);
+admin.route("/team", teamPages);
 admin.route("/keys", keyPages);
 admin.route("/projektor", projektorPages);
 admin.route("/status", statusPages);

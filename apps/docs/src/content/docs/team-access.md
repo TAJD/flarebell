@@ -61,8 +61,7 @@ need no change in Flarebell.
 2. **On the Workers Free plan, verify the address** as in
    [step 4 of Deploy](/flarebell/deploy/#4-set-up-email). Cloudflare's email goes to the whole
    group, and one person opens it.
-3. **Add the address to the team**: when you [connect an app](/flarebell/connect/#use-the-dashboard-form)
-   with a new team, or with the [admin API](/flarebell/admin-api/) for a team you have.
+3. **Add the address to the team**, on [the team's page](/flarebell/connect/#change-who-gets-alerts).
 4. **Confirm it.** Flarebell emails the group a link. One person opens it and presses **Confirm
    my address**, which confirms it for everyone.
 5. **Send a test email** from an app's page, and ask someone in the group if it arrived. **Sent**

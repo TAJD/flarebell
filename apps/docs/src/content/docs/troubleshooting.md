@@ -30,7 +30,8 @@ is that the address is not a verified destination: on the Workers Free plan, a s
 address you haven't verified fails with `E_RECIPIENT_PLAN_RESTRICTED`. Add the address as in
 [step 4 of Deploy](/flarebell/deploy/#4-set-up-email).
 
-The link works for 7 days. After that, send a new one.
+The link works for 7 days. After that, the app's page and the team's page say **Their link has
+expired**, and the person sees "This link no longer works". Press **Send a new link**.
 
 ## The test email never arrives
 
@@ -57,9 +58,9 @@ The Apps list and an app's page say **Nobody gets alerts** when no one on the ap
 confirmed their address, so no alert can be emailed. Every app of that team is affected.
 
 - If someone is waiting to confirm, ask them to open the link in their confirmation email.
-  If it has expired or never arrived, open the app's page and press **Send a new link** beside
+  If it has expired or never arrived, open the team's page and press **Send a new link** beside
   their address. The old link then stops working.
-- If no one is on the team, add someone with the [admin API](/flarebell/admin-api/).
+- If no one is on the team, [add someone](/flarebell/connect/#change-who-gets-alerts).
 
 ## An error happened but no email came
 

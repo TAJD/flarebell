@@ -39,6 +39,8 @@ export const formText = (body: Record<string, unknown>, name: string, fallback =
 
 export const appHref = (id: string) => `/admin/apps/${encodeURIComponent(id)}`;
 
+export const teamHref = (id: string) => `/admin/team/${encodeURIComponent(id)}`;
+
 export const renderMissingApp = (): Content =>
 	shell({
 		title: "App not found",

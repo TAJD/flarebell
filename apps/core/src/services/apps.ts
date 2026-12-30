@@ -1,7 +1,9 @@
-import type { IntegrationKeyRow, IntegrationRow, ServiceRow, TeamMemberRow } from "../db/schema";
+import type { IntegrationKeyRow, IntegrationRow, ServiceRow } from "../db/schema";
 import { DEFAULT_RULE } from "../rules-cache";
 import type { ServiceCtx } from "./context";
+import { teamPeople } from "./members";
 import { isMainRule, listRules } from "./rules";
+import { PAGE_LIMIT } from "./team-pages";
 import { listTeams } from "./teams";
 import { listWebhooks } from "./webhooks";
 
@@ -98,11 +100,6 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 			last_heard_at: number | null;
 		}>();
 	if (!service) return null;
-	const members = await env.DB.prepare(
-		"SELECT id, email, verified_at FROM team_members WHERE org_id = ? AND team_id = ? ORDER BY email"
-	)
-		.bind(orgId, service.team_id)
-		.all<Pick<TeamMemberRow, "id" | "email" | "verified_at">>();
 	const integration = await env.DB.prepare(
 		"SELECT id FROM integrations WHERE org_id = ? AND service_id = ? ORDER BY created_at, rowid LIMIT 1"
 	)
@@ -132,11 +129,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		mainRule: mainRule ?? DEFAULT_RULE,
 		groups: rules.length - (mainRule ? 1 : 0),
 		lastHeardAt: service.last_heard_at,
-		members: members.results.map((m) => ({
-			id: m.id,
-			email: m.email,
-			confirmed: m.verified_at !== null,
-		})),
+		members: await teamPeople(ctx, service.team_id, PAGE_LIMIT),
 		integration: integration && { ...integration, keys },
 		lastTest: await latestTest(ctx, serviceId),
 	};
