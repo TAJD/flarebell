@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { TeamMemberRow } from "../db/schema";
 import type { Env } from "../env";
 import { createNotifier, describeError } from "../notifier/email";
-import { sendOpenAlerts } from "../notifier/index";
+import { sendAdded, sendOpenAlerts } from "../notifier/index";
 import { renderConfirmation } from "../notifier/render";
 import { reportSelf } from "../notifier/self";
 import { audit, now, type ServiceCtx } from "./context";
@@ -52,31 +52,50 @@ export async function newToken() {
 	return { token, hash: await sha256(token), expiresAt: now() + CONFIRM_WITHIN_SEC };
 }
 
-export async function deliverConfirmation(
-	env: Env,
-	to: string,
-	team: string,
-	token: string
-): Promise<"restricted" | "failed" | null> {
-	const link = new URL(`/verify/${token}`, env.PUBLIC_URL).href;
+async function deliver(email: Promise<void>): Promise<"sent" | "restricted" | "failed"> {
 	try {
-		await createNotifier(env).send({ to, ...renderConfirmation(team, link) });
-		return null;
+		await email;
+		return "sent";
 	} catch (err) {
-		console.error("sending a confirmation failed", { err: describeError(err) });
+		console.error("emailing a team member failed", { err: describeError(err) });
 		return (err as { code?: string }).code === "E_RECIPIENT_PLAN_RESTRICTED"
 			? "restricted"
 			: "failed";
 	}
 }
 
-async function sendConfirmation(env: Env, to: string, team: string, token: string) {
-	const failure = await deliverConfirmation(env, to, team, token);
-	if (!failure) return { sent: true };
-	return {
-		sent: false,
-		error: failure === "restricted" ? PLAN_RESTRICTED : "The confirmation email could not be sent.",
-	};
+const deliverConfirmation = (env: Env, to: string, team: string, token: string) =>
+	deliver(
+		createNotifier(env).send({
+			to,
+			...renderConfirmation(team, new URL(`/verify/${token}`, env.PUBLIC_URL).href),
+		})
+	);
+
+/** "already" and "untold" are for someone who confirmed on another team: emailed about it, or not. */
+export async function emailNewMember(
+	{ env, orgId }: ServiceCtx,
+	{ memberId, email, team, token }: { memberId: string; email: string; team: string; token: string }
+) {
+	const confirmed = await env.DB.prepare(
+		"SELECT 1 FROM team_members WHERE org_id = ? AND id = ? AND verified_at IS NOT NULL"
+	)
+		.bind(orgId, memberId)
+		.first();
+	if (!confirmed) return deliverConfirmation(env, email, team, token);
+	const outcome = await deliver(sendAdded(env, orgId, { memberId, email, team }));
+	return outcome === "sent" ? "already" : "untold";
+}
+
+function emailResult(outcome: Awaited<ReturnType<typeof emailNewMember>>) {
+	if (outcome === "already") return { welcome: { sent: true } };
+	if (outcome === "untold") {
+		return { welcome: { sent: false, error: "The email that tells them could not be sent." } };
+	}
+	if (outcome === "sent") return { confirmation: { sent: true } };
+	const error =
+		outcome === "restricted" ? PLAN_RESTRICTED : "The confirmation email could not be sent.";
+	return { confirmation: { sent: false, error } };
 }
 
 export const memberStatements = (
@@ -86,8 +105,10 @@ export const memberStatements = (
 ) => [
 	ctx.env.DB.prepare(
 		`INSERT INTO team_members
-			(id, org_id, team_id, email, created_at, verify_token_hash, verify_expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+			(id, org_id, team_id, email, created_at, verify_token_hash, verify_expires_at, verified_at)
+		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+			(SELECT ?5 FROM team_members
+			WHERE org_id = ?2 AND email = ?4 AND verified_at IS NOT NULL LIMIT 1))`
 	).bind(memberId, ctx.orgId, teamId, email, now(), hash, expiresAt),
 	audit(ctx, "member.add", memberId, { teamId, email }),
 ];
@@ -142,8 +163,8 @@ export async function addMember(ctx: ServiceCtx, { teamId, email }: z.output<typ
 		ctx.env.DB.batch(memberStatements(ctx, { memberId, teamId, email }, { hash, expiresAt })),
 		ALREADY_MEMBER
 	);
-	const confirmation = await sendConfirmation(ctx.env, email, team.name, token);
-	return { ...(await getMember(ctx, { teamId, memberId })), confirmation };
+	const outcome = await emailNewMember(ctx, { memberId, email, team: team.name, token });
+	return { ...(await getMember(ctx, { teamId, memberId })), ...emailResult(outcome) };
 }
 
 /** Sends a new link, unless the person has confirmed already. */
@@ -182,8 +203,8 @@ export async function updateMember(
 			"A link was sent to this person less than a minute ago, and it still works. Send a new one a minute after it."
 		);
 	}
-	const confirmation = await sendConfirmation(env, email, team.name, token);
-	return { ...(await getMember(ctx, { teamId, memberId })), confirmation };
+	const outcome = await deliverConfirmation(env, email, team.name, token);
+	return { ...(await getMember(ctx, { teamId, memberId })), ...emailResult(outcome) };
 }
 
 export async function removeMember(ctx: ServiceCtx, ids: z.output<typeof MemberId>) {
@@ -219,23 +240,34 @@ export async function findInvitation(env: Env, token: string) {
 	return row;
 }
 
+/** Confirms the address on every team that waits for it, so that nobody has to confirm twice. */
 export async function confirmMember(env: Env, token: string) {
 	const invitation = await findInvitation(env, token);
-	if (invitation.verified_at === null) {
-		const { id, org_id: orgId, email } = invitation;
-		const [confirmed] = await env.DB.batch([
-			env.DB.prepare(
-				"UPDATE team_members SET verified_at = ? WHERE org_id = ? AND id = ? AND verify_token_hash = ? AND verified_at IS NULL"
-			).bind(now(), orgId, id, await sha256(token)),
-			audit({ env, orgId, actor: email }, "member.confirm", id),
-		]);
-		// Two presses can both get here; only the one that changed the row sends.
-		if (confirmed.meta.changes > 0) {
-			try {
-				await sendOpenAlerts(env, orgId, id);
-			} catch (err) {
-				await reportSelf(env, "notifier", err);
-			}
+	const { org_id: orgId, email } = invitation;
+	const at = now();
+	const waiting = `org_id = ?1 AND email = ?2 AND verified_at IS NULL AND EXISTS (
+		SELECT 1 FROM team_members WHERE org_id = ?1 AND verify_token_hash = ?3 AND verified_at IS NULL)`;
+	const hash = await sha256(token);
+	// Two presses can both get here; only the one that changes the rows writes and sends.
+	const [, confirmed] = await env.DB.batch<{ id: string }>([
+		env.DB.prepare(
+			`INSERT INTO audit_log (id, org_id, actor, action, target, detail_json, at)
+			SELECT lower(hex(randomblob(16))), org_id, email, 'member.confirm', id, '{}', ?4
+			FROM team_members WHERE ${waiting}`
+		).bind(orgId, email, hash, at),
+		env.DB.prepare(`UPDATE team_members SET verified_at = ?4 WHERE ${waiting} RETURNING id`).bind(
+			orgId,
+			email,
+			hash,
+			at
+		),
+	]);
+	const memberIds = confirmed.results.map(({ id }) => id);
+	if (memberIds.length > 0) {
+		try {
+			await sendOpenAlerts(env, orgId, memberIds);
+		} catch (err) {
+			await reportSelf(env, "notifier", err);
 		}
 	}
 	return invitation;

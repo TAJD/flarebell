@@ -3,7 +3,7 @@ import { clearServiceConfig } from "../rules-cache";
 import { now, type ServiceCtx } from "./context";
 import { ConflictError, type FieldIssue, ValidationError } from "./errors";
 import { integrationStatements } from "./integrations";
-import { deliverConfirmation, EmailAddress, memberStatements, newToken } from "./members";
+import { EmailAddress, emailNewMember, memberStatements, newToken } from "./members";
 import { CreateRule, ruleStatements } from "./rules";
 import { CreateService, serviceStatements } from "./services";
 import { teamStatements } from "./teams";
@@ -67,19 +67,16 @@ export async function connectApp(ctx: ServiceCtx, form: ConnectForm) {
 	const creating = input.team === NEW_TEAM;
 	const teamId = creating ? crypto.randomUUID() : input.team;
 	const statements: D1PreparedStatement[] = [];
-	let confirmation: { email: string; token: string } | undefined;
+	let member: { memberId: string; email: string; token: string } | undefined;
 
 	if (creating) {
 		const email = EmailAddress.parse(input.email);
 		const { token, hash, expiresAt } = await newToken();
-		confirmation = { email, token };
+		const memberId = crypto.randomUUID();
+		member = { memberId, email, token };
 		statements.push(
 			...teamStatements(ctx, teamId, input.teamName, at),
-			...memberStatements(
-				ctx,
-				{ memberId: crypto.randomUUID(), teamId, email },
-				{ hash, expiresAt }
-			)
+			...memberStatements(ctx, { memberId, teamId, email }, { hash, expiresAt })
 		);
 	} else {
 		const team = await ctx.env.DB.prepare("SELECT 1 FROM teams WHERE org_id = ? AND id = ?")
@@ -119,8 +116,6 @@ export async function connectApp(ctx: ServiceCtx, form: ConnectForm) {
 		throw new ConnectConflict("teamName", "A team with this name already exists");
 	}
 	await clearServiceConfig(ctx.env, input.name, ctx.orgId);
-	const emailFailure = confirmation
-		? await deliverConfirmation(ctx.env, confirmation.email, input.teamName, confirmation.token)
-		: null;
-	return { serviceId, emailFailure };
+	const email = member ? await emailNewMember(ctx, { ...member, team: input.teamName }) : null;
+	return { serviceId, email };
 }

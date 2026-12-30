@@ -187,6 +187,16 @@ with no new errors gets one reminder a day, unless it's about to resolve itself.
 - [`hourlyCap`](/flarebell/alert-settings/) still applies, and environments that don't send email
   get no reminders.
 
+## What someone new to a team is emailed
+
+Alerts that opened before someone joined aren't sent to them again one by one. They get one email
+that lists the ones still open:
+
+- **When they confirm their address,** if any alert is open. If they were waiting on several teams,
+  the email covers them all.
+- **When they're added and had [already confirmed](/flarebell/connect/#who-has-to-confirm)** for another
+  team. This email always comes, because it also says which team they were added to, and its apps.
+
 ## How long error details are kept
 
 Flarebell keeps a sample of some errors: the message, the stack trace and what else the app

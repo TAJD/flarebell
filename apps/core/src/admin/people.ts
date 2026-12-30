@@ -16,17 +16,29 @@ export const NOT_SENT = {
 	soon: "A link was sent less than a minute ago, and it still works. If it doesn't arrive, wait a minute, then press Send a new link.",
 };
 
-export type EmailCode = "sent" | keyof typeof NOT_SENT;
+const STARTED =
+	"Their alerts start now, because they've already confirmed this address for another team.";
+export const ALREADY_CONFIRMED = {
+	already: `${STARTED} We emailed them to say so.`,
+	untold: `${STARTED} The email that tells them could not be sent, so let them know, and check your email settings.`,
+};
 
-export const readEmailCode = (code: string | undefined): EmailCode | undefined =>
-	code === "sent" || Object.hasOwn(NOT_SENT, code ?? "") ? (code as EmailCode) : undefined;
+export type EmailCode = "sent" | keyof typeof NOT_SENT | keyof typeof ALREADY_CONFIRMED;
+
+export const readEmailCode = (code = ""): EmailCode | undefined =>
+	code === "sent" || Object.hasOwn({ ...NOT_SENT, ...ALREADY_CONFIRMED }, code)
+		? (code as EmailCode)
+		: undefined;
+
+type Sent = { sent: boolean; error?: string };
 
 /** Undefined when no email was needed, because the address was confirmed already. */
 export function emailCode(result: object): EmailCode | undefined {
-	if (!("confirmation" in result)) return undefined;
-	const { sent, error } = result.confirmation as { sent: boolean; error?: string };
-	if (sent) return "sent";
-	return error === PLAN_RESTRICTED ? "restricted" : "failed";
+	const { confirmation, welcome } = result as { confirmation?: Sent; welcome?: Sent };
+	if (welcome) return welcome.sent ? "already" : "untold";
+	if (!confirmation) return undefined;
+	if (confirmation.sent) return "sent";
+	return confirmation.error === PLAN_RESTRICTED ? "restricted" : "failed";
 }
 
 export async function sendNewLink(

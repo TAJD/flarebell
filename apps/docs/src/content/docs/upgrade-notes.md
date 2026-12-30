@@ -37,6 +37,9 @@ namespace_id = "1002"
   `client.ts` again to get it.
 - A new **Teams** page shows [who gets alerts](/flarebell/connect/#change-who-gets-alerts), and is where
   you add and remove people. It says when a confirmation link has expired.
+- Someone who has confirmed for one team
+  [doesn't confirm again for another](/flarebell/connect/#who-has-to-confirm). Anyone already waiting
+  when you upgrade still has to press the button in their email.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See

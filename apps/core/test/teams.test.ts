@@ -283,6 +283,25 @@ describe("adding someone", () => {
 		expect(resent).toContain(advice);
 	});
 
+	it("says when their alerts start now, and why", async () => {
+		await seedService("known");
+		await seedMember("a@x.test", { service: "known" });
+		const text = await follow(`${TEAM}/members`, { email: "a@x.test" });
+		expect(text).toContain(
+			"a@x.test was added. Their alerts start now, because they&#39;ve already"
+		);
+		expect(text).toContain("We emailed them to say so.");
+		expect(text).toContain("a@x.test gets alerts for shop.");
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const send = () => Promise.reject(new Error("secret"));
+		await seedService("third");
+		const { location } = await post("/admin/team/team-third/members", { email: "a@x.test" }, {
+			...env,
+			EMAIL: { send },
+		} as unknown as Env);
+		expect((await get(location as string)).text).toContain("so let them know");
+	});
+
 	it("sends no link to someone who has confirmed", async () => {
 		await seedMember("a@x.test", { service: "shop" });
 		const text = await follow(`${TEAM}/members/${await memberId("a@x.test")}/resend`);

@@ -24,7 +24,14 @@ import {
 } from "./forms";
 import { type Content, formGuards, pageHeaders, shell, time } from "./layout";
 import { handoffOperations, runOperation } from "./operations";
-import { type EmailCode, NOT_SENT, personStatus, readEmailCode, sendNewLink } from "./people";
+import {
+	ALREADY_CONFIRMED,
+	type EmailCode,
+	NOT_SENT,
+	personStatus,
+	readEmailCode,
+	sendNewLink,
+} from "./people";
 import { connectHint } from "./projektor";
 import { ruleSentence } from "./rule-words";
 import { webhookNotice, webhookPages, webhookSection } from "./webhooks";
@@ -255,6 +262,9 @@ interface Notes {
 
 function emailNotice(code: EmailCode | undefined): Content | "" {
 	if (!code) return "";
+	if (code === "already" || code === "untold") {
+		return html`<div class="notice" role="status"><h2>Already confirmed</h2><p>${ALREADY_CONFIRMED[code]}</p></div>`;
+	}
 	return code === "sent"
 		? html`<div class="notice" role="status"><h2>Confirmation email sent</h2><p>If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.</p></div>`
 		: html`<div class="notice"><h2>Confirmation email not sent</h2><p>${code === "soon" ? "" : "The confirmation email could not be sent. "}${NOT_SENT[code]}</p></div>`;
@@ -513,8 +523,11 @@ appPages.post("/", async (c) => {
 		FIELDS.map((field) => [field, formText(body, field, field === "team" ? NEW_TEAM : "")])
 	) as Values;
 	try {
-		const { serviceId, emailFailure } = await connectApp(ctx, values);
-		return c.redirect(`${appHref(serviceId)}${emailFailure ? `?email=${emailFailure}` : ""}`, 303);
+		const { serviceId, email } = await connectApp(ctx, values);
+		return c.redirect(
+			`${appHref(serviceId)}${email && email !== "sent" ? `?email=${email}` : ""}`,
+			303
+		);
 	} catch (err) {
 		const problems: Problems = {};
 		let status: 409 | 422 = 422;

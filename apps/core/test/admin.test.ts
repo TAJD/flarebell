@@ -309,6 +309,113 @@ describe("members", () => {
 		expect(await res.text()).toContain("confirmed");
 	});
 
+	describe("someone who has confirmed on another team", () => {
+		const confirmed = async (email: string) => {
+			const team = await createTeam();
+			const { body } = await api("POST", `/teams/${team.id}/members`, { email });
+			await request(await confirmationPath(email), { method: "POST" });
+			await emails.reset();
+			return `/teams/${team.id}/members/${body.id}`;
+		};
+
+		it("gets alerts at once, and one email that also lists the open ones", async () => {
+			await confirmed("known@x.test");
+			const service = await createService();
+			await seedIncident(service.id, "open", "Open <one>");
+			const { status, body } = await api("POST", `/teams/${service.teamId}/members`, {
+				email: "Known@x.test",
+			});
+			expect(status).toBe(201);
+			expect(body).toMatchObject({ verifiedAt: expect.any(Number), welcome: { sent: true } });
+			expect(body).not.toHaveProperty("confirmation");
+
+			const sent = await emails.sent();
+			expect(sent.map((email) => email.to)).toEqual(["known@x.test"]);
+			expect(sent[0].subject).toMatch(/^You've been added to team-/);
+			expect(sent[0].text).toContain(`Its apps: ${service.name}.`);
+			expect(sent[0].text).toContain("1 alert is already open:");
+			expect(sent[0].text).toContain("Open <one>");
+			expect(sent[0].text).not.toContain("/verify/");
+			expect(sent[0].html).toContain("Open &#60;one&#62;");
+		});
+
+		it("is told how many more apps and alerts there are when there are many", async () => {
+			await confirmed("busy@x.test");
+			const service = await createService();
+			for (let i = 0; i < 6; i++) {
+				await api("POST", "/services", { name: name("more"), teamId: service.teamId });
+			}
+			await env.DB.prepare(
+				`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60)
+				INSERT INTO incidents (id, org_id, service_id, environment, fingerprint, title, state,
+					count, first_seen_at, last_seen_at, updated_at)
+				SELECT ?1 || i, 'default', ?1, 'production', 'f' || i, 'T', 'open', 7, 1, 1, 1 FROM n`
+			)
+				.bind(service.id)
+				.run();
+			await api("POST", `/teams/${service.teamId}/members`, { email: "busy@x.test" });
+			const [{ text }] = await emails.sent();
+			expect(text).toContain("and 2 more.");
+			expect(text.match(/\/admin\/alerts\//g)).toHaveLength(50);
+			expect(text).toContain("And 10 more.");
+		});
+
+		it("has to confirm again once they are on no team, or if only another org knows them", async () => {
+			const member = await confirmed("left@x.test");
+			await api("DELETE", member);
+			await env.DB.batch([
+				env.DB.prepare(
+					"INSERT INTO teams (id, org_id, name, created_at, updated_at) VALUES ('t-far', 'far', 'Far', 1, 1)"
+				),
+				env.DB.prepare(
+					`INSERT INTO team_members (id, org_id, team_id, email, verified_at, created_at)
+					VALUES ('m-far', 'far', 't-far', 'left@x.test', 1, 1)`
+				),
+			]);
+			const team = await createTeam();
+			const { body } = await api("POST", `/teams/${team.id}/members`, { email: "left@x.test" });
+			expect(body).toMatchObject({ verifiedAt: null, confirmation: { sent: true } });
+		});
+
+		it("still gets alerts when the email that says so fails", async () => {
+			vi.spyOn(console, "error").mockImplementation(() => {});
+			await confirmed("untold@x.test");
+			const team = await createTeam();
+			const { body } = await api(
+				"POST",
+				`/teams/${team.id}/members`,
+				{ email: "untold@x.test" },
+				failWith("E_DELIVERY_FAILED")
+			);
+			expect(body).toMatchObject({
+				verifiedAt: expect.any(Number),
+				welcome: { sent: false, error: "The email that tells them could not be sent." },
+			});
+		});
+	});
+
+	it("confirms once for every team that waits, with one email about them all", async () => {
+		const [one, two] = [await createService(), await createService()];
+		await seedIncident(one.id, "open", "First team's");
+		await seedIncident(two.id, "open", "Second team's");
+		const first = await joinTeam(one.teamId, "both@x.test");
+		const { body } = await api("POST", `/teams/${two.teamId}/members`, { email: "both@x.test" });
+		const other = await joinTeam(one.teamId, "someone-else@x.test");
+		await Promise.all([request(first, { method: "POST" }), request(first, { method: "POST" })]);
+
+		const member = await api("GET", `/teams/${two.teamId}/members/${body.id}`);
+		expect(member.body.verifiedAt).toEqual(expect.any(Number));
+		expect(await auditFor(body.id)).toEqual([
+			{ actor: ADMIN, action: "member.add" },
+			{ actor: "both@x.test", action: "member.confirm" },
+		]);
+		const sent = await emails.sent();
+		expect(sent.map((email) => email.to)).toEqual(["both@x.test"]);
+		expect(sent[0].text).toContain("First team's");
+		expect(sent[0].text).toContain("Second team's");
+		expect(await (await request(other)).text()).toContain("Get error alerts by email?");
+	});
+
 	it("turns away a link that is unknown, expired or replaced", async () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		const team = await createTeam();

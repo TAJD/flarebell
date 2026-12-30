@@ -27,6 +27,8 @@ curl -X POST "$FB/teams" \
 Add a member, which you can also do [in the dashboard](/flarebell/connect/#change-who-gets-alerts).
 The response has a `confirmation` field: if it says `"sent": false`, read its
 `error`. To send a new link, `PATCH` the member with an empty body `{}`, at most once a minute.
+If the address is confirmed on another team, there is no link: `verifiedAt` is set at once, and the
+response has a `welcome` field instead, which says if the email that tells them was sent.
 A member's address can't be changed: see
 [how to change it safely](/flarebell/connect/#change-who-gets-alerts).
 

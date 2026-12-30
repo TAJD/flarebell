@@ -2,12 +2,12 @@
 
 import { type Context, Hono } from "hono";
 import { html, raw } from "hono/html";
+import { nameList } from "../name-list";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
 import type { Person } from "../services/members";
 import {
 	getTeamDetails,
 	listTeamSummaries,
-	NAMES_SHOWN,
 	PAGE_LIMIT,
 	type TeamDetails,
 } from "../services/team-pages";
@@ -24,7 +24,14 @@ import {
 } from "./forms";
 import { type Content, formGuards, pageHeaders, shell } from "./layout";
 import { memberOperations, runOperation, teamOperations } from "./operations";
-import { emailCode, NOT_SENT, personStatus, readEmailCode, sendNewLink } from "./people";
+import {
+	ALREADY_CONFIRMED,
+	emailCode,
+	NOT_SENT,
+	personStatus,
+	readEmailCode,
+	sendNewLink,
+} from "./people";
 
 const NAME_MAX = 100;
 
@@ -39,13 +46,6 @@ main > h2 { margin-top: 32px; }
 `);
 
 const page = (title: string, content: Content) => shell({ title, active: "teams", css, content });
-
-const conjunction = new Intl.ListFormat("en-GB");
-
-function nameList(names: string[], total = names.length): string {
-	const more = total - NAMES_SHOWN;
-	return conjunction.format(more > 0 ? [...names.slice(0, NAMES_SHOWN), `${more} more`] : names);
-}
 
 const limited = (rows: unknown[], what: string): Content | "" =>
 	rows.length < PAGE_LIMIT
@@ -98,6 +98,9 @@ function notice({ people }: TeamDetails, query: Record<string, string>): Content
 			return said(
 				html`${sent} If it doesn't arrive, check Junk and, on Microsoft 365, quarantine.`
 			);
+		}
+		if (code === "already" || code === "untold") {
+			return said(html`${done}. ${ALREADY_CONFIRMED[code]}`);
 		}
 		if (code === "soon") return said(html`${NOT_SENT.soon}`);
 		if (code) {
@@ -168,7 +171,7 @@ ${limited(team.people, "people")}
 <form class="stack" method="post" action="${teamHref(team.id)}/members" novalidate>
 <div class="field">
 <label for="email">Email address</label>
-<p class="hint" id="email-hint">They must confirm by email before they get alerts. To reach a whole group, add its shared address.</p>
+<p class="hint" id="email-hint">They must confirm by email before they get alerts, unless they already have for another team. To reach a whole group, add its shared address.</p>
 ${fieldError("email", problems.email)}
 <input type="email" id="email" name="email" value="${refused?.field === "email" ? refused.typed : ""}" autocomplete="off" spellcheck="false" ${describedBy("email", problems.email)}>
 </div>
