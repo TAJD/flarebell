@@ -1,7 +1,7 @@
 // Writes the settings and the made-up alerts for a public, read-only demo of Flarebell.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { demoData } from "./demo-data.ts";
+import { demoData } from "./demo-data.mts";
 
 const KEYS = ["accountId", "hostname", "databaseId"];
 const NAME = "flarebell-demo";

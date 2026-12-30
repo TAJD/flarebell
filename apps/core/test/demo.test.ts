@@ -1,7 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { ErrorEventSchema } from "@flarebell/shared";
 import { beforeAll, describe, expect, it } from "vitest";
-import { demoData } from "../../../scripts/release-assets/demo-data";
+import { demoData } from "../../../scripts/release-assets/demo-data.mjs";
 import { DEMO_OPERATIONS } from "../src/admin/demo";
 import * as declared from "../src/admin/operations";
 import { admin } from "../src/admin/routes";

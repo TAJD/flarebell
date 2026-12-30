@@ -1,4 +1,4 @@
-import { demoData } from "../../../../scripts/release-assets/demo-data";
+import { demoData } from "../../../../scripts/release-assets/demo-data.mjs";
 import type { Env } from "../../src/env";
 import { expect, freshData, test } from "./fixtures";
 import { at, scan } from "./scan";

@@ -29,7 +29,7 @@ const read = (file: string) => readFileSync(join(dir, file), "utf8");
 
 beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), "flarebell-demo-"));
-	for (const file of ["demo.mjs", "demo-data.ts"]) {
+	for (const file of ["demo.mjs", "demo-data.mts"]) {
 		copyFileSync(join(ROOT, "scripts", "release-assets", file), join(dir, file));
 	}
 	const made = spawnSync(
@@ -50,6 +50,7 @@ describe("demo.mjs", () => {
 	it("writes settings that can't send email, take errors or run on a schedule", () => {
 		const result = run(VALUES);
 		expect(result.status, result.stderr).toBe(0);
+		expect(result.stderr).toBe("");
 		const config = JSON.parse(read("wrangler.json"));
 		expect(config).toMatchObject({
 			name: "flarebell-demo",
