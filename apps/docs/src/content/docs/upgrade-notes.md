@@ -6,9 +6,9 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
-## Next version
+## v0.6.0
 
-**What you must do:** the usual upgrade, which includes a database migration. If you deploy
+**What you must do:** the usual upgrade, which includes database migrations. If you deploy
 with your own `wrangler.production.toml`, also add this to it, which limits each API key to 60
 requests a minute. Without it the API still works, with no limit.
 

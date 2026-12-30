@@ -12,7 +12,7 @@ const NOBODY = "Nobody gets alerts";
 let token: string;
 
 async function call(
-	method: "GET" | "POST",
+	method: "GET" | "HEAD" | "POST",
 	path: string,
 	{
 		form = {} as Record<string, string>,
@@ -403,6 +403,16 @@ describe("renaming and deleting", () => {
 });
 
 describe("a form's address and other sites", () => {
+	it("changes nothing for a HEAD request, which Hono sends to the GET handler", async () => {
+		await seedMember("a@x.test", { service: "shop" });
+		const remove = `${TEAM}/members/${await memberId("a@x.test")}/remove`;
+		expect((await call("HEAD", remove)).status).toBe(200);
+		await env.DB.prepare("DELETE FROM services").run();
+		expect((await call("HEAD", `${TEAM}/delete`)).status).toBe(200);
+		expect(await members()).toEqual(["a@x.test"]);
+		expect(await audits()).toEqual([]);
+	});
+
 	it.each(["members", "rename", "members/x/resend"])(
 		"leads from /%s to the team's page",
 		async (path) => {

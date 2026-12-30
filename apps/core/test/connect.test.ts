@@ -1226,6 +1226,14 @@ describe("removing an app", () => {
 		expect(await count("services")).toBe(1);
 	});
 
+	it("changes nothing for a HEAD request, which Hono sends to the GET handler", async () => {
+		const app = await connect();
+		for (const page of ["settings", "remove"]) {
+			expect((await call("HEAD", `/admin/apps/${app.id}/${page}`)).res.status).toBe(200);
+		}
+		expect(await count("services")).toBe(1);
+	});
+
 	it("deletes it, records who did it and keeps the team", async () => {
 		const app = await outside();
 		const { res } = await post(`/admin/apps/${app.id}/remove`, {});
