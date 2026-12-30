@@ -24,7 +24,8 @@ curl -X POST "$FB/teams" \
   -d '{"name": "Platform"}'
 ```
 
-Add a member. The response has a `confirmation` field: if it says `"sent": false`, read its
+Add a member, which you can also do [in the dashboard](/flarebell/connect/#change-who-gets-alerts).
+The response has a `confirmation` field: if it says `"sent": false`, read its
 `error`. To send a new link, `PATCH` the member with an empty body `{}`.
 
 ```bash

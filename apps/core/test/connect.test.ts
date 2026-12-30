@@ -586,7 +586,7 @@ describe("security", () => {
 			expect(res.headers.get("Cache-Control")).toBe("no-store");
 			expect(text).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
 			expect(text).toContain(
-				'<img src="/favicon.svg" alt="" width="32" height="32">Flarebell</span>'
+				'<img src="/favicon.svg" alt="" width="32" height="32"><span class="word">Flarebell</span>'
 			);
 			expect(text).not.toContain("<script");
 			expect(text.match(/<h1>/g)).toHaveLength(1);
@@ -650,7 +650,7 @@ describe("the setup page", () => {
 		const { res, text } = await get(`/admin/apps/${id}`);
 		expect(res.status).toBe(200);
 		expect(text).toContain("<h1>my-api</h1>");
-		expect(text).toContain("<dt>Team</dt><dd>Platform</dd>");
+		expect(text).toContain(">Platform</a></dd>");
 		expect(text).toContain("<dt>Alerts</dt><dd>Alerts on the first error.");
 		expect(text).toContain("oncall@example.test: Waiting for them to confirm");
 		expect(text).toContain("check Junk and, on Microsoft 365, quarantine");

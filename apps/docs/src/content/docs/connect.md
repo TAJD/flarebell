@@ -9,7 +9,7 @@ deploy fails.
 
 An app is anything that reports its errors to Flarebell. Connecting one has two parts:
 
-1. Register it in Flarebell, with the dashboard form or the [admin API](/flarebell/admin-api/).
+1. Register it in Flarebell, with the dashboard form, or from a script with the [admin API](/flarebell/admin-api/).
 2. Make the app report its errors, with the [Hono middleware](/flarebell/send-hono/) or the [HTTP API](#send-errors-over-the-http-api). The HTTP API has a ready-made [TypeScript client](/flarebell/send-typescript/).
 
 Which one fits your app is on [Supported languages](/flarebell/languages/). Once it is connected,
@@ -30,6 +30,8 @@ Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in:
 - **When to alert.** **On the first error**, or **After 5 of the same error in 5 minutes**.
   [Alert settings](/flarebell/alert-settings/) explains both.
 
+To add more people to a team, or remove someone, see [Change who gets alerts](#change-who-gets-alerts).
+
 When you press **Connect app**, you get a setup page with the steps for your app, filled in.
 Those steps are the same as the ones in these docs.
 
@@ -38,6 +40,23 @@ To email a whole group, or link to Flarebell from your app, see
 
 If the confirmation email doesn't arrive, see
 [Troubleshooting](/flarebell/troubleshooting/#the-confirmation-email-never-arrives).
+
+## Change who gets alerts
+
+A team gets the alerts of all its apps. Open **Teams** in the dashboard's menu, or follow the team's
+name on an app's page. The team's page starts with who gets alerts for which apps. There you can:
+
+- **Add someone.** They get a confirmation link, which works for 7 days, and get no alerts until they
+  confirm. To reach a whole group, add its shared address.
+- **Send a new link** to someone who hasn't confirmed.
+- **Remove someone.** Flarebell first says which apps that affects, and warns you if nobody would be
+  left to get their alerts.
+- **Rename** the team, or delete it once it has no apps. Deleting it also deletes its webhooks.
+
+To change someone's address, add the new one, wait until the page says that it gets alerts, then
+remove the old one. That way no alert is missed.
+
+From a script, use the [admin API](/flarebell/admin-api/).
 
 ## Report errors from a Hono Worker
 

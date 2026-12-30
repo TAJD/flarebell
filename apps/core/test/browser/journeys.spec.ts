@@ -32,13 +32,12 @@ async function connectApp(page: Page) {
 	await expect(page.getByText("first@example.com: Waiting for them to confirm")).toBeVisible();
 }
 
-// No page adds a member to a team that exists; the app's page sends the admin to the API.
 async function addMember(page: Page, email: string) {
-	const { teams } = await (await page.request.get("/admin/teams")).json();
-	const added = await page.request.post(`/admin/teams/${teams[0].id}/members`, {
-		data: { email },
-	});
-	expect(added.status()).toBe(201);
+	await page.getByLabel("Email address").fill(email);
+	await page.keyboard.press("Enter");
+	const notice = page.getByRole("status");
+	await expect(notice).toContainText(`${email} was added.`);
+	await expect(notice).toBeFocused();
 }
 
 test.beforeAll(({ server }) => freshData(server));
@@ -48,12 +47,28 @@ test("connect an app, add a team member, then handle its first alert", async ({ 
 
 	await test.step("add a team member, who confirms their address", async () => {
 		const setup = page.url().split("?")[0];
+		await page.getByRole("link", { name: "Payments" }).click();
 		await addMember(page, "second@example.com");
 		await page.goto(await confirmationLink(server, "second@example.com"));
 		await press(page, "Confirm my address");
 		await expect(page.getByText("You're confirmed")).toBeVisible();
 		await page.goto(setup);
 		await expect(page.getByText("second@example.com: Confirmed")).toBeVisible();
+	});
+
+	await test.step("remove someone by keyboard, after being asked", async () => {
+		const setup = page.url();
+		await page.getByRole("link", { name: "Payments" }).click();
+		await expect(page.getByText("second@example.com gets alerts for checkout.")).toBeVisible();
+		await addMember(page, "third@example.com");
+		await page.getByRole("link", { name: "Remove third@example.com" }).focus();
+		await page.keyboard.press("Enter");
+		await page.getByRole("button", { name: "Remove from team" }).focus();
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("status")).toContainText("They were removed");
+		await expect(page.getByRole("status")).toBeFocused();
+		await expect(page.getByText("third@example.com")).toHaveCount(0);
+		await page.goto(setup);
 	});
 
 	await test.step("open the alert its first error raises", async () => {

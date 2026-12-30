@@ -143,6 +143,10 @@ legend { padding: 0; font-weight: 700; }
 .summary li { margin-bottom: 4px; }
 .summary a { display: inline-flex; align-items: center; min-height: 44px; }
 .apps li { margin-bottom: 10px; }
+.app { display: block; min-height: 44px; padding: 16px; background: #f4d320; color: #43271c; text-decoration: none; }
+.app .t { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; }
+.app .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.problem { padding: 0 8px; background: #c4122f; color: #fff; }
 .steps > li { margin-bottom: 24px; }
 .link { display: inline-flex; align-items: center; min-height: 44px; }
 .notice { max-width: 40rem; margin: 0 0 24px; padding: 16px; background: #fdf4bd; color: #43271c; --focus: #43271c; }
@@ -154,7 +158,8 @@ legend { padding: 0; font-weight: 700; }
 .act { margin: 0 0 16px; }
 .act .ctl { border-color: var(--ink); color: var(--ink); }
 .act p { margin: 8px 0 0; }
-.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sr, .word { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (min-width: 481px) { .word { all: unset; } }
 @media (max-width: 480px) {
 	.lead { column-gap: 12px; }
 	.bar nav { gap: 4px; }
@@ -170,7 +175,7 @@ legend { padding: 0; font-weight: 700; }
 
 export interface ShellOptions {
 	title: string;
-	active?: "alerts" | "apps" | "status";
+	active?: "alerts" | "apps" | "teams" | "status";
 	button?: boolean;
 	/** `inside` when the target is part of the content, not the whole of it. */
 	skip?: { id: string; label: string; inside?: boolean };
@@ -215,10 +220,11 @@ ${pageCss}
 <div class="wrap">
 <div class="bar">
 <div class="lead">
-<span class="brand"><img src="/favicon.svg" alt="" width="32" height="32">Flarebell</span>
+<span class="brand"><img src="/favicon.svg" alt="" width="32" height="32"><span class="word">Flarebell</span></span>
 <nav aria-label="Main">
 <a class="ctl" href="/admin/alerts"${current(active, "alerts")}>Alerts</a>
 <a class="ctl" href="/admin/apps"${current(active, "apps")}>Apps</a>
+<a class="ctl" href="/admin/team"${current(active, "teams")}>Teams</a>
 <a class="ctl" href="/admin/status"${current(active, "status")}>Status</a>
 </nav>
 </div>

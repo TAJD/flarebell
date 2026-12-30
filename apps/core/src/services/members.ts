@@ -92,6 +92,25 @@ export async function listMembers(ctx: ServiceCtx, { teamId }: z.output<typeof T
 	return { members: results.map(toMember) };
 }
 
+/** Those who get alerts come first, so that a limit leaves out the others. */
+export async function teamPeople({ env, orgId }: ServiceCtx, teamId: string, limit: number) {
+	const { results } = await env.DB.prepare(
+		`SELECT id, email, verified_at, verify_expires_at FROM team_members
+		WHERE org_id = ? AND team_id = ? ORDER BY verified_at IS NULL, email LIMIT ?`
+	)
+		.bind(orgId, teamId, limit)
+		.all<Pick<TeamMemberRow, "id" | "email" | "verified_at" | "verify_expires_at">>();
+	const at = now();
+	return results.map((row) => ({
+		id: row.id,
+		email: row.email,
+		confirmed: row.verified_at !== null,
+		expired: row.verified_at === null && (row.verify_expires_at ?? 0) <= at,
+	}));
+}
+
+export type Person = Awaited<ReturnType<typeof teamPeople>>[number];
+
 export async function getMember(
 	{ env, orgId }: ServiceCtx,
 	{ teamId, memberId }: z.output<typeof MemberId>
@@ -141,14 +160,18 @@ export async function updateMember(ctx: ServiceCtx, input: z.output<typeof Updat
 }
 
 export async function removeMember(ctx: ServiceCtx, ids: z.output<typeof MemberId>) {
+	const { env, orgId, actor } = ctx;
+	const { teamId, memberId } = ids;
 	const { email } = await getMember(ctx, ids);
-	await ctx.env.DB.batch([
-		ctx.env.DB.prepare("DELETE FROM team_members WHERE org_id = ? AND id = ?").bind(
-			ctx.orgId,
-			ids.memberId
-		),
-		audit(ctx, "member.remove", ids.memberId, { teamId: ids.teamId, email }),
+	// The audit row is written only by the request that removes the person.
+	const [, removed] = await env.DB.batch([
+		env.DB.prepare(
+			`INSERT INTO audit_log (id, org_id, actor, action, target, detail_json, at)
+			SELECT ?, org_id, ?, 'member.remove', id, ?, ? FROM team_members WHERE org_id = ? AND id = ?`
+		).bind(crypto.randomUUID(), actor, JSON.stringify({ teamId, email }), now(), orgId, memberId),
+		env.DB.prepare("DELETE FROM team_members WHERE org_id = ? AND id = ?").bind(orgId, memberId),
 	]);
+	if (!removed.meta.changes) throw new NotFoundError("Member not found");
 }
 
 export async function findInvitation(env: Env, token: string) {

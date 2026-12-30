@@ -433,7 +433,7 @@ describe("list", () => {
 		expect(text).toContain('<link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2"');
 		expect(text).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
 		expect(text).toContain(
-			'<span class="brand"><img src="/favicon.svg" alt="" width="32" height="32">Flarebell</span>'
+			'<span class="brand"><img src="/favicon.svg" alt="" width="32" height="32"><span class="word">Flarebell</span>'
 		);
 		expect(text.match(/<h1>/g)).toHaveLength(1);
 	});

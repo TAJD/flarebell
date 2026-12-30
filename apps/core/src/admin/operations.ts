@@ -229,6 +229,43 @@ export const alertOperations = {
 	),
 };
 
+export const teamOperations = {
+	list: operation("team.list", None, listTeams, { method: "GET", path: "/teams" }),
+	create: operation("team.create", CreateTeam, createTeam, { method: "POST", path: "/teams" }),
+	read: operation("team.read", TeamId, getTeam, { method: "GET", path: "/teams/:teamId" }),
+	update: operation("team.update", UpdateTeam, updateTeam, {
+		method: "PATCH",
+		path: "/teams/:teamId",
+	}),
+	delete: operation("team.delete", TeamId, deleteTeam, {
+		method: "DELETE",
+		path: "/teams/:teamId",
+	}),
+};
+
+export const memberOperations = {
+	list: operation("member.list", TeamId, listMembers, {
+		method: "GET",
+		path: "/teams/:teamId/members",
+	}),
+	add: operation("member.add", AddMember, addMember, {
+		method: "POST",
+		path: "/teams/:teamId/members",
+	}),
+	read: operation("member.read", MemberId, getMember, {
+		method: "GET",
+		path: "/teams/:teamId/members/:memberId",
+	}),
+	update: operation("member.update", UpdateMember, updateMember, {
+		method: "PATCH",
+		path: "/teams/:teamId/members/:memberId",
+	}),
+	remove: operation("member.remove", MemberId, removeMember, {
+		method: "DELETE",
+		path: "/teams/:teamId/members/:memberId",
+	}),
+};
+
 export const webhookOperations = {
 	list: operation("webhook.list", TeamId, listWebhooks, {
 		method: "GET",
@@ -265,27 +302,8 @@ export const handoffOperations = {
 export const statusOperations = { read: operation("status.read", None, readStatus) };
 
 export const operations: readonly Operation[] = [
-	operation("team.list", None, listTeams, { method: "GET", path: "/teams" }),
-	operation("team.create", CreateTeam, createTeam, { method: "POST", path: "/teams" }),
-	operation("team.read", TeamId, getTeam, { method: "GET", path: "/teams/:teamId" }),
-	operation("team.update", UpdateTeam, updateTeam, { method: "PATCH", path: "/teams/:teamId" }),
-	operation("team.delete", TeamId, deleteTeam, { method: "DELETE", path: "/teams/:teamId" }),
-
-	operation("member.list", TeamId, listMembers, { method: "GET", path: "/teams/:teamId/members" }),
-	operation("member.add", AddMember, addMember, { method: "POST", path: "/teams/:teamId/members" }),
-	operation("member.read", MemberId, getMember, {
-		method: "GET",
-		path: "/teams/:teamId/members/:memberId",
-	}),
-	operation("member.update", UpdateMember, updateMember, {
-		method: "PATCH",
-		path: "/teams/:teamId/members/:memberId",
-	}),
-	operation("member.remove", MemberId, removeMember, {
-		method: "DELETE",
-		path: "/teams/:teamId/members/:memberId",
-	}),
-
+	...Object.values(teamOperations),
+	...Object.values(memberOperations),
 	...Object.values(webhookOperations),
 	...Object.values(apiKeyOperations),
 	...Object.values(handoffOperations),
