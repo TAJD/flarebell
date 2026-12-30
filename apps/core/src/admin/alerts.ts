@@ -31,6 +31,7 @@ import {
 } from "../services/incidents";
 import type { AdminEnv } from "./access";
 import { COPY_SCRIPT_HASH, copyButton, copyScript } from "./copy";
+import { demoEmail, isDemo } from "./demo";
 import {
 	appHref,
 	ctxOf,
@@ -101,6 +102,8 @@ interface Page {
 	handoff?: AlertHandoff;
 	/** For the alert in `detail`. */
 	prompt?: string;
+	/** Links to the emails, which only the demo keeps. */
+	demo?: boolean;
 	view: "list" | "detail";
 	/** The latest error that hasn't sent an alert, when the list is empty. */
 	quiet?: Awaited<ReturnType<typeof latestQuiet>>;
@@ -804,6 +807,15 @@ ${handoff.retry ? form("Try again", files(handoff.project)) : html`<p>Reload thi
 	}
 }
 
+function demoEmails({ id, emails }: Detail): Content {
+	return html`<h3>Emails</h3>
+<p>What this alert would have sent to the team.</p>
+<ul>${[...byMessage(emails)].map(
+		([messageId, [email]]) =>
+			html`<li><a class="link" href="/admin/alerts/${encodeURIComponent(id)}/emails/${encodeURIComponent(messageId)}"><span>${TRANSITION_WORDS[email.transition]}, ${time(email.sent_at)}</span></a></li>`
+	)}</ul>`;
+}
+
 function promptBlock(prompt: string): Content {
 	return html`<details class="prompt">
 <summary>Prompt for Claude</summary>
@@ -839,6 +851,7 @@ ${
 ${reach(detail)}
 ${actions(detail, filters, now)}
 ${page.handoff ? handoffBlock(detail, filters, page.handoff) : ""}
+${page.demo ? demoEmails(detail) : ""}
 <h3>Error</h3>
 <div class="acts copy">
 ${detail.sample?.error ? copyButton("error", "Copy error", "Error copied.") : ""}
@@ -959,6 +972,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined, refused?: Page
 			list,
 			detail,
 			handoff: detail ? await alertHandoff(ctx, detail.id) : undefined,
+			demo: isDemo(c.env),
 			prompt: detail ? agentPrompt(alertAnswer(detail, c.env)) : undefined,
 			view: id ? "detail" : "list",
 			quiet: list.rows.length || filters.kind ? null : await latestQuiet(ctx, filters.service),
@@ -974,6 +988,7 @@ async function show(c: Context<AdminEnv>, id: string | undefined, refused?: Page
 for (const guard of formGuardsUpTo(64 * 1024)) alertPages.post("*", guard);
 
 alertPages.get("/", (c) => show(c, undefined));
+alertPages.get("/:id/emails/:messageId", demoEmail);
 alertPages.get("/:id", (c) => show(c, c.req.param("id")));
 
 const button =

@@ -453,3 +453,47 @@ If your `wrangler.production.toml` was copied before a `[[ratelimits]]` block ex
 `wrangler.toml`, add that block. `INGEST_LIMIT` sets the
 [limit on events from apps outside Cloudflare](/flarebell/send-other/#limits-and-answers), and
 `API_LIMIT` the limit on each API key's requests, which has no limit without it.
+
+## Run a public demo
+
+The download can also deploy a demo: the alert pages with made-up alerts, open to everyone and
+read-only. It sends no email, takes no errors and has no other pages.
+
+**Never point it at a real Flarebell's database.** Its setting, `PUBLIC_READ_ONLY`, removes the
+sign-in, so anyone could read your alerts.
+
+**Use a separate Cloudflare account.** On the Workers Free plan, everything in an account shares
+its [daily limits](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits),
+so a busy demo could stop a real Flarebell in the same account.
+
+1. In that account, turn on R2, then create the database and the bucket:
+
+   ```bash
+   npx wrangler@4 d1 create flarebell-demo
+   npx wrangler@4 r2 bucket create flarebell-demo-samples
+   ```
+
+2. Write `demo-values.json` outside the download folder. `hostname` is `flarebell-demo.` followed
+   by the account's `workers.dev` subdomain:
+
+   ```json
+   {
+     "accountId": "0123456789abcdef0123456789abcdef",
+     "hostname": "flarebell-demo.your-subdomain.workers.dev",
+     "databaseId": "00000000-0000-0000-0000-000000000000"
+   }
+   ```
+
+3. From the unpacked folder, deploy it and add the alerts:
+
+   ```bash
+   node demo.mjs ../demo-values.json
+   npx wrangler@4 d1 migrations apply flarebell-demo --remote --config wrangler.json
+   npx wrangler@4 deploy --config wrangler.json
+   npx wrangler@4 r2 bulk put flarebell-demo-samples --remote --config wrangler.json --filename demo/objects.json
+   npx wrangler@4 d1 execute flarebell-demo --remote --config wrangler.json --file demo/alerts.sql
+   ```
+
+The alerts' times are set when `demo.mjs` runs, so after half an hour nothing is "failing now".
+To keep it looking alive, run `demo.mjs` and the last two commands on a schedule. They replace the
+demo's own alerts and nothing else. To upgrade, run all five commands from the new download.

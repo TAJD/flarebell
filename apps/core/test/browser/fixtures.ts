@@ -74,15 +74,15 @@ export async function press(page: Page, button: string): Promise<PageResponse> {
 	return posted;
 }
 
-export const test = base.extend<object, { token: string; server: TestHarness }>({
+export const test = base.extend<object, { demo: boolean; token: string; server: TestHarness }>({
+	demo: [false, { option: true, scope: "worker" }],
 	token: [
 		// biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixture names from the pattern.
 		async ({}, use) => use(await testAccess()),
 		{ scope: "worker" },
 	],
 	server: [
-		// biome-ignore lint/correctness/noEmptyPattern: as above.
-		async ({}, use) => {
+		async ({ demo }, use) => {
 			const server = createTestHarness({
 				root: `${import.meta.dirname}/../..`,
 				workers: [
@@ -94,6 +94,7 @@ export const test = base.extend<object, { token: string; server: TestHarness }>(
 							EMAIL_FROM: "alerts@flarebell.example.com",
 							PROJEKTOR_MCP_URL: PROJEKTOR,
 							PROJEKTOR_TOKEN: "pk_not_a_real_token",
+							...(demo ? { PUBLIC_READ_ONLY: "true" } : {}),
 						},
 					},
 				],

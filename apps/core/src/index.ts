@@ -2,6 +2,7 @@ import type { ErrorEvent } from "@flarebell/shared";
 import { Hono } from "hono";
 import { routePath } from "hono/route";
 import { version } from "../../../package.json";
+import { demoOnly } from "./admin/demo";
 import { notFoundPage } from "./admin/not-found";
 import { admin } from "./admin/routes";
 import { verify } from "./admin/verify";
@@ -41,6 +42,8 @@ app.notFound((c) => {
 	}
 	return c.json({ error: "Not found" }, 404);
 });
+
+app.use(demoOnly);
 
 app.get("/", (c) => c.redirect("/admin/alerts"));
 app.get("/health", (c) => c.json({ ok: true, version }));

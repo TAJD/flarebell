@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from "hono";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import type { Env } from "../env";
 import type { Status } from "../services/status";
+import { isDemo } from "./demo";
 
 export type AdminEnv = { Bindings: Env; Variables: { actor: string; status?: Status } };
 
@@ -22,6 +23,10 @@ function keysUnavailable(err: unknown): boolean {
 }
 
 export const requireAccess: MiddlewareHandler<AdminEnv> = async (c, next) => {
+	if (isDemo(c.env)) {
+		c.set("actor", "visitor");
+		return next();
+	}
 	const { ACCESS_TEAM_DOMAIN, ACCESS_AUD } = c.env;
 	if (!ACCESS_TEAM_DOMAIN || !ACCESS_AUD) {
 		return c.json({ error: "Cloudflare Access is not configured" }, 503);

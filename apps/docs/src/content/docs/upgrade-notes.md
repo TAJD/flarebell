@@ -6,6 +6,15 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
+## Next version
+
+**What you must do:** the usual upgrade.
+
+**What's new:**
+
+- The download can also deploy [a public demo](/flarebell/deploy/#run-a-public-demo) with made-up
+  alerts. Nothing changes for an ordinary Flarebell.
+
 ## v0.6.0
 
 **What you must do:** the usual upgrade, which includes database migrations. If you deploy
