@@ -314,7 +314,9 @@ alertSettingsPages.get("/", async (c) => {
 <p>Open alerts follow these settings too.</p></div>`
 		: c.req.query("removed")
 			? html`<div class="notice" role="status"><p>Group removed. Open alerts follow the settings that now cover them.</p></div>`
-			: "";
+			: c.req.query("notice") === "signin"
+				? html`<div class="notice" role="status"><p>Nothing was changed. If you pressed a button and then had to sign in again, press it again.</p></div>`
+				: "";
 	return c.html(renderList(service, rules, notice));
 });
 
@@ -367,6 +369,11 @@ alertSettingsPages.post("/:ruleId", async (c) => {
 		return c.html(renderForm(form, values, problems), 409);
 	}
 });
+
+// Signing in again after a press comes back here without the form.
+alertSettingsPages.get("/:ruleId/delete", (c) =>
+	c.redirect(`${appHref(c.req.param("serviceId") as string)}/alerts?notice=signin`, 303)
+);
 
 alertSettingsPages.post("/:ruleId/delete", async (c) => {
 	const { ctx, service, rules } = await load(c);

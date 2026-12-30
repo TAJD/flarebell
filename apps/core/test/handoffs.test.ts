@@ -112,6 +112,12 @@ afterEach(async () => {
 	await env.DB.prepare("DELETE FROM handoff_settings").run();
 });
 
+/** Leaves the next ticket unanswered. Gives the function that answers it once Projektor is asked. */
+const hangCreateIssue = () =>
+	new Promise<(res: Response) => void>((asked) => {
+		answers.create_issue = () => new Promise<Response>((answer) => asked(answer));
+	});
+
 async function send(path: string, values?: Record<string, string>, ctx = createExecutionContext()) {
 	const res = await worker.fetch(
 		new Request(`${ORIGIN}${path}`, {
@@ -466,23 +472,18 @@ describe("sending an alert", () => {
 
 	it("keeps a ticket whose answer comes after a later press has failed", async () => {
 		const id = await seedAlert(await app());
-		let answer: (res: Response) => void = () => {};
-		answers.create_issue = () =>
-			new Promise<Response>((resolve) => {
-				answer = resolve;
-			});
+		const asked = hangCreateIssue();
 		const ctx = createExecutionContext();
 		const first = send(`/admin/alerts/${id}/agent`, {}, ctx);
-		await vi.waitFor(() => expect(called("create_issue")).toHaveLength(1));
+		const answer = await asked;
 		expect(await alertPage(id)).toContain("Being sent.");
 
 		advance(61);
-		const held = answer;
 		answers.create_issue = toolError;
 		await press(id);
 		expect(await row(id)).toMatchObject({ status: "failed", attempts: 2 });
 
-		held(ok({ id: "i", number: 9 }));
+		answer(ok({ id: "i", number: 9 }));
 		await first;
 		await waitOnExecutionContext(ctx);
 		expect(await row(id)).toMatchObject({ status: "filed", ref: "FB-9" });
@@ -490,19 +491,14 @@ describe("sending an alert", () => {
 
 	it("doesn't let a late failure undo a ticket", async () => {
 		const id = await seedAlert(await app());
-		let answer: (res: Response) => void = () => {};
-		answers.create_issue = () =>
-			new Promise<Response>((resolve) => {
-				answer = resolve;
-			});
+		const asked = hangCreateIssue();
 		const ctx = createExecutionContext();
 		const first = send(`/admin/alerts/${id}/agent`, {}, ctx);
-		await vi.waitFor(() => expect(called("create_issue")).toHaveLength(1));
+		const answer = await asked;
 		advance(61);
-		const held = answer;
 		answers.search_issues = () => ok({ items: [{ ref: "FB-2" }] });
 		await press(id);
-		held(toolError());
+		answer(toolError());
 		await first;
 		await waitOnExecutionContext(ctx);
 		expect(await row(id)).toMatchObject({ status: "filed", ref: "FB-2" });
@@ -512,9 +508,9 @@ describe("sending an alert", () => {
 	it("doesn't hold up the alerts of an app while Projektor hangs", async () => {
 		const service = await app();
 		const id = await seedAlert(service);
-		answers.create_issue = () => new Promise<Response>(() => {});
+		const asked = hangCreateIssue();
 		send(`/admin/alerts/${id}/agent`, {});
-		await vi.waitFor(() => expect(called("create_issue")).toHaveLength(1));
+		await asked;
 		await notifications.reset();
 		await seedAlert(service);
 		expect(await notifications.sent()).toHaveLength(1);
