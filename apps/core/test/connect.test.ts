@@ -812,9 +812,12 @@ describe("setup for an app outside Cloudflare", () => {
 		const { publicKey } = await keyPair();
 		const { res } = await post(keys, { publicKey });
 		expect(res.status).toBe(303);
-		expect(res.headers.get("Location")).toBe(`/admin/apps/${id}`);
+		const next = `/admin/apps/${id}?saved=key#key-added`;
+		expect(res.headers.get("Location")).toBe(next);
 		const [key] = await rows<{ id: string }>("SELECT id FROM integration_keys");
-		const { text } = await get(`/admin/apps/${id}`);
+		expect((await get(`/admin/apps/${id}`)).text).not.toContain("Public key added");
+		const { text } = await get(next);
+		expect(text).toContain('id="key-added"');
 		expect(text).toContain(`Key ID ${key.id}, added <time datetime=`);
 		expect(text).toContain(`FLAREBELL_KEY_ID=${key.id}`);
 		expect(text).not.toContain("appears once you add");
@@ -833,6 +836,16 @@ describe("setup for an app outside Cloudflare", () => {
 		expect(text).toContain('aria-invalid="true"');
 		expect(text).not.toContain("nonsense");
 		expect(await count("integration_keys")).toBe(0);
+	});
+
+	it("says what is wrong with a key at the top, with a link to the box", async () => {
+		const { id, keys } = await outside();
+		const { text } = await post(keys, { publicKey: "nonsense" });
+		expect(text).toMatch(/tabindex="-1" autofocus>\s*<h2[^>]*>There is a problem/);
+		expect(text).toContain('<li><a href="#publicKey">Paste the whole Ed25519 public key');
+		const again = await call("GET", keys);
+		expect(again.res.status).toBe(303);
+		expect(again.res.headers.get("Location")).toMatch(new RegExp(`^/admin/apps/${id}[?]`));
 	});
 
 	it("explains an over-long key", async () => {

@@ -5,7 +5,7 @@ import { audit, now, type ServiceCtx } from "./context";
 import { ConflictError, NotFoundError, orConflict, ValidationError } from "./errors";
 import { getService, ServiceId } from "./services";
 
-const MAX_KEYS = 2;
+export const MAX_KEYS = 2;
 const ED25519_SPKI_PREFIX = [
 	0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
 ];
