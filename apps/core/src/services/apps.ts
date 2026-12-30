@@ -83,7 +83,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 	const { env, orgId } = ctx;
 	const service = await env.DB.prepare(
 		`SELECT s.id, s.name, s.team_id, t.name AS team, s.alert_environments_json AS environments,
-			s.privacy, s.share_messages, s.projektor_project, s.last_heard_at
+			s.privacy, s.share_messages, s.projektor_project, s.last_heard_at, s.first_alert
 		FROM services s JOIN teams t ON t.org_id = s.org_id AND t.id = s.team_id
 		WHERE s.org_id = ? AND s.id = ?`
 	)
@@ -98,6 +98,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 			share_messages: number;
 			projektor_project: string | null;
 			last_heard_at: number | null;
+			first_alert: string | null;
 		}>();
 	if (!service) return null;
 	const integration = await env.DB.prepare(
@@ -129,6 +130,7 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		mainRule: mainRule ?? DEFAULT_RULE,
 		groups: rules.length - (mainRule ? 1 : 0),
 		lastHeardAt: service.last_heard_at,
+		firstAlert: service.first_alert,
 		members: await teamPeople(ctx, service.team_id, PAGE_LIMIT),
 		integration: integration && { ...integration, keys },
 		lastTest: await latestTest(ctx, serviceId),
@@ -136,3 +138,32 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 }
 
 export type App = NonNullable<Awaited<ReturnType<typeof getApp>>>;
+
+/** The app's latest error, but one that sent an alert before one that didn't, and one that was emailed before both. */
+export async function lastError({ env, orgId }: ServiceCtx, serviceId: string) {
+	const row = await env.DB.prepare(
+		`SELECT id, environment, last_seen_at AS at, state NOT IN ('observing', 'expired') AS alerted
+		FROM incidents i WHERE org_id = ? AND service_id = ?
+		ORDER BY alerted DESC, EXISTS (SELECT 1 FROM notifications n
+			WHERE n.org_id = i.org_id AND n.incident_id = i.id AND n.status = 'sent') DESC, at DESC
+		LIMIT 1`
+	)
+		.bind(orgId, serviceId)
+		.first<{ id: string; environment: string; at: number; alerted: number }>();
+	if (!row) return null;
+	const { results } = await env.DB.prepare(
+		`SELECT recipient, MAX(status = 'sent') AS sent, MAX(status = 'failed') AS failed
+		FROM notifications WHERE org_id = ? AND incident_id = ?
+		GROUP BY recipient ORDER BY recipient LIMIT ?`
+	)
+		.bind(orgId, row.id, PAGE_LIMIT)
+		.all<{ recipient: string; sent: number; failed: number }>();
+	return {
+		...row,
+		alerted: row.alerted === 1,
+		emailed: results.filter((r) => r.sent).map((r) => r.recipient),
+		failed: results.some((r) => r.failed),
+	};
+}
+
+export type LastError = NonNullable<Awaited<ReturnType<typeof lastError>>>;
