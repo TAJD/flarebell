@@ -10,7 +10,7 @@ hero:
     - text: Deploy it
       link: /flarebell/deploy/
     - text: See the demo
-      link: https://flarebell-demo.example.workers.dev/
+      link: https://flarebell-demo.tajdickson.workers.dev/
       variant: secondary
     - text: View on GitHub
       link: https://github.com/TAJD/flarebell
