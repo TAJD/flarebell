@@ -5,7 +5,7 @@ template: splash
 hero:
   tagline: When your app breaks, Flarebell groups the errors and emails your team. It is open source, fits the Workers Free plan, and your data stays in your account.
   image:
-    html: '<img src="/flarebell/alert-email.png" width="1280" height="980" alt="A new alert email from Flarebell for my-api. A yellow header holds the Flarebell bell and name, and the alert''s title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, and the top of the stack trace.">'
+    html: '<img src="/flarebell/alert-email.png" width="1280" height="1022" alt="A new alert email from Flarebell for my-api. A yellow header holds the Flarebell bell and name, and the alert''s title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, the top of the stack trace, and a last line that says which team it was sent to.">'
   actions:
     - text: Deploy it
       link: /flarebell/deploy/

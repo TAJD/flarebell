@@ -332,6 +332,7 @@ describe("members", () => {
 			const sent = await emails.sent();
 			expect(sent.map((email) => email.to)).toEqual(["known@x.test"]);
 			expect(sent[0].subject).toMatch(/^You've been added to team-/);
+			expect(sent[0].text).toMatch(/You got this because you're on team-.*\/admin\/team\/\S+\s*$/);
 			expect(sent[0].text).toContain(`Its apps: ${service.name}.`);
 			expect(sent[0].text).toContain("1 alert is already open:");
 			expect(sent[0].text).toContain("Open <one>");

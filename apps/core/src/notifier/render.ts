@@ -1,6 +1,7 @@
 import { type ErrorInfo, messageMayBeCut } from "@flarebell/shared";
 import type { IncidentState } from "../db/schema";
 import type { NewInVersion, NotificationMessage } from "../incident-types";
+import { conjunction, nameList } from "../name-list";
 import { actorName } from "../services/context";
 import type { Email } from "./email";
 import type { Problem } from "./problems";
@@ -19,6 +20,13 @@ export interface CappedAlert {
 	count: number;
 	last_seen_at: number;
 	failing: boolean;
+	team: string;
+	team_id: string;
+}
+
+export interface Team {
+	id: string;
+	name: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -65,7 +73,26 @@ type Block =
 	| { text: string; strong?: boolean }
 	| { pre: string }
 	| { button: string; url: string }
+	| { why: string; url: string }
 	| { alerts: { title: string; detail: string; url: string }[] };
+
+const CHANGE_WHO = "Change who gets these alerts";
+
+/** The link only opens a page: mail scanners follow links, so it must never change anything itself. */
+function whyBlock(teams: Team[], publicUrl: string): Block {
+	const [{ id, name }] = teams;
+	const on =
+		teams.length === 1
+			? `on ${name}${/\bteam$/i.test(name) ? "" : " team"} in Flarebell`
+			: `on these teams in Flarebell: ${conjunction.format(teams.map((team) => team.name))}`;
+	const path = teams.length === 1 ? `/admin/team/${encodeURIComponent(id)}` : "/admin/team";
+	return { why: `You got this because you're ${on}.`, url: new URL(path, publicUrl).href };
+}
+
+const teamsOf = (alerts: CappedAlert[]): Team[] =>
+	[...new Map(alerts.map((alert) => [alert.team_id, alert.team]))]
+		.map(([id, name]) => ({ id, name }))
+		.sort((a, b) => a.name.localeCompare(b.name));
 
 const paragraph = (text: string, size = "font-size:16px;line-height:1.5") =>
 	`<p style="margin:0 0 16px;${size};white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(text)}</p>`;
@@ -76,6 +103,9 @@ function blockHtml(block: Block): string {
 	}
 	if ("button" in block) {
 		return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td bgcolor="#c4122f" height="44" style="background:#c4122f;height:44px"><a href="${escapeHtml(block.url)}" style="display:block;padding:0 24px;line-height:44px;color:#ffffff;font-weight:bold;font-size:16px;text-decoration:none">${block.button}</a></td></tr></table>`;
+	}
+	if ("why" in block) {
+		return `<p style="margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere">${escapeHtml(block.why)} <a href="${escapeHtml(block.url)}" style="color:${INK}">${CHANGE_WHO}</a>.</p>`;
 	}
 	if ("alerts" in block) {
 		const items = block.alerts.map(
@@ -92,6 +122,7 @@ function blockHtml(block: Block): string {
 function blockText(block: Block): string {
 	if ("pre" in block) return block.pre;
 	if ("button" in block) return `${block.button}: ${block.url}`;
+	if ("why" in block) return `${block.why} ${CHANGE_WHO}: ${block.url}`;
 	if ("alerts" in block) {
 		return block.alerts
 			.map(({ title, detail, url }) => `- ${title}\n  ${detail}\n  ${url}`)
@@ -275,7 +306,7 @@ export function newInText({ id, tag, heardAt, errorAt }: NewInVersion): string {
 	return `New in ${oneLine(tag || id)}. ${heard}`;
 }
 
-export function renderAlert(message: NotificationMessage, publicUrl: string): Content {
+export function renderAlert(message: NotificationMessage, team: Team, publicUrl: string): Content {
 	const { transition, incident } = message;
 	const errors = formatCount(incident.count, "error");
 	const since = formatTime(incident.since);
@@ -329,6 +360,7 @@ export function renderAlert(message: NotificationMessage, publicUrl: string): Co
 				url: new URL(`/admin/alerts/${incident.id}`, publicUrl).href,
 			},
 			...(error && (error.stack || shortened) ? [{ pre: formatError(error) }] : []),
+			whyBlock([team], publicUrl),
 		],
 		`${state}: ${headline || summary}`
 	);
@@ -366,7 +398,9 @@ function limitedAlerts(alerts: CappedAlert[], publicUrl: string): Block[] {
 const alreadyOpen = (open: CappedAlert[]) =>
 	`${formatCount(open.length, "alert")} ${open.length === 1 ? "is" : "are"} already open`;
 
-export function renderOpenAlerts(team: string, open: CappedAlert[], publicUrl: string): Content {
+export function renderOpenAlerts(open: CappedAlert[], publicUrl: string): Content {
+	const teams = teamsOf(open);
+	const team = nameList(teams.map(({ name }) => name));
 	const already = alreadyOpen(open);
 	const intro = `You've confirmed your address, so you'll get ${team}'s alerts from now on. ${
 		open.length === 1 ? "This one" : "These"
@@ -375,13 +409,13 @@ export function renderOpenAlerts(team: string, open: CappedAlert[], publicUrl: s
 		publicUrl,
 		`${already} for ${team}`,
 		{ heading: already },
-		[{ text: intro }, ...limitedAlerts(open, publicUrl)],
+		[{ text: intro }, ...limitedAlerts(open, publicUrl), whyBlock(teams, publicUrl)],
 		intro
 	);
 }
 
 export function renderAdded(
-	team: string,
+	team: Team,
 	apps: string,
 	open: CappedAlert[],
 	publicUrl: string
@@ -391,14 +425,15 @@ export function renderAdded(
 	}`;
 	return toContent(
 		publicUrl,
-		`You've been added to ${team}`,
-		{ heading: `You've been added to ${team}` },
+		`You've been added to ${team.name}`,
+		{ heading: `You've been added to ${team.name}` },
 		[
 			{ text: intro },
 			{ text: "You don't need to confirm, because you already have for another team." },
 			...(open.length > 0
 				? [{ text: `${alreadyOpen(open)}:` }, ...limitedAlerts(open, publicUrl)]
 				: []),
+			whyBlock([team], publicUrl),
 		],
 		intro
 	);
@@ -416,7 +451,7 @@ export function renderCatchUp(
 		publicUrl,
 		`${heading} while we couldn't email you`,
 		{ heading },
-		[{ text: intro }, ...limitedAlerts(missed, publicUrl)],
+		[{ text: intro }, ...limitedAlerts(missed, publicUrl), whyBlock(teamsOf(missed), publicUrl)],
 		intro
 	);
 }
@@ -428,7 +463,11 @@ export function renderSummary(capped: CappedAlert[], publicUrl: string): Content
 		publicUrl,
 		`${formatCount(capped.length, "more alert")}, over your hourly limit`,
 		{ heading: "Over your hourly limit" },
-		[{ text: intro }, { alerts: alertList(capped, publicUrl) }],
+		[
+			{ text: intro },
+			{ alerts: alertList(capped, publicUrl) },
+			whyBlock(teamsOf(capped), publicUrl),
+		],
 		intro
 	);
 }

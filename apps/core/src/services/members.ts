@@ -3,7 +3,7 @@ import type { TeamMemberRow } from "../db/schema";
 import type { Env } from "../env";
 import { createNotifier, describeError } from "../notifier/email";
 import { sendAdded, sendOpenAlerts } from "../notifier/index";
-import { renderConfirmation } from "../notifier/render";
+import { renderConfirmation, type Team } from "../notifier/render";
 import { reportSelf } from "../notifier/self";
 import { audit, now, type ServiceCtx } from "./context";
 import { ConflictError, NotFoundError, orConflict } from "./errors";
@@ -75,14 +75,14 @@ const deliverConfirmation = (env: Env, to: string, team: string, token: string) 
 /** "already" and "untold" are for someone who confirmed on another team: emailed about it, or not. */
 export async function emailNewMember(
 	{ env, orgId }: ServiceCtx,
-	{ memberId, email, team, token }: { memberId: string; email: string; team: string; token: string }
+	{ memberId, email, team, token }: { memberId: string; email: string; team: Team; token: string }
 ) {
 	const confirmed = await env.DB.prepare(
 		"SELECT 1 FROM team_members WHERE org_id = ? AND id = ? AND verified_at IS NOT NULL"
 	)
 		.bind(orgId, memberId)
 		.first();
-	if (!confirmed) return deliverConfirmation(env, email, team, token);
+	if (!confirmed) return deliverConfirmation(env, email, team.name, token);
 	const outcome = await deliver(sendAdded(env, orgId, { memberId, email, team }));
 	return outcome === "sent" ? "already" : "untold";
 }
@@ -163,7 +163,7 @@ export async function addMember(ctx: ServiceCtx, { teamId, email }: z.output<typ
 		ctx.env.DB.batch(memberStatements(ctx, { memberId, teamId, email }, { hash, expiresAt })),
 		ALREADY_MEMBER
 	);
-	const outcome = await emailNewMember(ctx, { memberId, email, team: team.name, token });
+	const outcome = await emailNewMember(ctx, { memberId, email, team, token });
 	return { ...(await getMember(ctx, { teamId, memberId })), ...emailResult(outcome) };
 }
 
