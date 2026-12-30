@@ -1,20 +1,18 @@
 name: Tag release
 
+# On main, not on the pull request: only main and v* tags may use the release environment's key.
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   tag:
-    name: Tag the merged version
-    if: >-
-      github.event.pull_request.merged == true
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && contains(github.event.pull_request.labels.*.name, 'release')
+    name: Tag the version if it is new
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -37,15 +35,14 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Tag and push
         run: |
           TAG="v$(node -p "require('./package.json').version")"
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            echo "::error::The tag $TAG already exists. Bump the version again in a new release PR."
-            exit 1
+            echo "::notice::$TAG is already tagged, so there is nothing to do."
+            exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
