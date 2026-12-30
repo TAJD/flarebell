@@ -68,7 +68,10 @@ async function loadServiceConfig(
 	orgId: string
 ): Promise<ServiceConfig | null> {
 	const service = await db
-		.prepare("SELECT * FROM services WHERE org_id = ? AND name = ?")
+		.prepare(
+			`SELECT * FROM services WHERE org_id = ?1 AND name = ?2 COLLATE NOCASE
+			ORDER BY name = ?2 DESC, created_at, rowid LIMIT 1`
+		)
 		.bind(orgId, name)
 		.first<ServiceRow>();
 	if (!service) return null;

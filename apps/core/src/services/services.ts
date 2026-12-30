@@ -29,6 +29,11 @@ export const UpdateService = z.strictObject(fields).partial().extend(ServiceId.s
 
 const NAME_TAKEN = "A service with this name already exists";
 
+/** Writes a taken name as the other app spells it, so that UNIQUE refuses it whatever its capitals. */
+const uniqueName = (org: string, id: string, name: string) =>
+	`COALESCE((SELECT name FROM services
+		WHERE org_id = ${org} AND id != ${id} AND name = ${name} COLLATE NOCASE LIMIT 1), ${name})`;
+
 const toService = (row: ServiceRow) => ({
 	id: row.id,
 	name: row.name,
@@ -68,7 +73,7 @@ export const serviceStatements = (
 	ctx.env.DB.prepare(
 		`INSERT INTO services (id, org_id, team_id, name, worker_script, alert_environments_json,
 			privacy, share_messages, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		VALUES (?1, ?2, ?3, ${uniqueName("?2", "?1", "?4")}, ?5, ?6, ?7, ?8, ?9, ?10)`
 	).bind(
 		serviceId,
 		ctx.orgId,
@@ -102,9 +107,11 @@ export async function updateService(
 	await orConflict(
 		ctx.env.DB.batch([
 			ctx.env.DB.prepare(
-				`UPDATE services SET team_id = ?, name = ?, worker_script = ?, alert_environments_json = ?,
-					privacy = ?, share_messages = ?, updated_at = ?
-				WHERE org_id = ? AND id = ?`
+				`UPDATE services SET team_id = ?1,
+					name = CASE WHEN name = ?2 THEN name ELSE ${uniqueName("?8", "?9", "?2")} END,
+					worker_script = ?3, alert_environments_json = ?4,
+					privacy = ?5, share_messages = ?6, updated_at = ?7
+				WHERE org_id = ?8 AND id = ?9`
 			).bind(
 				next.teamId,
 				next.name,

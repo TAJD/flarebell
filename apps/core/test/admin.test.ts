@@ -515,6 +515,37 @@ describe("members", () => {
 	});
 });
 
+describe("app names that differ only in capitals", () => {
+	const taken = { status: 409, body: { error: "A service with this name already exists" } };
+
+	it("are refused for a new app and for a renamed one", async () => {
+		const { name: first, teamId } = await createService();
+		const other = await createService();
+		const shouted = first.toUpperCase();
+		expect(await api("POST", "/services", { name: shouted, teamId })).toEqual(taken);
+		expect(await api("PATCH", `/services/${other.id}`, { name: shouted })).toEqual(taken);
+	});
+
+	it("can replace the app's own name", async () => {
+		const service = await createService();
+		const shouted = service.name.toUpperCase();
+		const { body } = await api("PATCH", `/services/${service.id}`, { name: shouted });
+		expect(body.name).toBe(shouted);
+	});
+
+	it("don't stop other changes to two such apps from before", async () => {
+		const [one, two] = [await createService(), await createService()];
+		await env.DB.prepare("UPDATE services SET name = ? WHERE id = ?")
+			.bind(one.name.toUpperCase(), two.id)
+			.run();
+		for (const { id } of [one, two]) {
+			const changed = await api("PATCH", `/services/${id}`, { privacy: "masked" });
+			expect(changed).toMatchObject({ status: 200, body: { privacy: "masked" } });
+		}
+		expect(await api("PATCH", `/services/${two.id}`, { name: one.name })).toEqual(taken);
+	});
+});
+
 describe("services and rules", () => {
 	const event = (service: string, overrides: object = {}) =>
 		ErrorEventSchema.parse({ service, method: "GET", status: 500, route: "/x", ...overrides });

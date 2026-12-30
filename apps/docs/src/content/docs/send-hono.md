@@ -34,7 +34,8 @@ your project; there is no package to install.
    app.use(flarebell({ service: "my-api" }));
    ```
 
-   `service` must match the name of an app registered in Flarebell. Events from an
+   `service` must be [the name of an app](/flarebell/connect/#use-the-dashboard-form) registered in
+   Flarebell. Events from an
    unknown name are dropped, and the name is listed under **Not connected yet** on the
    Apps list.
 

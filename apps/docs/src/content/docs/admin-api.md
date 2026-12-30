@@ -40,7 +40,7 @@ curl -X POST "$FB/teams/$TEAM_ID/members" \
   -d '{"email": "oncall@example.com"}'
 ```
 
-Register the service. `name` must match the `service` option in the app's middleware.
+Register the service. `name` must match the `service` option in the app's middleware, though capitals don't matter.
 Events from an unregistered name are dropped, and the name is listed under **Not connected
 yet** on the Apps list. Only the `production` environment alerts unless you list others in
 `alertEnvironments`. Set `SERVICE_ID` to the returned `id`:

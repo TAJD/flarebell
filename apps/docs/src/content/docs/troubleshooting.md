@@ -47,8 +47,8 @@ shown, and the usual one is an address that isn't a verified destination (see ab
 The app isn't reaching Flarebell, or reports under a name nobody registered.
 
 1. Open the Apps list. A name under **Not connected yet** is one that sent errors Flarebell
-   dropped. Select **Add this app**, or correct the `service` option so it matches the
-   registered name exactly.
+   dropped. Select **Add this app**, or correct the `service` option to the registered
+   name. Capitals don't matter, but spaces, hyphens, underscores and accents do.
 2. Check the app's environment. The default is `production`.
 3. Watch Flarebell's logs: `pnpm exec wrangler tail --config wrangler.production.toml`.
 

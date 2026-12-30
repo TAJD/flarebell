@@ -19,7 +19,8 @@ you can also report the errors [in its web pages](/flarebell/send-browser/).
 
 Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in:
 
-- **App name.** The app must report under this same name.
+- **App name.** The app must report under this same name. Capitals don't matter: `My-API` and `my-api`
+  are the same app. Anything else does, so `my-api`, `my_api` and `my api` are three different apps.
 - **What kind of app is it?** This decides which steps the setup page shows:
   - **A Cloudflare Worker that uses Hono**, in the same Cloudflare account as Flarebell. It needs no
     keys.

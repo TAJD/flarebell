@@ -58,10 +58,13 @@ export interface UnregisteredRow {
 
 export async function listUnregistered({ env, orgId }: ServiceCtx): Promise<UnregisteredRow[]> {
 	const { results } = await env.DB.prepare(
-		`SELECT u.name, u.last_seen_at AS lastSeenAt, u.dropped FROM unregistered_services u
+		`SELECT u.name, MAX(u.last_seen_at) AS lastSeenAt, SUM(u.dropped) AS dropped
+		FROM unregistered_services u
 		WHERE u.org_id = ? AND u.last_seen_at >= ?
-			AND NOT EXISTS (SELECT 1 FROM services s WHERE s.org_id = u.org_id AND s.name = u.name)
-		ORDER BY u.last_seen_at DESC, u.name`
+			AND NOT EXISTS (SELECT 1 FROM services s WHERE s.org_id = u.org_id
+				AND s.name = u.name COLLATE NOCASE)
+		GROUP BY u.name COLLATE NOCASE
+		ORDER BY lastSeenAt DESC, u.name`
 	)
 		.bind(orgId, now() - UNREGISTERED_KEEP_SEC)
 		.all<UnregisteredRow>();

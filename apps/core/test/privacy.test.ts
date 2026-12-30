@@ -125,6 +125,15 @@ describe("grouping", () => {
 		expect(groups).toEqual([whole, whole, whole]);
 	});
 
+	it("puts an error in one alert, whatever capitals the app reports its name in", async () => {
+		const id = await app("masked");
+		const queued = [await report(id), await report(id.toUpperCase())];
+		expect(queued[1]).toMatchObject({ service: id, group: queued[0].group });
+		expect(queued[1].error?.message).not.toContain("Ada");
+		await recordEvents(env, queued);
+		expect((await stored(id)).rows).toMatchObject([{ count: 10 }]);
+	});
+
 	it("records the alert under it, and keeps it out of the sample", async () => {
 		const id = await app("location");
 		const queued = await report(id);

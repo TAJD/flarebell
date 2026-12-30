@@ -189,7 +189,7 @@ export function renderForm(
 		"Connect an app",
 		html`${summary(problems, teams)}
 <form class="stack" method="post" action="/admin/apps" novalidate>
-${textField("name", "App name", "The app must report under this same name, for example my-api.", values, problems, ' spellcheck="false" autocomplete="off"')}
+${textField("name", "App name", "The app must report under this same name, for example my-api. Capitals don't matter.", values, problems, ' spellcheck="false" autocomplete="off"')}
 ${choices(
 	"kind",
 	"What kind of app is it?",
