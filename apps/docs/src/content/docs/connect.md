@@ -19,8 +19,17 @@ you can also report the errors [in its web pages](/flarebell/send-browser/).
 
 Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in:
 
-- **App name.** It must match the name the app reports under.
-- **Where it runs.** **A Cloudflare Worker in this account**, or **Anywhere else**.
+- **App name.** The app must report under this same name.
+- **What kind of app is it?** This decides which steps the setup page shows:
+  - **A Cloudflare Worker that uses Hono**, in the same Cloudflare account as Flarebell. It needs no
+    keys.
+  - **Any other JavaScript or TypeScript server.** Node, Bun, Deno, serverless functions, or a Worker
+    without Hono. It signs in with a key.
+  - **Another language.** It also signs in with a key, and your own code sends the errors.
+
+  The form says so if Flarebell can't accept keys yet, because
+  [step 8 of Deploy](/flarebell/deploy/#8-optional-let-apps-outside-cloudflare-send-errors) hasn't
+  been done.
 - **Team.** Choose a team, or **A new team**. A new team needs a name and a first email
   address. Flarebell emails that address a confirmation link, and they don't get alerts
   until they open it and press **Confirm my address**. The link works for 7 days.
@@ -73,7 +82,7 @@ Copy one file into your app: [From a Hono Worker](/flarebell/send-hono/).
 
 ## Send errors over the HTTP API
 
-Use this for an app that doesn't run on Cloudflare Workers with Hono. It needs
+Use this for any app except a Cloudflare Worker that uses Hono. It needs
 [step 8 of Deploy](/flarebell/deploy/#8-optional-let-apps-outside-cloudflare-send-errors).
 A TypeScript or JavaScript server copies a [ready-made client](/flarebell/send-typescript/).
 For any other language, [your app does the signing and the requests itself](/flarebell/send-other/).
@@ -85,7 +94,8 @@ recorded under the integration's service and environment, whatever they claim.
 
 ### Connect the app
 
-Connect the app with the form and choose **Anywhere else**. The setup page shows how to
+Connect the app with the form, and choose **Any other JavaScript or TypeScript server** or
+**Another language**. The setup page shows how to
 make the app's key pair, adds the public key, and lists the settings to give the app: the
 Flarebell URL, the integration ID, the key ID (`kid`) and the private key. The private key
 never goes to Flarebell, a repository, a ticket or a chat. A service has one integration
@@ -116,8 +126,8 @@ Register teams and apps with scripts: [Admin API](/flarebell/admin-api/).
 2. Make an app route return a 500 and deploy the app with the middleware or the client. Its environment
    must be `production` (the default) or one listed in the service's `alertEnvironments`.
 3. Within a minute or two the app's **Last heard from** time appears on the setup page and
-   the Apps list. A Worker shows it once it reports an error. An app outside Cloudflare
-   shows it once it asks for a token.
+   the Apps list. A Hono Worker shows it once it reports an error. An app with a
+   key shows it once it asks for a token.
 4. With the default rule, alerts need the same error 5 times in 5 minutes, so call the route
    5 times, or choose **On the first error** in the form. Services and rules are cached, so
    changes take a minute or two.

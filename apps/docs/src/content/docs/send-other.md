@@ -3,7 +3,8 @@ title: From another language
 description: Sign an assertion, get a token and send events to the HTTP API from any language.
 ---
 
-[Connect the app](/flarebell/connect/#send-errors-over-the-http-api) first, and choose **Anywhere else**.
+[Connect the app](/flarebell/connect/#send-errors-over-the-http-api) first, and choose
+**Another language**.
 
 Do these steps in your own code.
 

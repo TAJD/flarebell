@@ -101,10 +101,10 @@ export async function getApp(ctx: ServiceCtx, serviceId: string) {
 		}>();
 	if (!service) return null;
 	const integration = await env.DB.prepare(
-		"SELECT id FROM integrations WHERE org_id = ? AND service_id = ? ORDER BY created_at, rowid LIMIT 1"
+		"SELECT id, client FROM integrations WHERE org_id = ? AND service_id = ? ORDER BY created_at, rowid LIMIT 1"
 	)
 		.bind(orgId, serviceId)
-		.first<Pick<IntegrationRow, "id">>();
+		.first<Pick<IntegrationRow, "id" | "client">>();
 	const keys = integration
 		? (
 				await env.DB.prepare(
