@@ -239,8 +239,9 @@ document.getElementById("test-error").onclick = () => {
 Put the code in one of your app's own scripts. An error thrown from the browser's console has no
 script address, so your server drops it.
 
-With the default rule, an alert opens after 5 of the
-same error in 5 minutes, so reload the page and press the button 5 times. An alert's title is
+If it is [the app's first error](/flarebell/alert-settings/#a-new-apps-first-error), an alert opens at
+once. Otherwise the default rule needs 5 of the same error in 5 minutes, so reload the page and
+press the button 5 times. An alert's title is
 `Error in the browser on /products/red-rug`. To give browser errors their own settings, choose the
 kind **Browser errors** on [the app's alert settings page](/flarebell/alert-settings/).
 

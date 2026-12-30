@@ -129,9 +129,9 @@ Register teams and apps with scripts: [Admin API](/flarebell/admin-api/).
 3. Within a minute or two the app's **Last heard from** time appears on the setup page and
    the Apps list. A Hono Worker shows it once it reports an error. An app with a
    key shows it once it asks for a token.
-4. With the default rule, alerts need the same error 5 times in 5 minutes, so call the route
-   5 times, or choose **On the first error** in the form. Services and rules are cached, so
-   changes take a minute or two.
+4. The app's [first error](/flarebell/alert-settings/#a-new-apps-first-error) sends an alert
+   email at once, whatever the rule. After that, the default rule needs the same error 5 times in
+   5 minutes. Services and rules are cached, so changes take a minute or two.
 5. After 30 minutes without that error, a "resolved" email follows.
 
 An app that reports under a name nobody registered shows under **Not connected yet** on the

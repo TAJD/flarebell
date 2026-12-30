@@ -47,6 +47,7 @@ export const forgetProblems = () =>
 		await storage.deleteAlarm();
 	});
 
+/** An app that has reported errors before, so its next one gets no alert just for being the first. */
 export async function seedService(id = "svc", org = "default"): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare("INSERT INTO teams VALUES (?, ?, ?, 1, 1)").bind(
@@ -55,7 +56,7 @@ export async function seedService(id = "svc", org = "default"): Promise<void> {
 			`team-${id}`
 		),
 		env.DB.prepare(
-			"INSERT INTO services (id, org_id, team_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)"
+			"INSERT INTO services (id, org_id, team_id, name, created_at, updated_at, first_alert) VALUES (?, ?, ?, ?, 1, 1, 'before')"
 		).bind(id, org, `team-${id}`, id),
 	]);
 }

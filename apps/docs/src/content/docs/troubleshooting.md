@@ -70,8 +70,9 @@ confirmed their address, so no alert can be emailed. Every app of that team is a
 Open the alert's page first. It says if **Nobody was emailed** because no one on the app's
 team has confirmed their address, or if emails aren't sent for that environment.
 
-- With the default rule, an alert needs the same error 5 times in 5 minutes. Choose **On
-  the first error** to alert at once, or see [Rule settings](/flarebell/alert-settings/#rule-settings).
+- After [an app's first error](/flarebell/alert-settings/#a-new-apps-first-error), the default rule
+  needs the same error 5 times in 5 minutes. Choose **On the first error** to alert at once, or see
+  [Rule settings](/flarebell/alert-settings/#rule-settings).
 - Only the `production` environment sends email unless the app lists others. The alert still
   shows on the alerts page.
 - Each person gets at most 20 alert emails an hour. The alerts page marks held-back emails,

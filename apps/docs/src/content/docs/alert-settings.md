@@ -47,6 +47,16 @@ open for longer, but a shorter one doesn't end it until one of those comes round
 gets a [daily reminder](/flarebell/alerts/#reminders), so setting `autoResolve` back to `true`
 reaches it within a day, unless `cooldownMin` is longer or the rule is switched off.
 
+### A new app's first error
+
+The first error an app ever reports opens an alert at once, so that you can see that alerts work.
+The email says so, and gives the rule that applies from then on. This happens once for each app:
+
+- Only an error from an environment that sends alerts counts.
+- An error that is set to **Never** alert doesn't count, and opens nothing.
+- If nobody on the team has confirmed their address yet, the alert still opens. They are
+  [emailed about it](/flarebell/alerts/#what-someone-new-to-a-team-is-emailed) when they confirm.
+
 ### Rule settings
 
 | Setting | What it does | Default | Allowed |

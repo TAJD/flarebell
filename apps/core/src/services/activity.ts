@@ -20,6 +20,30 @@ export async function markHeard(env: Env, orgId: string, serviceId: string): Pro
 	}
 }
 
+/** Gives the app's first alert to this error unless another has it. Returns the one that does. */
+export async function claimFirstAlert(
+	env: Env,
+	orgId: string,
+	serviceId: string,
+	error: string
+): Promise<string | null> {
+	try {
+		const [, { results }] = await env.DB.batch<{ first_alert: string | null }>([
+			env.DB.prepare(
+				"UPDATE services SET first_alert = ? WHERE org_id = ? AND id = ? AND first_alert IS NULL"
+			).bind(error, orgId, serviceId),
+			env.DB.prepare("SELECT first_alert FROM services WHERE org_id = ? AND id = ?").bind(
+				orgId,
+				serviceId
+			),
+		]);
+		return results[0]?.first_alert ?? null;
+	} catch (err) {
+		console.error("reading an app's first alert failed", { err: String(err) });
+		return null;
+	}
+}
+
 export async function noteUnregistered(
 	env: Env,
 	orgId: string,

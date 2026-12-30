@@ -601,6 +601,9 @@ describe("services and rules", () => {
 
 	it("applies a rule change to the next event", async () => {
 		const service = await createService();
+		await env.DB.prepare("UPDATE services SET first_alert = 'before' WHERE id = ?")
+			.bind(service.id)
+			.run();
 		await recordEvents(env, [event(service.name)]);
 		expect(await notifications.sent()).toEqual([]);
 

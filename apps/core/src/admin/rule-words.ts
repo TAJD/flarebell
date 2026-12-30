@@ -24,6 +24,10 @@ function length(min: number): string {
 	return `${n.toLocaleString("en-US")} ${n === 1 ? unit.slice(0, -1) : unit}`;
 }
 
+/** Not for a rule that alerts on the first error. */
+export const afterWords = ({ count, windowMin }: Pick<RuleConfig, "count" | "windowMin">) =>
+	`after ${count.toLocaleString("en-US")} of the same error in ${length(windowMin)}`;
+
 export type Sentenced = Pick<
 	RuleConfig,
 	"enabled" | "count" | "windowMin" | "autoResolve" | "resolveAfterMin"
@@ -31,10 +35,7 @@ export type Sentenced = Pick<
 
 export function ruleSentence(rule: Sentenced): string {
 	if (!rule.enabled) return "Never alerts. These errors don't show on the Alerts page either.";
-	const when =
-		rule.count === 1
-			? "Alerts on the first error."
-			: `Alerts after ${rule.count.toLocaleString("en-US")} of the same error in ${length(rule.windowMin)}.`;
+	const when = rule.count === 1 ? "Alerts on the first error." : `Alerts ${afterWords(rule)}.`;
 	const ends =
 		rule.autoResolve === false
 			? "Ends only when someone resolves it."

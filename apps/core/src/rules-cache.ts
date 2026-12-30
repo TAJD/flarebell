@@ -20,6 +20,8 @@ export interface ServiceConfig {
 	orgId: string;
 	name: string;
 	alertEnvironments: string[];
+	/** The error that took the app's first alert. Unset in settings cached before the upgrade. */
+	firstAlert?: string | null;
 	/** Unset in settings cached before the upgrade. */
 	privacy?: PrivacyLevel;
 	rules: (RuleConfig & RuleTarget)[];
@@ -84,6 +86,7 @@ async function loadServiceConfig(
 		orgId,
 		name: service.name,
 		alertEnvironments: JSON.parse(service.alert_environments_json),
+		firstAlert: service.first_alert,
 		privacy: service.privacy,
 		rules: results.map((row) => ({
 			...(JSON.parse(row.params_json) as Pick<RuleConfig, "count" | "windowMin">),

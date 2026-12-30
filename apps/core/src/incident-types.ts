@@ -75,6 +75,8 @@ export interface RecordInput {
 	route?: string;
 	rule: RuleConfig;
 	muted: boolean;
+	/** The app's first error ever, which opens an alert without waiting for the rule. */
+	firstError?: boolean;
 	events: IncidentEvent[];
 	/** Kept only if this is the first the alert hears of the error. */
 	newInVersion?: NewInVersion;
@@ -105,6 +107,8 @@ export interface NotificationMessage {
 		error?: ErrorInfo;
 	};
 	hourlyCap: number;
+	/** The rule from now on, if the alert only opened because this is the app's first error. */
+	firstError?: Pick<RuleConfig, "count" | "windowMin">;
 	reminder?: {
 		nextInMin: number;
 		acked?: { by?: string; at?: number };
