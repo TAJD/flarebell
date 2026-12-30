@@ -44,6 +44,10 @@ namespace_id = "1002"
   and links to where you change who gets these alerts.
 - The connect form asks [what kind of app it is](/flarebell/connect/#use-the-dashboard-form), so a
   Worker that doesn't use Hono now gets steps that work for it.
+- App names that differ only in capitals are now
+  [the same app](/flarebell/connect/#use-the-dashboard-form), so errors reported as `my-api` reach an
+  app registered as `My-API`. If you already have both, they stay separate: each keeps the errors
+  reported in its exact spelling, and any other spelling goes to the older one.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See

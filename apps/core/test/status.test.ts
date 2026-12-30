@@ -236,6 +236,18 @@ describe("apps that aren't registered", () => {
 		expect(await rows("SELECT * FROM unregistered_services")).toHaveLength(2);
 	});
 
+	it("ignores capitals, both in a registered name and between the names it lists", async () => {
+		await seedApp({ name: "Demo-Shop" });
+		await seedUnregistered("demo-shop", seconds());
+		await seedUnregistered("Ghost", seconds() - 60, 2);
+		await seedUnregistered("ghost", seconds(), 3);
+		const { text } = await get("/admin/apps");
+		expect(text).not.toContain("name=demo-shop");
+		expect(text.match(/Add this app/g)).toHaveLength(1);
+		expect(text).toContain("name=ghost");
+		expect(text).toContain("5 errors dropped");
+	});
+
 	it("leaves out a name not seen for 7 days", async () => {
 		await seedUnregistered("old-news", seconds() - 7 * 24 * 3600 - 1);
 		expect((await get("/admin/apps")).text).not.toContain("Not connected yet");

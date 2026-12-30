@@ -67,6 +67,26 @@ describe("getServiceConfig", () => {
 		expect(await getServiceConfig({ ...env, KV }, "kv-down")).toMatchObject({ id: "kv-down" });
 	});
 
+	it("finds an app whatever the capitals, but not another org's", async () => {
+		await seedService("Demo-Shop");
+		expect(await getServiceConfig(env, "demo-shop")).toMatchObject({ name: "Demo-Shop" });
+		expect(await getServiceConfig(env, "demo_shop")).toBeNull();
+		expect(await getServiceConfig(env, "FOREIGN")).toBeNull();
+	});
+
+	it("prefers the exact name where two apps differ only in capitals, then the older", async () => {
+		await seedService("twin");
+		await seedService("Twin");
+		await env.DB.prepare("UPDATE services SET created_at = 2 WHERE id = 'twin'").run();
+		for (const [reported, found] of [
+			["twin", "twin"],
+			["Twin", "Twin"],
+			["TWIN", "Twin"],
+		]) {
+			expect((await getServiceConfig(env, reported))?.id).toBe(found);
+		}
+	});
+
 	it("doesn't see another org's service", async () => {
 		expect(await getServiceConfig(env, "foreign")).toBeNull();
 		expect(await getServiceConfig(env, "foreign", "other-org")).toMatchObject({ id: "foreign" });

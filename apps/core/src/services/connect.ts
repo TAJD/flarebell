@@ -108,7 +108,7 @@ export async function connectApp(ctx: ServiceCtx, form: ConnectForm) {
 	} catch (err) {
 		if (!String(err).includes("UNIQUE constraint failed")) throw err;
 		const existing = await ctx.env.DB.prepare(
-			"SELECT id FROM services WHERE org_id = ? AND name = ?"
+			"SELECT id FROM services WHERE org_id = ? AND name = ? COLLATE NOCASE"
 		)
 			.bind(ctx.orgId, input.name)
 			.first<{ id: string }>();

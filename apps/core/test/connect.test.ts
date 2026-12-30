@@ -330,6 +330,23 @@ describe("all or nothing", () => {
 		expect(await emails.sent()).toEqual([]);
 	});
 
+	it("treats a name in other capitals as taken", async () => {
+		const first = await connect({ name: "Demo-Shop" });
+		const before = await snapshot();
+		const { res, text } = await post("/admin/apps", validForm({ name: "demo-shop" }));
+		expect(res.status).toBe(409);
+		expect(text).toContain(`<a href="/admin/apps/${first.id}">Open its setup page</a>`);
+		expect(await snapshot()).toEqual(before);
+	});
+
+	it("creates one app when its name is sent in two spellings at once", async () => {
+		const results = await Promise.all(
+			["Double", "double"].map((name) => post("/admin/apps", validForm({ name })))
+		);
+		expect(results.map(({ res }) => res.status).sort()).toEqual([303, 409]);
+		expect(await count("services")).toBe(1);
+	});
+
 	it("leaves nothing behind when the team name is taken", async () => {
 		await seedService("existing");
 		const before = await snapshot();

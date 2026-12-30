@@ -21,6 +21,7 @@ import m0020 from "../migrations/0020_share_messages.sql?raw";
 import m0021 from "../migrations/0021_handoffs.sql?raw";
 import m0022 from "../migrations/0022_failing_since.sql?raw";
 import m0023 from "../migrations/0023_integration_client.sql?raw";
+import m0024 from "../migrations/0024_service_name_nocase.sql?raw";
 
 export const MIGRATIONS = [
 	m0001,
@@ -46,4 +47,5 @@ export const MIGRATIONS = [
 	m0021,
 	m0022,
 	m0023,
+	m0024,
 ];
