@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import type { Page } from "@playwright/test";
 import type { TestHarness } from "wrangler";
 import type { Env } from "../../src/env";
@@ -216,6 +217,38 @@ test.describe("without JavaScript", () => {
 		await page.keyboard.press("Enter");
 		await expect(page.getByRole("status")).toHaveText("Webhook removed.");
 		await expect(page.getByText("PagerDuty, hooks.example.net")).toHaveCount(0);
+	});
+
+	test("adds a public key by keyboard, after pasting the private one", async ({ page }) => {
+		const { privateKey, publicKey } = generateKeyPairSync("ed25519", {
+			privateKeyEncoding: { type: "pkcs8", format: "pem" },
+			publicKeyEncoding: { type: "spki", format: "pem" },
+		});
+		await page.goto("/admin/apps/new");
+		await page.getByLabel("App name").fill("node-api");
+		await page.getByLabel("Any other JavaScript or TypeScript server").check();
+		await press(page, "Connect app");
+		const app = page.url().split("?")[0];
+		const box = page.getByLabel("Public key", { exact: true });
+
+		await box.fill(privateKey);
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Enter");
+		const problem = page.getByRole("group", { name: "There is a problem" });
+		await expect(problem).toBeFocused();
+		await expect(problem).toBeInViewport({ ratio: 1 });
+		await expect(problem).toContainText("That's the private key.");
+		await page.goto(page.url());
+		expect(page.url().split("?")[0]).toBe(app);
+
+		await box.fill(publicKey);
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Enter");
+		const added = page.locator("#key-added");
+		await expect(added).toContainText("Public key added.");
+		await expect(added).toBeFocused();
+		await expect(added).toBeInViewport({ ratio: 1 });
+		await expect(page.getByText(/FLAREBELL_KEY_ID=[0-9a-f-]{36}/)).toBeInViewport();
 	});
 
 	test("makes a key for a tool by keyboard, uses it and revokes it", async ({ page }) => {

@@ -6,7 +6,7 @@ import { listUnregistered, type UnregisteredRow } from "../services/activity";
 import { type App, type AppRow, getApp, listApps, listTeamOptions } from "../services/apps";
 import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
-import { AddKey, addKey } from "../services/integrations";
+import { AddKey, addKey, MAX_KEYS } from "../services/integrations";
 import { UpdateService, updateService } from "../services/services";
 import { NoConfirmedMembers, sendTestAlert, TestTooSoon } from "../services/test-alert";
 import type { AdminEnv } from "./access";
@@ -274,6 +274,7 @@ ${
 interface Notes {
 	email?: EmailCode;
 	keyProblem?: string;
+	keyAdded?: boolean;
 	testProblem?: string;
 	privacySaved?: boolean;
 	projectSaved?: boolean;
@@ -466,7 +467,7 @@ ${fieldError(id, problem ? { message: problem } : undefined)}
 function outsideSteps(
 	app: App,
 	env: AdminEnv["Bindings"],
-	keyProblem: string | undefined
+	{ keyProblem, keyAdded }: Notes
 ): Content {
 	const integration = app.integration;
 	if (!integration) return html``;
@@ -490,11 +491,12 @@ openssl pkey -in client-private.pem -pubout -out client-public.pem`)}</li>
 <li><p>Add the public key to Flarebell. Paste the public key only, never the private one.</p>
 ${keys}
 ${
-	integration.keys.length >= 2
+	integration.keys.length >= MAX_KEYS
 		? html`${fieldError("publicKey", keyProblem ? { message: keyProblem } : undefined)}<p>This app has two keys, which is the limit. Remove one with the admin API before adding another.</p>`
 		: keyBox(app, integration.id, keyProblem)
 }</li>
-<li><p>Give the app these settings. Keep the private key in the app's secret store. It never goes to Flarebell.</p>
+<li>${keyAdded ? html`<div class="notice" id="key-added" tabindex="-1"><p><strong>Public key added.</strong> The settings below now have its key ID.</p></div>` : ""}
+<p>Give the app these settings. Keep the private key in the app's secret store. It never goes to Flarebell.</p>
 ${code(`FLAREBELL_URL=${base}
 FLAREBELL_INTEGRATION_ID=${integration.id}
 FLAREBELL_KEY_ID=${newest ? newest.id : "(appears once you add the public key)"}
@@ -507,7 +509,8 @@ ${integration.client === "js" ? "" : html`<li><p>${integration.client ? "Sign in
 function renderSetup(app: App, env: AdminEnv["Bindings"], notes: Notes): Content {
 	return page(
 		app.name,
-		html`${emailNotice(notes.email)}
+		html`${notes.keyProblem ? errorSummary([[(app.integration?.keys.length ?? 0) < MAX_KEYS ? "publicKey" : "publicKey-error", { message: notes.keyProblem }]]) : ""}
+${emailNotice(notes.email)}
 ${notes.privacySaved ? html`<div class="notice" role="status"><p>Privacy level saved.</p></div>` : ""}
 ${notes.projectSaved ? html`<div class="notice" role="status"><p>Project saved.</p></div>` : ""}
 ${webhookNotice(app, notes.query ?? {})}
@@ -518,7 +521,7 @@ ${people(app)}
 ${testAlert(app, notes.testProblem)}
 ${privacyForm(app)}
 ${agentForm(app, env, notes.project)}
-${app.integration ? outsideSteps(app, env, notes.keyProblem) : workerSteps(app)}`
+${app.integration ? outsideSteps(app, env, notes) : workerSteps(app)}`
 	);
 }
 
@@ -576,7 +579,7 @@ appPages.post("/", async (c) => {
 async function showSetup(
 	c: Context<AdminEnv>,
 	serviceId: string,
-	notes: Omit<Notes, "email" | "privacySaved" | "projectSaved"> = {},
+	notes: Pick<Notes, "keyProblem" | "testProblem" | "project"> = {},
 	status: 200 | 409 | 422 | 429 = 200
 ) {
 	const app = await getApp(ctxOf(c), serviceId);
@@ -584,9 +587,10 @@ async function showSetup(
 	const email = readEmailCode(c.req.query("email"));
 	const privacySaved = c.req.query("saved") === "privacy";
 	const projectSaved = c.req.query("saved") === "project";
+	const keyAdded = c.req.query("saved") === "key";
 	const query = c.req.query();
 	return c.html(
-		renderSetup(app, c.env, { ...notes, email, privacySaved, projectSaved, query }),
+		renderSetup(app, c.env, { ...notes, email, privacySaved, projectSaved, keyAdded, query }),
 		status
 	);
 }
@@ -681,7 +685,7 @@ appPages.post("/:serviceId/integrations/:integrationId/keys", async (c) => {
 	try {
 		if (!parsed.success) throw ValidationError.fromZod(parsed.error);
 		await addKey(ctxOf(c), parsed.data);
-		return c.redirect(appHref(serviceId), 303);
+		return c.redirect(`${appHref(serviceId)}?saved=key#key-added`, 303);
 	} catch (err) {
 		if (err instanceof ValidationError) {
 			return showSetup(c, serviceId, { keyProblem: err.issues[0].message }, 422);

@@ -48,6 +48,8 @@ namespace_id = "1002"
   [the same app](/flarebell/connect/#use-the-dashboard-form), so errors reported as `my-api` reach an
   app registered as `My-API`. If you already have both, they stay separate: each keeps the errors
   reported in its exact spelling, and any other spelling goes to the older one.
+- After you add an app's public key, the page opens at the next step. If the key is wrong, it opens at
+  the reason.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See
