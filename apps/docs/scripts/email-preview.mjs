@@ -37,6 +37,7 @@ const { html } = renderAlert(
 			},
 		},
 	},
+	{ id: "example", name: "Shop team" },
 	"https://flarebell.example.com"
 );
 

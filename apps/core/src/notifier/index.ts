@@ -12,6 +12,7 @@ import {
 	renderNobody,
 	renderOpenAlerts,
 	renderSummary,
+	type Team,
 } from "./render";
 import { emailOperator, reportSelf } from "./self";
 
@@ -62,13 +63,13 @@ async function sendAlert(env: Env, message: NotificationMessage, attempts: numbe
 		.bind(orgId, incidentId, now())
 		.first();
 	if (muted) return;
-	const recipients = await verifiedMembers(env.DB, orgId, serviceId);
-	if (recipients.length === 0) {
+	const { team, recipients } = await alertedTeam(env.DB, orgId, serviceId);
+	if (!team) {
 		if (message.transition !== "resolved") await reportNobody(env, message);
 		return;
 	}
 	const notifier = createNotifier(env);
-	const content = renderAlert(message, env.PUBLIC_URL);
+	const content = renderAlert(message, team, env.PUBLIC_URL);
 	const handled = await alreadyHandled(env.DB, orgId, message.id);
 	const failures: string[] = [];
 	let Failure: new (message: string) => Error = Error;
@@ -126,21 +127,23 @@ async function reportNobody(env: Env, message: NotificationMessage): Promise<voi
 	await emailOperator(env, `nobody:${serviceId}`, renderNobody(message, team, env.PUBLIC_URL));
 }
 
-async function verifiedMembers(
+/** There is no team here if nobody on it has confirmed. */
+async function alertedTeam(
 	db: D1Database,
 	orgId: string,
 	serviceId: string
-): Promise<string[]> {
+): Promise<{ team?: Team; recipients: string[] }> {
 	const { results } = await db
 		.prepare(
-			`SELECT m.email FROM team_members m
+			`SELECT m.email, t.id, t.name FROM team_members m
+			JOIN teams t ON t.id = m.team_id AND t.org_id = m.org_id
 			JOIN services s ON s.team_id = m.team_id AND s.org_id = m.org_id
 			WHERE s.org_id = ? AND s.id = ? AND m.verified_at IS NOT NULL
 			ORDER BY m.email`
 		)
 		.bind(orgId, serviceId)
-		.all<{ email: string }>();
-	return results.map((r) => r.email);
+		.all<Team & { email: string }>();
+	return { team: results[0], recipients: results.map((r) => r.email) };
 }
 
 async function alreadyHandled(
@@ -199,12 +202,14 @@ async function sendSummary(
 ): Promise<void> {
 	const { results } = await env.DB.prepare(
 		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
-			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at, i.resolve_after_min
+			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at, i.resolve_after_min,
+			t.name AS team, t.id AS team_id
 		FROM notifications n
 		JOIN incidents i ON i.id = n.incident_id AND i.org_id = n.org_id
 		JOIN services s ON s.id = i.service_id AND s.org_id = n.org_id
 		JOIN team_members m ON m.team_id = s.team_id AND m.org_id = n.org_id
 			AND m.email = n.recipient AND m.verified_at IS NOT NULL
+		JOIN teams t ON t.id = s.team_id AND t.org_id = n.org_id
 		WHERE n.org_id = ? AND n.recipient = ? AND n.status = 'capped' AND n.summary_id IS NULL
 			AND COALESCE(i.muted_until <= ?, 1)
 		GROUP BY i.id
@@ -251,7 +256,7 @@ async function openAlertsFor(env: Env, orgId: string, memberIds: string[]) {
 	const { results } = await env.DB.prepare(
 		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
 			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at, i.resolve_after_min,
-			m.email, t.name AS team
+			m.email, t.name AS team, t.id AS team_id
 		FROM team_members m
 		JOIN teams t ON t.org_id = m.org_id AND t.id = m.team_id
 		JOIN services s ON s.org_id = m.org_id AND s.team_id = m.team_id
@@ -263,7 +268,7 @@ async function openAlertsFor(env: Env, orgId: string, memberIds: string[]) {
 		ORDER BY i.last_seen_at DESC`
 	)
 		.bind(orgId, JSON.stringify(memberIds), now())
-		.all<AlertStanding & { email: string; team: string }>();
+		.all<AlertStanding & { email: string }>();
 	return results;
 }
 
@@ -282,10 +287,9 @@ export async function sendOpenAlerts(env: Env, orgId: string, memberIds: string[
 	const open = await openAlertsFor(env, orgId, memberIds);
 	if (open.length === 0) return;
 	const [{ email }] = open;
-	const teams = nameList([...new Set(open.map(({ team }) => team))].sort());
 	await createNotifier(env).send({
 		to: email,
-		...renderOpenAlerts(teams, judged(open, now()), env.PUBLIC_URL),
+		...renderOpenAlerts(judged(open, now()), env.PUBLIC_URL),
 	});
 	await logJoined(env, orgId, memberIds[0], email);
 }
@@ -294,7 +298,7 @@ export async function sendOpenAlerts(env: Env, orgId: string, memberIds: string[
 export async function sendAdded(
 	env: Env,
 	orgId: string,
-	{ memberId, email, team }: { memberId: string; email: string; team: string }
+	{ memberId, email, team }: { memberId: string; email: string; team: Team }
 ): Promise<void> {
 	const { results: apps } = await env.DB.prepare(
 		`SELECT s.name, COUNT(*) OVER () AS total FROM services s

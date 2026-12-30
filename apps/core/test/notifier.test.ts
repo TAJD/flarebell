@@ -368,10 +368,17 @@ describe("test emails and the hourly cap", () => {
 });
 
 describe("rendering", () => {
+	const SHOP = { id: "t1", name: "Shop" };
 	const render = (
 		overrides: Partial<NotificationMessage["incident"]> = {},
-		transition: Transition = "open"
-	) => renderAlert(message("projektor-api", overrides, { transition }), "https://flarebell.test");
+		transition: Transition = "open",
+		team = SHOP
+	) =>
+		renderAlert(
+			message("projektor-api", overrides, { transition }),
+			team,
+			"https://flarebell.test"
+		);
 
 	it("writes an alert with counts, version, the top of the stack and a link", () => {
 		const { subject, text } = render();
@@ -394,6 +401,8 @@ describe("rendering", () => {
 			"  at frame3 (src/a.ts:3:1)",
 			"  at frame4 (src/a.ts:4:1)",
 			"",
+			"You got this because you're on Shop team in Flarebell. Change who gets these alerts: https://flarebell.test/admin/team/t1",
+			"",
 		]);
 	});
 
@@ -411,6 +420,8 @@ describe("rendering", () => {
 			"TypeError",
 			"  at a (src/a.ts:1:1)",
 			"",
+			"You got this because you're on Shop team in Flarebell. Change who gets these alerts: https://flarebell.test/admin/team/t1",
+			"",
 		]);
 	});
 
@@ -422,6 +433,7 @@ describe("rendering", () => {
 					...message("projektor-api", { count, since, lastSeenAt }, { transition }),
 					at: since + 3600,
 				},
+				SHOP,
 				"https://flarebell.test"
 			)
 				.text.split("\n\n")[2]
@@ -838,6 +850,35 @@ describe("rendering", () => {
 		const { html, text } = render({ error: { name: "Error", message: long } });
 		expect(html.slice(html.indexOf("<pre "))).toContain(long);
 		expect(text).toContain(`Error: ${long}`);
+	});
+
+	it.each<Transition>(["open", "still_firing", "still_open", "regressed", "resolved"])(
+		"ends by saying why you got it when an alert is %s",
+		(transition) => {
+			const { text, html } = render({}, transition);
+			const why = "You got this because you're on Shop team in Flarebell.";
+			expect(text.trimEnd().split("\n").at(-1)).toBe(
+				`${why} Change who gets these alerts: https://flarebell.test/admin/team/t1`
+			);
+			const last = html.slice(html.lastIndexOf("<p "));
+			expect(last).toContain(why.replace("'", "&#39;"));
+			expect(last).toMatch(
+				/<a href="https:\/\/flarebell\.test\/admin\/team\/t1"[^>]*>Change who gets these alerts<\/a>/
+			);
+			expect(last).not.toContain("display:block");
+			expect(html).toMatch(/display:block[^>]*>See the alert<\/a>/);
+		}
+	);
+
+	it("doesn't say team twice for a team whose name ends with it", () => {
+		const { text } = render({}, "open", { id: "t1", name: "Shop team" });
+		expect(text).toContain("you're on Shop team in Flarebell.");
+	});
+
+	it("escapes the team name", () => {
+		const { html } = render({}, "open", { id: "t1", name: "<b>Shop</b>" });
+		expect(html).not.toContain("<b>");
+		expect(html).toContain("on &#60;b&#62;Shop&#60;/b&#62; team in Flarebell.");
 	});
 
 	it("escapes the app name", () => {

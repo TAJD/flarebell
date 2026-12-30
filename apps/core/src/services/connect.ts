@@ -116,6 +116,7 @@ export async function connectApp(ctx: ServiceCtx, form: ConnectForm) {
 		throw new ConnectConflict("teamName", "A team with this name already exists");
 	}
 	await clearServiceConfig(ctx.env, input.name, ctx.orgId);
-	const email = member ? await emailNewMember(ctx, { ...member, team: input.teamName }) : null;
+	const team = { id: teamId, name: input.teamName };
+	const email = member ? await emailNewMember(ctx, { ...member, team }) : null;
 	return { serviceId, email };
 }

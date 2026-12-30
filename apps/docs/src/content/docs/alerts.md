@@ -187,6 +187,18 @@ with no new errors gets one reminder a day, unless it's about to resolve itself.
 - [`hourlyCap`](/flarebell/alert-settings/) still applies, and environments that don't send email
   get no reminders.
 
+## Why you got an email
+
+The last line of every alert email says which team you got it for, with a link:
+
+> You got this because you're on Shop team in Flarebell. Change who gets these alerts.
+
+An email about several alerts, such as a summary or a catch-up email, names each of the teams.
+
+The link opens the team's page, or the **Teams** page if there are several. You have to sign in, and
+opening it changes nothing. To stop getting a team's alerts, remove your address there. If you can't
+sign in to Flarebell, ask someone who can. To stop emails about one alert only, [mute it](#mute).
+
 ## What someone new to a team is emailed
 
 Alerts that opened before someone joined aren't sent to them again one by one. They get one email

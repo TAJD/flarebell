@@ -154,6 +154,56 @@ describe("an email about how alerts stand", () => {
 	});
 });
 
+describe("why someone got an email about how alerts stand", () => {
+	async function twoTeams() {
+		const alerts = [];
+		for (const kind of ["<i>Web</i>", "Shop"]) {
+			const service = await team("a@x.test");
+			const name = `${kind} ${service}`;
+			await env.DB.prepare(
+				"UPDATE teams SET name = ? WHERE id = (SELECT team_id FROM services WHERE id = ?)"
+			)
+				.bind(name, service)
+				.run();
+			alerts.push({ ...(await alert(service)), team: name });
+		}
+		return alerts;
+	}
+	const members = async () =>
+		(await env.DB.prepare("SELECT id FROM team_members").all<{ id: string }>()).results.map(
+			({ id }) => id
+		);
+
+	it.each([
+		[
+			"catching up",
+			async (both: Awaited<ReturnType<typeof twoTeams>>) => {
+				for (const of of both) await miss(message(of));
+				await sendCatchUps(env);
+			},
+		],
+		[
+			"summing up what the hourly limit held back",
+			async (both: Awaited<ReturnType<typeof twoTeams>>) => {
+				await deliver(message(await alert(both[0].service, "resolved"), "open", 1));
+				for (const of of both) await deliver(message(of, "open", 1));
+				await deliver({ id: "s1", transition: "summary", orgId: "default", recipient: "a@x.test" });
+			},
+		],
+		["welcoming a new member", async () => sendOpenAlerts(env, "default", await members())],
+	])("names each team when %s", async (_, send) => {
+		const both = await twoTeams();
+		await send(both);
+		const [shop, web] = both.map((of) => of.team).sort((a, b) => a.localeCompare(b));
+		const email = (await to("a@x.test")).at(-1);
+		expect(email?.text.trimEnd().split("\n").at(-1)).toBe(
+			`You got this because you're on these teams in Flarebell: ${shop} and ${web}. Change who gets these alerts: https://flarebell.test/admin/team`
+		);
+		expect(email?.html).toContain("&#60;i&#62;Web&#60;/i&#62; catch-");
+		expect(email?.html).not.toContain("<i>");
+	});
+});
+
 describe("an open alert in an email about how alerts stand", () => {
 	async function pair() {
 		const service = await team("a@x.test");

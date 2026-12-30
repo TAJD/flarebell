@@ -95,7 +95,7 @@ const emailAbout = async (e: Sent) => {
 	const route = `GET ${e.route}`;
 	const message = (await notifications.sent()).find((m) => m.incident.title.endsWith(route));
 	expect(message).toBeDefined();
-	return renderAlert(message as NonNullable<typeof message>, ORIGIN);
+	return renderAlert(message as NonNullable<typeof message>, { id: "t", name: "Shop" }, ORIGIN);
 };
 
 beforeAll(async () => {

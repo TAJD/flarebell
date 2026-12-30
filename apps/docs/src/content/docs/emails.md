@@ -26,9 +26,10 @@ A new alert email says under the message if the error is
 [new in a version](/flarebell/alerts/#new-in-a-version) of your app.
 
 An alert email shows the error message, how many errors and since when, a **See the alert**
-button and then the top of the stack:
+button, the top of the stack, and then
+[why you got it](/flarebell/alerts/#why-you-got-an-email):
 
-![A new alert email from Flarebell for my-api. A yellow header holds the Flarebell bell and name, and the alert's title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, and the top of the stack trace.](/flarebell/alert-email.png)
+![A new alert email from Flarebell for my-api. A yellow header holds the Flarebell bell and name, and the alert's title in red. Below it are the error message, how many errors and since when, when and on which version the error was first seen, a red See the alert button, the top of the stack trace, and a last line that says which team it was sent to.](/flarebell/alert-email.png)
 
 The bell is an image that loads from your `PUBLIC_URL`. If a mail app blocks images, the name
 beside it still shows.
