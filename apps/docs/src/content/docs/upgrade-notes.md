@@ -6,6 +6,15 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
+## Next version
+
+**What you must do:** the usual upgrade.
+
+**What's new:**
+
+- The download can also deploy [a public demo](/flarebell/deploy/#run-a-public-demo) with made-up
+  alerts. Nothing changes for an ordinary Flarebell.
+
 ## v0.6.0
 
 **What you must do:** the usual upgrade, which includes database migrations. If you deploy
@@ -58,8 +67,6 @@ namespace_id = "1002"
   takes to send one.
 - You can [change or remove an app](/flarebell/connect/#change-or-remove-an-app) from its page. This
   needed the admin API before.
-- The download can also deploy [a public demo](/flarebell/deploy/#run-a-public-demo) with made-up
-  alerts. Nothing changes for an ordinary Flarebell.
 - Someone can be sent a new confirmation link once a minute, not again and again.
 - The admin API no longer changes a member's address, because that stopped their alerts until they
   confirmed the new one. A `PATCH` with an `email` now answers `400`. See
