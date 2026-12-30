@@ -141,7 +141,7 @@ describe("an email about how alerts stand", () => {
 			"welcoming a new member",
 			async () => {
 				const member = await env.DB.prepare("SELECT id FROM team_members").first<string>("id");
-				await sendOpenAlerts(env, "default", member as string);
+				await sendOpenAlerts(env, "default", [member as string]);
 			},
 		],
 	])("counts the errors since each alert last opened when %s", async (_, send) => {
@@ -194,7 +194,7 @@ describe("an open alert in an email about how alerts stand", () => {
 			"welcoming a new member",
 			async () => {
 				const member = await env.DB.prepare("SELECT id FROM team_members").first<string>("id");
-				await sendOpenAlerts(env, "default", member as string);
+				await sendOpenAlerts(env, "default", [member as string]);
 			},
 		],
 	])("only says it is still failing if it is, when %s", async (_, send) => {

@@ -179,6 +179,19 @@ describe("connecting a Worker to an existing team", () => {
 		const audit = await rows<AuditLogRow>("SELECT * FROM audit_log");
 		expect(audit.map((a) => [a.action, a.actor])).toEqual([["service.create", "admin@x.test"]]);
 	});
+	it("starts alerts at once for a new team's person who confirmed on another team", async () => {
+		await connect({ email: "known@example.test" });
+		await env.DB.prepare("UPDATE team_members SET verified_at = 1").run();
+		await emails.reset();
+		const { path } = await connect({ email: "known@example.test", name: "second-app" });
+		expect(path).toMatch(/\?email=already$/);
+		const { text } = await get(path);
+		expect(text).toContain("Their alerts start now, because they&#39;ve already confirmed");
+		expect(text).toContain("known@example.test: Confirmed");
+		const sent = await emails.sent();
+		expect(sent).toHaveLength(1);
+		expect(sent[0].text).toContain("Its apps: second-app.");
+	});
 
 	it("clears the cached service config", async () => {
 		await seedService("existing");

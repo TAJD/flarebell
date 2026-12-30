@@ -1,11 +1,13 @@
 import { retryDelaySec } from "../backoff";
 import type { Env } from "../env";
 import type { NotificationMessage, QueuedNotification, SummaryMessage } from "../incident-types";
+import { NAMES_SHOWN, nameList } from "../name-list";
 import { failingNow } from "../services/incidents";
 import { createNotifier, describeError, EmailFailure } from "./email";
 import { HELD, isWaiting, markMissed } from "./missed";
 import {
 	type CappedAlert,
+	renderAdded,
 	renderAlert,
 	renderNobody,
 	renderOpenAlerts,
@@ -245,7 +247,7 @@ async function sendSummary(
 	]);
 }
 
-export async function sendOpenAlerts(env: Env, orgId: string, memberId: string): Promise<void> {
+async function openAlertsFor(env: Env, orgId: string, memberIds: string[]) {
 	const { results } = await env.DB.prepare(
 		`SELECT i.id, s.name AS service, i.title, i.environment, i.state,
 			COALESCE(i.count_since_open, i.count) AS count, i.last_seen_at, i.resolve_after_min,
@@ -254,28 +256,63 @@ export async function sendOpenAlerts(env: Env, orgId: string, memberId: string):
 		JOIN teams t ON t.org_id = m.org_id AND t.id = m.team_id
 		JOIN services s ON s.org_id = m.org_id AND s.team_id = m.team_id
 		JOIN incidents i ON i.org_id = m.org_id AND i.service_id = s.id
-		WHERE m.org_id = ? AND m.id = ? AND i.state IN ('open', 'acked', 'regressed')
+		WHERE m.org_id = ? AND m.id IN (SELECT value FROM json_each(?))
+			AND i.state IN ('open', 'acked', 'regressed')
 			AND i.environment IN (SELECT value FROM json_each(s.alert_environments_json))
 			AND COALESCE(i.muted_until <= ?, 1)
 		ORDER BY i.last_seen_at DESC`
 	)
-		.bind(orgId, memberId, now())
+		.bind(orgId, JSON.stringify(memberIds), now())
 		.all<AlertStanding & { email: string; team: string }>();
-	if (results.length === 0) return;
+	return results;
+}
 
-	const [{ email, team }] = results;
-	await createNotifier(env).send({
-		to: email,
-		...renderOpenAlerts(team, judged(results, now()), env.PUBLIC_URL),
-	});
-	await log(env.DB, {
+const logJoined = (env: Env, orgId: string, memberId: string, recipient: string) =>
+	log(env.DB, {
 		orgId,
 		incidentId: null,
 		messageId: `joined:${memberId}`,
 		transition: "joined",
-		recipient: email,
+		recipient,
 		status: "sent",
 	}).run();
+
+/** For someone who has just confirmed, which can be for several teams at once. */
+export async function sendOpenAlerts(env: Env, orgId: string, memberIds: string[]): Promise<void> {
+	const open = await openAlertsFor(env, orgId, memberIds);
+	if (open.length === 0) return;
+	const [{ email }] = open;
+	const teams = nameList([...new Set(open.map(({ team }) => team))].sort());
+	await createNotifier(env).send({
+		to: email,
+		...renderOpenAlerts(teams, judged(open, now()), env.PUBLIC_URL),
+	});
+	await logJoined(env, orgId, memberIds[0], email);
+}
+
+/** For someone who doesn't have to confirm, because they did for another team. */
+export async function sendAdded(
+	env: Env,
+	orgId: string,
+	{ memberId, email, team }: { memberId: string; email: string; team: string }
+): Promise<void> {
+	const { results: apps } = await env.DB.prepare(
+		`SELECT s.name, COUNT(*) OVER () AS total FROM services s
+		JOIN team_members m ON m.org_id = s.org_id AND m.team_id = s.team_id
+		WHERE m.org_id = ? AND m.id = ? ORDER BY s.name LIMIT ${NAMES_SHOWN}`
+	)
+		.bind(orgId, memberId)
+		.all<{ name: string; total: number }>();
+	const names = nameList(
+		apps.map(({ name }) => name),
+		apps[0]?.total
+	);
+	const open = judged(await openAlertsFor(env, orgId, [memberId]), now());
+	await createNotifier(env).send({
+		to: email,
+		...renderAdded(team, names, open, env.PUBLIC_URL),
+	});
+	await logJoined(env, orgId, memberId, email);
 }
 
 export function log(db: D1Database, entry: LogEntry): D1PreparedStatement {

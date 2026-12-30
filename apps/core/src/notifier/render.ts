@@ -348,22 +348,61 @@ const alertList = (alerts: CappedAlert[], publicUrl: string) =>
 		url: new URL(`/admin/alerts/${a.id}`, publicUrl).href,
 	}));
 
+const LIST_LIMIT = 50;
+
+function limitedAlerts(alerts: CappedAlert[], publicUrl: string): Block[] {
+	const more = alerts.length - LIST_LIMIT;
+	return [
+		{ alerts: alertList(alerts.slice(0, LIST_LIMIT), publicUrl) },
+		...(more > 0
+			? [
+					{ text: `And ${more.toLocaleString("en-US")} more.` },
+					{ button: "See all alerts", url: new URL("/admin/alerts", publicUrl).href },
+				]
+			: []),
+	];
+}
+
+const alreadyOpen = (open: CappedAlert[]) =>
+	`${formatCount(open.length, "alert")} ${open.length === 1 ? "is" : "are"} already open`;
+
 export function renderOpenAlerts(team: string, open: CappedAlert[], publicUrl: string): Content {
-	const one = open.length === 1;
-	const already = `${formatCount(open.length, "alert")} ${one ? "is" : "are"} already open`;
+	const already = alreadyOpen(open);
 	const intro = `You've confirmed your address, so you'll get ${team}'s alerts from now on. ${
-		one ? "This one" : "These"
+		open.length === 1 ? "This one" : "These"
 	} started before you joined:`;
 	return toContent(
 		publicUrl,
 		`${already} for ${team}`,
 		{ heading: already },
-		[{ text: intro }, { alerts: alertList(open, publicUrl) }],
+		[{ text: intro }, ...limitedAlerts(open, publicUrl)],
 		intro
 	);
 }
 
-const CATCH_UP_LIMIT = 50;
+export function renderAdded(
+	team: string,
+	apps: string,
+	open: CappedAlert[],
+	publicUrl: string
+): Content {
+	const intro = `You'll get an email when one of the team's apps starts failing. ${
+		apps ? `Its apps: ${apps}.` : "It has no apps yet."
+	}`;
+	return toContent(
+		publicUrl,
+		`You've been added to ${team}`,
+		{ heading: `You've been added to ${team}` },
+		[
+			{ text: intro },
+			{ text: "You don't need to confirm, because you already have for another team." },
+			...(open.length > 0
+				? [{ text: `${alreadyOpen(open)}:` }, ...limitedAlerts(open, publicUrl)]
+				: []),
+		],
+		intro
+	);
+}
 
 export function renderCatchUp(
 	missed: CappedAlert[],
@@ -373,21 +412,11 @@ export function renderCatchUp(
 ): Content {
 	const heading = `${formatCount(missed.length, "alert")} you missed`;
 	const intro = `We couldn't email you between ${formatTime(from)} and ${formatTime(to)}. This is how each alert stands now.`;
-	const more = missed.length - CATCH_UP_LIMIT;
 	return toContent(
 		publicUrl,
 		`${heading} while we couldn't email you`,
 		{ heading },
-		[
-			{ text: intro },
-			{ alerts: alertList(missed.slice(0, CATCH_UP_LIMIT), publicUrl) },
-			...(more > 0
-				? [
-						{ text: `And ${more.toLocaleString("en-US")} more.` },
-						{ button: "See all alerts", url: new URL("/admin/alerts", publicUrl).href },
-					]
-				: []),
-		],
+		[{ text: intro }, ...limitedAlerts(missed, publicUrl)],
 		intro
 	);
 }

@@ -481,7 +481,7 @@ describe("other emails", () => {
 		const member = await env.DB.prepare(
 			"SELECT id FROM team_members WHERE email = 'new@x.test'"
 		).first<string>("id");
-		await sendOpenAlerts(env, "default", member as string);
+		await sendOpenAlerts(env, "default", [member as string]);
 		const [email] = await emails.sent();
 		expect(email.text).toContain(open.title);
 		expect(email.text).not.toContain(muted.title);

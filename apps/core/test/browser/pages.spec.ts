@@ -409,6 +409,11 @@ test.describe("with apps and alerts", () => {
 			see: "new-starter@example.com was added.",
 		},
 		{
+			name: "added someone already confirmed",
+			open: at("/admin/team/platform?added=m1&email=already"),
+			see: "Their alerts start now",
+		},
+		{
 			name: "new link asked for too soon",
 			open: at("/admin/team/platform?resent=m2&email=soon"),
 			see: "and it still works",

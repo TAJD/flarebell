@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { NAMES_SHOWN } from "../name-list";
 import type { ServiceCtx } from "./context";
 import { teamPeople } from "./members";
 import { getTeam, type TeamId } from "./teams";
@@ -6,7 +7,6 @@ import { listWebhooks } from "./webhooks";
 
 /** How many rows a page lists. The admin API has them all. */
 export const PAGE_LIMIT = 500;
-export const NAMES_SHOWN = 5;
 
 export interface TeamSummary {
 	id: string;

@@ -24,7 +24,8 @@ Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in:
 - **Team.** Choose a team, or **A new team**. A new team needs a name and a first email
   address. Flarebell emails that address a confirmation link, and they don't get alerts
   until they open it and press **Confirm my address**. The link works for 7 days.
-  Confirming late doesn't mean missing open alerts: they get one email listing them.
+  Confirming late doesn't mean missing open alerts: they get one email listing them. Someone who
+  has [confirmed for another team](#who-has-to-confirm) doesn't confirm again.
 - **Environment.** Only this environment sends alerts. Errors from other environments are
   recorded but send no email.
 - **When to alert.** **On the first error**, or **After 5 of the same error in 5 minutes**.
@@ -46,8 +47,8 @@ If the confirmation email doesn't arrive, see
 A team gets the alerts of all its apps. Open **Teams** in the dashboard's menu, or follow the team's
 name on an app's page. The team's page starts with who gets alerts for which apps. There you can:
 
-- **Add someone.** They get a confirmation link, which works for 7 days, and get no alerts until they
-  confirm. To reach a whole group, add its shared address.
+- **Add someone.** They may [have to confirm](#who-has-to-confirm) before they get alerts. To reach a
+  whole group, add its shared address.
 - **Send a new link** to someone who hasn't confirmed.
 - **Remove someone.** Flarebell first says which apps that affects, and warns you if nobody would be
   left to get their alerts.
@@ -57,6 +58,14 @@ To change someone's address, add the new one, wait until the page says that it g
 remove the old one. That way no alert is missed.
 
 From a script, use the [admin API](/flarebell/admin-api/).
+
+### Who has to confirm
+
+- **An address that isn't confirmed on any team** gets a link, which works for 7 days, and no alerts
+  until the person confirms. If several teams have added them, confirming once covers them all.
+- **An address that is confirmed on another team** gets alerts from the new team at once. One email
+  says which team they were added to, its apps, and any alerts already open.
+- **Someone removed from every team** has to confirm again if you add them back.
 
 ## Report errors from a Hono Worker
 
