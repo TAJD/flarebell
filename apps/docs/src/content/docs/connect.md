@@ -33,6 +33,9 @@ Sign in and open `https://flarebell.example.com/admin/apps/new`. Fill in:
 When you press **Connect app**, you get a setup page with the steps for your app, filled in.
 Those steps are the same as the ones in these docs.
 
+To email a whole group, or link to Flarebell from your app, see
+[Give your team access](/flarebell/team-access/).
+
 If the confirmation email doesn't arrive, see
 [Troubleshooting](/flarebell/troubleshooting/#the-confirmation-email-never-arrives).
 

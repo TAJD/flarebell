@@ -57,6 +57,7 @@ export default defineConfig({
 						{ slug: "why" },
 						{ slug: "deploy" },
 						{ slug: "connect" },
+						{ slug: "team-access" },
 						{ slug: "languages" },
 						{ slug: "upgrade-notes" },
 					],

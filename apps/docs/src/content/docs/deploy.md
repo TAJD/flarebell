@@ -200,6 +200,9 @@ set.
 6. Your team domain is `<team-name>.cloudflareaccess.com`; the team name is under
    **Zero Trust** > **Settings**. That is `ACCESS_TEAM_DOMAIN`, without `https://`.
 
+To let in a group from Microsoft Entra ID instead of listing addresses, see
+[Give your team access](/flarebell/team-access/).
+
 To let a tool or a coding agent use the API under `/api` through Access too, give it an
 application and a service token of its own:
 [Put the API behind Access](/flarebell/agents/#put-the-api-behind-access). Never give it the
