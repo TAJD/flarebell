@@ -401,8 +401,22 @@ function tryAnError(app: App): Content {
 ${app.mainRule.enabled ? html`<p>A new app's first error always sends an alert.</p>` : ""}`;
 }
 
-function errorNews(app: App, last: LastError | null): Content | "" {
+function quietNews(
+	app: App,
+	{ at, environment }: Pick<LastError, "at" | "environment">,
+	which: "An" | "Another"
+): Content {
 	const settings = html`<a href="${appHref(app.id)}/alerts">Change alert settings</a>`;
+	const arrived = html`${which} error arrived ${ago(at, now())}`;
+	if (!app.environments.includes(environment)) {
+		return html`<p>${arrived} from ${environment}, which doesn't send alerts. ${nameList(app.environments)} ${app.environments.length === 1 ? "does" : "do"}.</p>`;
+	}
+	return which === "An" && app.firstAlert === null
+		? html`<p>${arrived}, but its alert settings didn't send an alert. ${settings}</p>`
+		: html`<p>${arrived}. It hasn't sent an alert. ${ruleSentence(app.mainRule)} ${settings}</p>`;
+}
+
+function errorNews(app: App, last: LastError | null): Content | "" {
 	if (!last) {
 		if (app.firstAlert === null) return "";
 		return html`<p>${
@@ -411,15 +425,7 @@ function errorNews(app: App, last: LastError | null): Content | "" {
 				: "An error has already sent an alert, which has since been deleted."
 		}</p>`;
 	}
-	const arrived = html`An error arrived ${ago(last.at, now())}`;
-	if (!last.alerted) {
-		if (!app.environments.includes(last.environment)) {
-			return html`<p>${arrived} from ${last.environment}, which doesn't send alerts. ${nameList(app.environments)} ${app.environments.length === 1 ? "does" : "do"}.</p>`;
-		}
-		return app.firstAlert === null
-			? html`<p>${arrived}, but its alert settings didn't send an alert. ${settings}</p>`
-			: html`<p>${arrived}. It hasn't sent an alert. ${ruleSentence(app.mainRule)} ${settings}</p>`;
-	}
+	if (!last.alerted) return quietNews(app, last, "An");
 	const { emailed } = last;
 	const outcome = emailed.length
 		? `, and ${nameList(emailed)} ${emailed.length === 1 ? "was" : "were"} emailed.`
@@ -430,7 +436,8 @@ function errorNews(app: App, last: LastError | null): Content | "" {
 				: app.members.length
 					? ". Nobody was emailed, because nobody has confirmed yet. They'll get it when they do, if the alert is still open."
 					: ". Nobody was emailed, because no one is on the team.";
-	return html`<p>${arrived}${outcome} <a href="/admin/alerts/${encodeURIComponent(last.id)}">See the alert</a></p>`;
+	return html`<p>An error arrived ${ago(last.at, now())}${outcome} <a href="/admin/alerts/${encodeURIComponent(last.id)}">See the alert</a></p>
+${last.quiet ? quietNews(app, last.quiet, "Another") : ""}`;
 }
 
 function errorStep(app: App, last: LastError | null, done: boolean): Content {
