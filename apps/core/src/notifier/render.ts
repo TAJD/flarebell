@@ -1,4 +1,5 @@
 import { type ErrorInfo, messageMayBeCut } from "@flarebell/shared";
+import { afterWords } from "../admin/rule-words";
 import type { IncidentState } from "../db/schema";
 import type { NewInVersion, NotificationMessage } from "../incident-types";
 import { conjunction, nameList } from "../name-list";
@@ -348,6 +349,13 @@ export function renderAlert(message: NotificationMessage, team: Team, publicUrl:
 		},
 		[
 			...(headline ? [{ text: headline, strong: true }] : []),
+			...(message.firstError
+				? [
+						{
+							text: `This is ${incident.serviceName}'s first error, so we've sent it to show that alerts work. From now on, you'll get an alert ${afterWords(message.firstError)}.`,
+						},
+					]
+				: []),
 			...(transition === "open" && incident.newInVersion
 				? [{ text: newInText(incident.newInVersion) }]
 				: []),

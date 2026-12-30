@@ -33,6 +33,7 @@ export interface ServiceRow {
 	privacy: PrivacyLevel;
 	share_messages: number;
 	last_heard_at: number | null;
+	first_alert: string | null;
 	created_at: number;
 	updated_at: number;
 }

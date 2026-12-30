@@ -96,7 +96,8 @@ export class Incident extends DurableObject<Env> {
 		let opened: Email | undefined;
 		if (uncounted.length > 0) {
 			const seconds = uncounted.map((u) => u.second);
-			opened = this.openIfOverThreshold(s, at, Math.min(...seconds), Math.max(...seconds));
+			const [from, to] = [Math.min(...seconds), Math.max(...seconds)];
+			opened = this.openIfDue(s, at, from, to, input.firstError);
 		}
 		const version = input.events.at(-1)?.version;
 		this.keepMoment(before, s.state, at, this.tell(before, s, email ?? opened, at, version));
@@ -274,7 +275,13 @@ export class Incident extends DurableObject<Env> {
 		this.ctx.storage.sql.exec("DELETE FROM buckets");
 	}
 
-	private openIfOverThreshold(s: Stored, at: number, from: number, to: number): Email | undefined {
+	private openIfDue(
+		s: Stored,
+		at: number,
+		from: number,
+		to: number,
+		firstError?: boolean
+	): Email | undefined {
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM buckets WHERE second < ?", oldestCounted(at));
 		if (!s.rule.enabled) return;
@@ -292,12 +299,15 @@ export class Incident extends DurableObject<Env> {
 				s.rule.count
 			)
 			.toArray();
-		if (!found) return;
-		const { since } = found;
+		// Only from observing: a retry of the first error can arrive after its alert has ended.
+		if (!found && !(firstError && s.state === "observing")) return;
+		const since = found?.since ?? from;
 		const { count } = sql
 			.exec<{ count: number }>("SELECT SUM(count) AS count FROM buckets WHERE second >= ?", since)
 			.one();
-		return open(s, { since, count }, at);
+		const email = open(s, { since, count }, at);
+		if (found || !email) return email;
+		return { ...email, firstError: { count: s.rule.count, windowMin: s.rule.windowMin } };
 	}
 
 	/**

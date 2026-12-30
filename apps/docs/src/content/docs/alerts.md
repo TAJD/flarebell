@@ -9,6 +9,9 @@ the stack has `at` lines, its top frame. An app can also set its own `fingerprin
 [Browser errors](/flarebell/send-browser/#how-browser-errors-are-grouped) are grouped differently.
 Flarebell emails the team once when the alert opens, not once per error.
 
+[The app's rule](/flarebell/alert-settings/#rules) says when an alert opens, except for
+[a new app's first error](/flarebell/alert-settings/#a-new-apps-first-error).
+
 Later emails about the same alert, such as reminders and "resolved", join the first one in a
 single conversation, if your mail app supports it. Two alerts with the same title stay apart.
 This has been tried in Outlook and Gmail. Other mail apps may show each email separately.

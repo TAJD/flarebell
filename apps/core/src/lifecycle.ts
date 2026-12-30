@@ -68,7 +68,10 @@ export interface Alert {
 }
 
 /** A notification without the ids and names that say which alert it is about. */
-export type Email = Pick<NotificationMessage, "transition" | "at" | "hourlyCap" | "reminder"> & {
+export type Email = Pick<
+	NotificationMessage,
+	"transition" | "at" | "hourlyCap" | "firstError" | "reminder"
+> & {
 	incident: Omit<NotificationMessage["incident"], keyof IncidentIdentity | "id">;
 };
 

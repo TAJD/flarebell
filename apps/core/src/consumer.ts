@@ -6,7 +6,7 @@ import { incidentName, type QueuedEvent, type VersionAge } from "./incident-type
 import { newVersionMark } from "./lifecycle";
 import { reportSelf } from "./notifier/self";
 import { getServiceConfig, pickRule, type ServiceConfig } from "./rules-cache";
-import { markHeard, noteUnregistered } from "./services/activity";
+import { claimFirstAlert, markHeard, noteUnregistered } from "./services/activity";
 import { createdAt, versionLookup } from "./services/versions";
 import { errorTitle } from "./title";
 
@@ -41,10 +41,11 @@ export async function recordEvents(env: Env, events: QueuedEvent[]): Promise<boo
 	const dropped = new Map<string, number>();
 	const at = Math.floor(Date.now() / 1000);
 	const versionsOf = versionLookup(env, events, at);
+	const isFirst = firstErrorLookup(env);
 	await Promise.all(
 		groups.map(async (group) => {
 			try {
-				const config = await recordGroup(env, group, versionsOf, at);
+				const config = await recordGroup(env, group, versionsOf, isFirst, at);
 				for (const i of group.indexes) recorded[i] = true;
 				if (config) heard.set(config.id, config.orgId);
 				else {
@@ -83,10 +84,30 @@ async function groupEvents(events: QueuedEvent[]): Promise<Group[]> {
 	return [...groups.values()];
 }
 
+/** Whether a group holds the first error its app ever reported. Asks D1 at most once per app. */
+function firstErrorLookup(env: Env) {
+	const claims = new Map<string, Promise<string | null>>();
+	return async (config: ServiceConfig, group: Group): Promise<boolean> => {
+		// With its time, so that a retry is still the first and the same error next month isn't.
+		const names = group.events.map(
+			({ timestamp }) => `${group.environment}:${group.fingerprint}:${timestamp}`
+		);
+		let first = config.firstAlert;
+		if (!first) {
+			const claim =
+				claims.get(config.id) ?? claimFirstAlert(env, config.orgId, config.id, names[0]);
+			claims.set(config.id, claim);
+			first = await claim;
+		}
+		return names.some((name) => name === first);
+	};
+}
+
 async function recordGroup(
 	env: Env,
 	group: Group,
 	versionsOf: ReturnType<typeof versionLookup>,
+	isFirst: ReturnType<typeof firstErrorLookup>,
 	at: number
 ): Promise<ServiceConfig | null> {
 	const config = await getServiceConfig(env, group.service);
@@ -105,6 +126,8 @@ async function recordGroup(
 		const found = known.find(({ id }) => id === version.id);
 		return [found ?? { id: version.id, createdAt: createdAt(version.timestamp, at) }];
 	});
+	const rule = pickRule(config, route, first.errorKind ?? "request");
+	const muted = !config.alertEnvironments.includes(group.environment);
 	const result = await incident.record({
 		incident: {
 			orgId: config.orgId,
@@ -117,8 +140,9 @@ async function recordGroup(
 			title: errorTitle(first, route),
 		},
 		route,
-		rule: pickRule(config, route, first.errorKind ?? "request"),
-		muted: !config.alertEnvironments.includes(group.environment),
+		rule,
+		muted,
+		firstError: !muted && rule.enabled && (await isFirst(config, group)),
 		events: group.events.map(({ count, timestamp, version, error }) => ({
 			count,
 			timestamp,
