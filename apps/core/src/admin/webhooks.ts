@@ -72,8 +72,8 @@ export function webhookNotice(app: App, query: Record<string, string>): Content 
 		? `The test to ${tested.name} was accepted.`
 		: query.webhook === "removed"
 			? "Webhook removed."
-			: query.webhook === "signin"
-				? "Nothing was changed. If you pressed a button and then had to sign in again, press it again."
+			: query.notice === "signin"
+				? "Nothing was changed. If you filled in a form or pressed a button and then had to sign in again, do it again."
 				: "";
 	return said ? html`<div class="notice" role="status"><p>${said}</p></div>` : "";
 }
@@ -168,7 +168,7 @@ webhookPages.post("/new", async (c) => {
 for (const action of ["test", "remove"] as const) {
 	// Signing in again after a press comes back here without the form.
 	webhookPages.get(`/:webhookId/${action}`, (c) =>
-		c.redirect(`${appHref(c.req.param("serviceId") as string)}?webhook=signin`, 303)
+		c.redirect(`${appHref(c.req.param("serviceId") as string)}?notice=signin`, 303)
 	);
 	webhookPages.post(`/:webhookId/${action}`, async (c) => {
 		const app = await appOf(c);

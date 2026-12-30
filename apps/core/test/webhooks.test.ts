@@ -616,7 +616,7 @@ describe("managing webhooks", () => {
 		const base = `/admin/apps/${service}`;
 		for (const action of ["test", "remove"]) {
 			const back = await get(`${base}/webhooks/${hooks[0].id}/${action}`);
-			expect(back.location).toBe(`${base}?webhook=signin`);
+			expect(back.location).toBe(`${base}?notice=signin`);
 		}
 		expect((await get(`${base}/webhooks`)).location).toBe(base);
 		const nameless = await form(`${base}/webhooks/new`, { name: "", url: "https://x.example/" });
