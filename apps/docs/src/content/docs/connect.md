@@ -77,6 +77,30 @@ From a script, use the [admin API](/flarebell/admin-api/).
   says which team they were added to, its apps, and any alerts already open.
 - **Someone removed from every team** has to confirm again if you add them back.
 
+## Change or remove an app
+
+On the app's page, open **Settings for this app**. When the app alerts has
+[its own page](/flarebell/alert-settings/#in-the-dashboard). Everything else you chose on the form is
+under **Change settings**:
+
+- **App name.** A Hono Worker reports under the name in its own code. Change `service` there too and
+  deploy. Until you do, Flarebell drops its errors and lists the old name under **Not connected yet**.
+  An app that signs in with a key needs no change: its errors arrive under the new name.
+- **What kind of app is it?** Changing from Hono to one of the others gives the app new steps to
+  follow, starting with a key. Changing to Hono deletes the app's keys, so it can't report until the
+  Worker is deployed with the [middleware](/flarebell/send-hono/).
+- **Team.** The new team gets the app's alerts from then on, including reminders about open ones.
+- **Environments.** You can list several, with commas between them. If an app has one key and you
+  replace the environment it reports as, its errors arrive under the first one you list.
+
+**Remove this app** asks you to confirm, then deletes the app with its alerts, their history, its alert
+settings and its keys. It can't be undone. The app sends no more emails or webhooks, and its team
+stays. The stored details of its errors go within 30 days, by the
+[storage rule](/flarebell/deploy/#7-expire-stored-samples-after-30-days) you added when you deployed.
+
+Take Flarebell out of the app's code too. If it keeps reporting, Flarebell drops its errors and lists
+it under **Not connected yet**.
+
 ## Report errors from a Hono Worker
 
 Copy one file into your app: [From a Hono Worker](/flarebell/send-hono/).

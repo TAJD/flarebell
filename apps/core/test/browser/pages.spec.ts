@@ -447,6 +447,36 @@ test.describe("with apps and alerts", () => {
 		},
 		{ name: "delete a team", open: at("/admin/team/long/delete"), see: "can't be undone" },
 		{ name: "team not found", open: at("/admin/team/gone"), see: "doesn't exist", status: 404 },
+		{
+			name: "change an app",
+			open: at("/admin/apps/my-api/settings"),
+			see: "drops its errors",
+		},
+		{
+			name: "change an app that has keys",
+			open: at("/admin/apps/outside-full/settings"),
+			see: "Choosing this deletes the app's keys",
+		},
+		{
+			name: "change an app, with errors",
+			open: submit("/admin/apps/my-api/settings", "Save settings", async (page) => {
+				await page.getByLabel("App name").fill("");
+				await page.getByLabel("Environments").fill("");
+			}),
+			see: "Enter an environment",
+			status: 422,
+		},
+		{
+			name: "the kind of app changed",
+			open: at("/admin/apps/outside-new?saved=kind"),
+			see: "different steps to follow",
+		},
+		{
+			name: "remove an app",
+			open: at("/admin/apps/outside-full/remove"),
+			see: "This deletes its alerts and their history, its alert settings and its keys",
+		},
+		{ name: "app removed", open: at("/admin/apps?notice=removed"), see: "App removed." },
 		{ name: "app not found", open: at("/admin/apps/gone"), see: "doesn't exist", status: 404 },
 		{
 			name: "confirm an address",

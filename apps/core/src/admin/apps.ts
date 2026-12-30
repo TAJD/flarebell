@@ -13,14 +13,29 @@ import {
 	listApps,
 	listTeamOptions,
 } from "../services/apps";
-import { ConnectConflict, connectApp, NEW_TEAM } from "../services/connect";
+import { ConnectConflict, changeApp, connectApp, NEW_TEAM } from "../services/connect";
 import { now } from "../services/context";
 import { ConflictError, NotFoundError, ValidationError } from "../services/errors";
 import { AddKey, addKey, MAX_KEYS } from "../services/integrations";
-import { UpdateService, updateService } from "../services/services";
+import { deleteService, UpdateService, updateService } from "../services/services";
 import { NoConfirmedMembers, sendTestAlert, TestTooSoon } from "../services/test-alert";
 import type { AdminEnv } from "./access";
 import { alertSettingsPages } from "./app-alerts";
+import {
+	CHANGE_FIELDS,
+	CONNECT_FIELDS,
+	DEFAULTS,
+	DOCS_URL,
+	type Field,
+	KINDS,
+	type Problems,
+	page,
+	renderChange,
+	renderForm,
+	renderRemove,
+	SIGNING_URL,
+	type Values,
+} from "./app-form";
 import {
 	appHref,
 	ctxOf,
@@ -32,7 +47,7 @@ import {
 	renderMissingApp,
 	teamHref,
 } from "./forms";
-import { ago, type Content, formGuards, pageHeaders, shell, time } from "./layout";
+import { ago, type Content, formGuards, pageHeaders, time } from "./layout";
 import { handoffOperations, runOperation } from "./operations";
 import {
 	ALREADY_CONFIRMED,
@@ -48,200 +63,9 @@ import { webhookNotice, webhookPages, webhookSection } from "./webhooks";
 
 const MIDDLEWARE_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/hono.ts";
 const CLIENT_URL = "https://github.com/TAJD/flarebell/blob/main/middleware/client.ts";
-const DOCS_URL = "https://tajd.github.io/flarebell";
 const CLIENT_DOCS_URL = `${DOCS_URL}/send-typescript/`;
 const SEND_URL = `${DOCS_URL}/send-other/`;
-const SIGNING_URL = `${DOCS_URL}/deploy/#8-optional-let-apps-outside-cloudflare-send-errors`;
-const FIELDS = ["name", "kind", "team", "teamName", "email", "environment", "alertOn"] as const;
-
-type Field = (typeof FIELDS)[number];
-type Values = Record<Field, string>;
-type Problems = Partial<Record<Field, Problem>>;
-type Teams = Awaited<ReturnType<typeof listTeamOptions>>;
-
-const DEFAULTS: Values = {
-	name: "",
-	kind: "hono",
-	team: "",
-	teamName: "",
-	email: "",
-	environment: "production",
-	alertOn: "default",
-};
-
-const css = raw(`
-.check > li { padding: 16px 0; border-top: 2px solid currentColor; }
-.check h2 { margin: 0; }
-.mark { margin: 4px 0 12px; }
-.mark .now { padding: 0 8px; background: #c4122f; color: #fff; }
-.settings { margin: 0 0 24px; padding: 16px 0; border-top: 2px solid currentColor; border-bottom: 2px solid currentColor; }
-.settings dl { margin-top: 12px; }
-summary { min-height: 44px; padding: 8px 0; font-weight: 700; cursor: pointer; }
-.settings h2 { display: inline; }
-:target { scroll-margin-top: 16px; }
-pre { -webkit-user-select: all; user-select: all; }
-ol.steps { list-style: decimal; padding-left: 1.5rem; }
-ol.steps > li { padding-left: 4px; }
-.members li { padding: 4px 0; }
-.members .act { margin: 4px 0 8px; }
-.hooks li { padding: 8px 0; border-top: 1px solid currentColor; }
-.hooks span { display: block; }
-.hook-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.hook-acts .ctl { border-color: var(--ink); color: var(--ink); }
-main > h2 { margin-top: 32px; }
-.unregistered { margin-top: 32px; }
-.privacy .choice, .kind .choice { margin-bottom: 12px; }
-.kind .note { margin: -8px 0 12px 36px; }
-.unreg li { padding: 8px 0; border-top: 1px solid currentColor; }
-.unreg .t { display: block; font-weight: 800; }
-.unreg .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-@supports selector(:has(*)) {
-	.team:has(select):not(:has(option[value="new"]:checked)) .newteam { display: none; }
-}
-`);
-
-const page = (title: string, content: Content, extra: { button?: boolean; active?: "apps" } = {}) =>
-	shell({ title, active: "apps", css, content, ...extra });
-
 const code = (text: string) => html`<pre>${text}</pre>`;
-
-function textField(
-	id: Field,
-	label: string,
-	hint: string,
-	values: Values,
-	problems: Problems,
-	extra = ""
-): Content {
-	return html`<div class="field">
-<label for="${id}">${label}</label>
-<p class="hint" id="${id}-hint">${hint}</p>
-${fieldError(id, problems[id])}
-<input type="text" id="${id}" name="${id}" value="${values[id]}" ${describedBy(id, problems[id])}${raw(extra)}>
-</div>`;
-}
-
-function choices(
-	id: Field,
-	legend: string,
-	options: [value: string, label: string | Content, note?: Content][],
-	values: Values,
-	problems: Problems
-): Content {
-	return html`<fieldset class="${id}" role="radiogroup" ${describedBy(id, problems[id], false)}>
-<legend>${legend}</legend>
-${fieldError(id, problems[id])}
-${options.map(
-	([value, label, note]) =>
-		html`<label class="choice"><input type="radio" id="${id}-${value}" name="${id}" value="${value}"${
-			values[id] === value ? raw(" checked") : ""
-		}${note ? html` aria-describedby="${id}-${value}-note"` : ""}><span>${label}</span></label>${
-			note ? html`<p class="note" id="${id}-${value}-note">${note}</p>` : ""
-		}`
-)}
-</fieldset>`;
-}
-
-const FIELD_TARGET: Record<Field, (teams: Teams) => string> = {
-	name: () => "name",
-	kind: () => "kind-hono",
-	team: (teams) => (teams.length > 0 ? "team" : "teamName"),
-	teamName: () => "teamName",
-	email: () => "email",
-	environment: () => "environment",
-	alertOn: () => "alertOn-first",
-};
-
-function summary(problems: Problems, teams: Teams): Content | "" {
-	return errorSummary(
-		FIELDS.flatMap((field): [string, Problem][] => {
-			const problem = problems[field];
-			return problem ? [[FIELD_TARGET[field](teams), problem]] : [];
-		})
-	);
-}
-
-function teamBlock(teams: Teams, values: Values, problems: Problems): Content {
-	const select = teams.length
-		? html`<div class="field">
-<label for="team">Team</label>
-<p class="hint" id="team-hint">The people who get alerts for this app.</p>
-${fieldError("team", problems.team)}
-<select id="team" name="team" ${describedBy("team", problems.team)}>
-${teams.map(
-	({ id, name }) =>
-		html`<option value="${id}"${(values.team || teams[0].id) === id ? raw(" selected") : ""}>${name}</option>`
-)}
-<option value="${NEW_TEAM}"${values.team === NEW_TEAM ? raw(" selected") : ""}>A new team</option>
-</select>
-</div>`
-		: "";
-	return html`<div class="team">
-${select}
-<div class="newteam">
-${textField("teamName", "New team name", teams.length ? "For example Platform." : "The people who get alerts for this app, for example Platform.", values, problems, ' autocomplete="off"')}
-${textField("email", "First email address", "They must confirm by email before they get alerts. We send them a link when you connect the app.", values, problems, ' autocomplete="off"')}
-</div>
-</div>`;
-}
-
-const KINDS: [value: string, name: string, about: string][] = [
-	[
-		"hono",
-		"A Cloudflare Worker that uses Hono",
-		"In the same Cloudflare account as Flarebell. No keys needed.",
-	],
-	[
-		"js",
-		"Any other JavaScript or TypeScript server",
-		"Node, Bun, Deno, serverless functions, or a Worker without Hono.",
-	],
-	["other", "Another language", "Your app signs in and sends errors over HTTP."],
-];
-
-export function renderForm(
-	teams: Teams,
-	canSign: boolean,
-	values: Values = DEFAULTS,
-	problems: Problems = {}
-): Content {
-	return page(
-		"Connect an app",
-		html`${summary(problems, teams)}
-<form class="stack" method="post" action="/admin/apps" novalidate>
-${textField("name", "App name", "The app must report under this same name, for example my-api. Capitals don't matter.", values, problems, ' spellcheck="false" autocomplete="off"')}
-${choices(
-	"kind",
-	"What kind of app is it?",
-	KINDS.map(([value, name, about]) => [
-		value,
-		html`<strong>${name}.</strong> ${about}`,
-		value === "hono" || canSign
-			? undefined
-			: html`It can't report until Flarebell has a signing key. <a href="${SIGNING_URL}">How to add one</a>`,
-	]),
-	values,
-	problems
-)}
-${teamBlock(teams, values, problems)}
-${textField("environment", "Environment", "Errors from other environments won't send alerts.", values, problems, ' spellcheck="false" autocomplete="off"')}
-${choices(
-	"alertOn",
-	"When to alert",
-	[
-		["first", "On the first error"],
-		["default", "After 5 of the same error in 5 minutes"],
-	],
-	values,
-	problems
-)}
-<div class="actions">
-<button class="btn" type="submit">Connect app</button>
-<a href="/admin/apps">Cancel</a>
-</div>
-</form>`
-	);
-}
 
 function appRow(app: AppRow): Content {
 	return html`<li><a class="app" href="${appHref(app.id)}">
@@ -266,10 +90,11 @@ function unregisteredRow({ name, lastSeenAt, dropped }: UnregisteredRow): Conten
 <a class="link" href="/admin/apps/new?name=${encodeURIComponent(name)}">Add this app<span class="sr"> ${name}</span></a></li>`;
 }
 
-export function renderList(apps: AppRow[], unregistered: UnregisteredRow[] = []): Content {
+function renderList(apps: AppRow[], unregistered: UnregisteredRow[], removed: boolean): Content {
 	return page(
 		"Apps",
-		html`${apps.length || unregistered.length ? html`<p class="note">All times are in UTC.</p>` : ""}
+		html`${removed ? html`<div class="notice" role="status"><p>App removed.</p></div>` : ""}
+${apps.length || unregistered.length ? html`<p class="note">All times are in UTC.</p>` : ""}
 ${
 	apps.length
 		? html`<ul class="apps">${apps.map(appRow)}</ul>`
@@ -295,6 +120,8 @@ interface Notes {
 	email?: EmailCode;
 	keyProblem?: string;
 	keyAdded?: boolean;
+	kindChanged?: boolean;
+	settingsSaved?: boolean;
 	testProblem?: string;
 	privacySaved?: boolean;
 	projectSaved?: boolean;
@@ -450,12 +277,15 @@ ${done ? html`<a class="link" href="/admin/alerts?service=${encodeURIComponent(a
 
 function connectStep(app: App, env: AdminEnv["Bindings"], notes: Notes, done: boolean): Content {
 	const steps = app.integration ? outsideSteps(app, env, notes) : workerSteps(app);
+	const changed = notes.kindChanged
+		? html`<div class="notice" id="kind-changed" tabindex="-1"><p><strong>Settings saved.</strong> The app now has different steps to follow.</p></div>`
+		: "";
 	if (!done) {
-		return html`${steps}
+		return html`${changed}${steps}
 <p>${app.integration ? "This step is done once the app asks Flarebell for a token." : "A Worker only shows up here once it reports an error, so this step and step 3 are done together."}</p>`;
 	}
-	return html`${app.lastHeardAt ? html`<p>Last heard from ${ago(app.lastHeardAt, now())}.</p>` : ""}
-<details${notes.keyProblem || notes.keyAdded ? raw(" open") : ""}><summary>See the steps again</summary>
+	return html`${changed}${app.lastHeardAt ? html`<p>Last heard from ${ago(app.lastHeardAt, now())}.</p>` : ""}
+<details${notes.keyProblem || notes.keyAdded || notes.kindChanged ? raw(" open") : ""}><summary>See the steps again</summary>
 ${steps}
 </details>`;
 }
@@ -466,7 +296,10 @@ function checklist(
 	last: LastError | null,
 	notes: Notes
 ): { left: number; content: Content } {
-	const heard = app.lastHeardAt !== null || app.firstAlert !== null || last !== null;
+	// Without a key it can't report, whatever it did before.
+	const heard =
+		app.integration?.keys.length !== 0 &&
+		(app.lastHeardAt !== null || app.firstAlert !== null || last !== null);
 	const told = tellsSomeone(app);
 	const alerted = app.firstAlert !== null || !!last?.alerted;
 	const unsent = !!last?.alerted && last.failed && last.emailed.length === 0;
@@ -502,7 +335,11 @@ function settings(app: App, open: boolean): Content {
 <dt>Environments</dt><dd>${app.environments.join(", ")}</dd>
 <dt>Alerts</dt><dd>${ruleSentence(app.mainRule)}${app.groups ? html`<br>And ${plural(app.groups, "group")} for some errors.` : ""}</dd>
 </dl>
-<a class="link" href="${appHref(app.id)}/alerts">Change alert settings</a>
+<ul>
+<li><a class="link" href="${appHref(app.id)}/settings">Change settings</a></li>
+<li><a class="link" href="${appHref(app.id)}/alerts">Change alert settings</a></li>
+<li><a class="link" href="${appHref(app.id)}/remove">Remove this app</a></li>
+</ul>
 </details>
 ${webhookSection(app)}`;
 }
@@ -567,7 +404,7 @@ function workerSteps(app: App): Content {
 		environment === "production"
 			? `{ service: ${JSON.stringify(app.name)} }`
 			: `{ service: ${JSON.stringify(app.name)}, environment: () => ${JSON.stringify(environment)} }`;
-	return html`<p>This is for Hono apps running in the same Cloudflare account as Flarebell. For any other app, see <a href="${DOCS_URL}/connect/#send-errors-over-the-http-api">Send errors over the HTTP API</a>.</p>
+	return html`<p>This is for Hono apps running in the same Cloudflare account as Flarebell. For any other app, <a href="${appHref(app.id)}/settings#kind-js">change what kind of app it is</a>.</p>
 <ol class="steps">
 <li><p>Copy <a href="${MIDDLEWARE_URL}">${MIDDLEWARE_URL}</a> into your app, for example to <code>src/middleware/flarebell.ts</code>.</p></li>
 <li><p>Add this to your app's <code>wrangler.toml</code>. Your app needs a compatibility date of 2024-04-03 or later.</p>
@@ -660,6 +497,7 @@ function renderSetup(
 	return page(
 		app.name,
 		html`${errorSummary(problems)}
+${notes.settingsSaved ? html`<div class="notice" role="status"><p>Settings saved.</p></div>` : ""}
 ${notes.privacySaved ? html`<div class="notice" role="status"><p>Privacy level saved.</p></div>` : ""}
 ${notes.projectSaved ? html`<div class="notice" role="status"><p>Project saved.</p></div>` : ""}
 ${webhookNotice(app, notes.query ?? {})}
@@ -683,7 +521,13 @@ for (const guard of formGuards) appPages.post("*", guard);
 
 appPages.get("/", async (c) => {
 	const ctx = ctxOf(c);
-	return c.html(renderList(await listApps(ctx), await listUnregistered(ctx)));
+	return c.html(
+		renderList(
+			await listApps(ctx),
+			await listUnregistered(ctx),
+			c.req.query("notice") === "removed"
+		)
+	);
 });
 
 appPages.get("/new", async (c) => {
@@ -693,12 +537,33 @@ appPages.get("/new", async (c) => {
 	);
 });
 
+const readValues = (body: Record<string, unknown>, fields: readonly Field[]): Values => ({
+	...DEFAULTS,
+	...Object.fromEntries(
+		fields.map((field) => [field, formText(body, field, field === "team" ? NEW_TEAM : "")])
+	),
+});
+
+function problemsOf(err: unknown): { problems: Problems; status: 409 | 422 } {
+	if (err instanceof ValidationError) {
+		const problems: Problems = {};
+		for (const { field, message } of err.issues) problems[field as Field] = { message };
+		return { problems, status: 422 };
+	}
+	if (!(err instanceof ConnectConflict)) throw err;
+	const problem = err.serviceId
+		? {
+				message: "An app with this name is already connected.",
+				link: { href: appHref(err.serviceId), text: "Open its setup page" },
+			}
+		: { message: err.message };
+	return { problems: { [err.field]: problem }, status: 409 };
+}
+
 appPages.post("/", async (c) => {
 	const ctx = ctxOf(c);
 	const body = await c.req.parseBody();
-	const values = Object.fromEntries(
-		FIELDS.map((field) => [field, formText(body, field, field === "team" ? NEW_TEAM : "")])
-	) as Values;
+	const values = readValues(body, CONNECT_FIELDS);
 	try {
 		const { serviceId, email } = await connectApp(ctx, values);
 		return c.redirect(
@@ -706,19 +571,7 @@ appPages.post("/", async (c) => {
 			303
 		);
 	} catch (err) {
-		const problems: Problems = {};
-		let status: 409 | 422 = 422;
-		if (err instanceof ValidationError) {
-			for (const { field, message } of err.issues) problems[field as Field] = { message };
-		} else if (err instanceof ConnectConflict) {
-			status = 409;
-			problems[err.field] = err.serviceId
-				? {
-						message: "An app with this name is already connected.",
-						link: { href: appHref(err.serviceId), text: "Open its setup page" },
-					}
-				: { message: "A team with this name already exists. Choose it from the list." };
-		} else throw err;
+		const { problems, status } = problemsOf(err);
 		return c.html(
 			renderForm(await listTeamOptions(ctx), !!c.env.TOKEN_SIGNING_KEY, values, problems),
 			status
@@ -739,6 +592,8 @@ async function showSetup(
 	const privacySaved = c.req.query("saved") === "privacy";
 	const projectSaved = c.req.query("saved") === "project";
 	const keyAdded = c.req.query("saved") === "key";
+	const kindChanged = c.req.query("saved") === "kind";
+	const settingsSaved = c.req.query("saved") === "settings";
 	const query = c.req.query();
 	return c.html(
 		renderSetup(app, c.env, await lastError(ctx, serviceId), {
@@ -747,6 +602,8 @@ async function showSetup(
 			privacySaved,
 			projectSaved,
 			keyAdded,
+			kindChanged,
+			settingsSaved,
 			query,
 		}),
 		status
@@ -770,6 +627,51 @@ for (const form of [
 		c.redirect(`${appHref(c.req.param("serviceId") as string)}?notice=signin`, 303)
 	);
 }
+
+appPages.on(["GET", "POST"], "/:serviceId/settings", async (c) => {
+	const ctx = ctxOf(c);
+	const app = await getApp(ctx, c.req.param("serviceId"));
+	if (!app) return c.html(renderMissingApp(), 404);
+	const show = async (values: Values, problems?: Problems) =>
+		renderChange(app, await listTeamOptions(ctx), !!c.env.TOKEN_SIGNING_KEY, values, problems);
+	if (c.req.method === "GET") {
+		return c.html(
+			await show({
+				...DEFAULTS,
+				name: app.name,
+				kind: app.integration ? (app.integration.client ?? "") : "hono",
+				team: app.teamId,
+				environments: app.environments.join(", "),
+			})
+		);
+	}
+	const values = readValues(await c.req.parseBody(), CHANGE_FIELDS);
+	try {
+		const { email, kindChanged } = await changeApp(ctx, app.id, values);
+		const query = new URLSearchParams({ saved: kindChanged ? "kind" : "settings" });
+		if (email) query.set("email", email);
+		const at = email ? "#emailed" : kindChanged ? "#kind-changed" : "";
+		return c.redirect(`${appHref(app.id)}?${query}${at}`, 303);
+	} catch (err) {
+		if (err instanceof NotFoundError) return c.html(renderMissingApp(), 404);
+		const { problems, status } = problemsOf(err);
+		return c.html(await show(values, problems), status);
+	}
+});
+
+appPages.on(["GET", "POST"], "/:serviceId/remove", async (c) => {
+	const ctx = ctxOf(c);
+	const app = await getApp(ctx, c.req.param("serviceId"));
+	if (!app) return c.html(renderMissingApp(), 404);
+	if (c.req.method === "GET") return c.html(renderRemove(app));
+	try {
+		await deleteService(ctx, { serviceId: app.id });
+	} catch (err) {
+		// Someone else removed it after the check above.
+		if (!(err instanceof NotFoundError)) throw err;
+	}
+	return c.redirect("/admin/apps?notice=removed", 303);
+});
 
 appPages.post("/:serviceId/privacy", async (c) => {
 	const serviceId = c.req.param("serviceId");

@@ -151,19 +151,25 @@ export async function updateIntegration(
 	return getIntegration(ctx, { serviceId, integrationId });
 }
 
+export const integrationDeleteStatements = (
+	ctx: ServiceCtx,
+	{ serviceId, integrationId }: z.output<typeof IntegrationId>,
+	environment: string
+) => [
+	ctx.env.DB.prepare("DELETE FROM integration_keys WHERE org_id = ? AND integration_id = ?").bind(
+		ctx.orgId,
+		integrationId
+	),
+	ctx.env.DB.prepare("DELETE FROM integrations WHERE org_id = ? AND id = ?").bind(
+		ctx.orgId,
+		integrationId
+	),
+	audit(ctx, "integration.delete", integrationId, { serviceId, environment }),
+];
+
 export async function deleteIntegration(ctx: ServiceCtx, ids: z.output<typeof IntegrationId>) {
 	const { environment } = await findIntegration(ctx, ids);
-	await ctx.env.DB.batch([
-		ctx.env.DB.prepare("DELETE FROM integration_keys WHERE org_id = ? AND integration_id = ?").bind(
-			ctx.orgId,
-			ids.integrationId
-		),
-		ctx.env.DB.prepare("DELETE FROM integrations WHERE org_id = ? AND id = ?").bind(
-			ctx.orgId,
-			ids.integrationId
-		),
-		audit(ctx, "integration.delete", ids.integrationId, { serviceId: ids.serviceId, environment }),
-	]);
+	await ctx.env.DB.batch(integrationDeleteStatements(ctx, ids, environment));
 	await clearIntegrationStates(ctx.env, ctx.orgId, [ids.integrationId]);
 }
 

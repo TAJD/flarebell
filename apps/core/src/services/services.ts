@@ -97,6 +97,38 @@ export async function createService(ctx: ServiceCtx, input: z.output<typeof Crea
 	return getService(ctx, { serviceId });
 }
 
+type Service = Awaited<ReturnType<typeof getService>>;
+type ServiceChanges = Omit<z.output<typeof UpdateService>, "serviceId">;
+
+export function serviceUpdateStatements(
+	ctx: ServiceCtx,
+	current: Service,
+	changes: ServiceChanges,
+	at: number
+) {
+	const next = { ...current, ...changes };
+	return [
+		ctx.env.DB.prepare(
+			`UPDATE services SET team_id = ?1,
+				name = CASE WHEN name = ?2 THEN name ELSE ${uniqueName("?8", "?9", "?2")} END,
+				worker_script = ?3, alert_environments_json = ?4,
+				privacy = ?5, share_messages = ?6, updated_at = ?7
+			WHERE org_id = ?8 AND id = ?9`
+		).bind(
+			next.teamId,
+			next.name,
+			next.workerScript,
+			JSON.stringify(next.alertEnvironments),
+			next.privacy,
+			Number(next.shareMessages),
+			at,
+			ctx.orgId,
+			current.id
+		),
+		audit(ctx, "service.update", current.id, changes),
+	];
+}
+
 export async function updateService(
 	ctx: ServiceCtx,
 	{ serviceId, ...changes }: z.output<typeof UpdateService>
@@ -105,26 +137,7 @@ export async function updateService(
 	const next = { ...current, ...changes };
 	await getTeam(ctx, next);
 	await orConflict(
-		ctx.env.DB.batch([
-			ctx.env.DB.prepare(
-				`UPDATE services SET team_id = ?1,
-					name = CASE WHEN name = ?2 THEN name ELSE ${uniqueName("?8", "?9", "?2")} END,
-					worker_script = ?3, alert_environments_json = ?4,
-					privacy = ?5, share_messages = ?6, updated_at = ?7
-				WHERE org_id = ?8 AND id = ?9`
-			).bind(
-				next.teamId,
-				next.name,
-				next.workerScript,
-				JSON.stringify(next.alertEnvironments),
-				next.privacy,
-				Number(next.shareMessages),
-				now(),
-				ctx.orgId,
-				serviceId
-			),
-			audit(ctx, "service.update", serviceId, changes),
-		]),
+		ctx.env.DB.batch(serviceUpdateStatements(ctx, current, changes, now())),
 		NAME_TAKEN
 	);
 	await clearServiceConfig(ctx.env, current.name, ctx.orgId);

@@ -84,11 +84,21 @@ async function seedApp({
 		),
 	];
 	if (outside) {
+		const integrationId = crypto.randomUUID();
 		statements.push(
 			env.DB.prepare(
 				"INSERT INTO integrations (id, org_id, service_id, environment, created_at, updated_at) VALUES (?, ?, ?, 'production', 1, 1)"
-			).bind(crypto.randomUUID(), org, serviceId)
+			).bind(integrationId, org, serviceId)
 		);
+		if (heard) {
+			statements.push(
+				env.DB.prepare("INSERT INTO integration_keys VALUES (?, ?, ?, 'pem', 1)").bind(
+					crypto.randomUUID(),
+					org,
+					integrationId
+				)
+			);
+		}
 	}
 	await env.DB.batch(statements);
 	return { serviceId, teamId, memberIds, name, path: `/admin/apps/${serviceId}` };
