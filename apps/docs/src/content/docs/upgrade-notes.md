@@ -6,7 +6,7 @@ description: What's new in each version, and what you must do when you upgrade.
 Read the section for every version between yours and the one you're moving to, then follow
 [Upgrade or go back](/flarebell/deploy/#upgrade-or-go-back).
 
-## Next version
+## v0.7.0
 
 **What you must do:** the usual upgrade.
 
